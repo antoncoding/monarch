@@ -259,18 +259,34 @@ const mapMonarchMarketRows = async (
   return { markets, tokenMetadataUnavailable };
 };
 
-// Project markets skipped by the base registry once the optional Robinhood catalog arrives.
+const applyRecognizedTokens = (market: Market, tokenInfos: ReadonlyMap<string, ResolvedTokenInfo>): Market => {
+  const chainId = market.morphoBlue.chain.id;
+  const loanAsset = market.warnings.some(({ type }) => type === UNRECOGNIZED_LOAN.type)
+    ? tokenInfos.get(infoToKey(market.loanAsset.address, chainId))?.token
+    : undefined;
+  const collateralAsset = market.warnings.some(({ type }) => type === UNRECOGNIZED_COLLATERAL.type)
+    ? tokenInfos.get(infoToKey(market.collateralAsset.address, chainId))?.token
+    : undefined;
+  if (!loanAsset && !collateralAsset) return market;
+
+  return {
+    ...market,
+    loanAsset: loanAsset ?? market.loanAsset,
+    collateralAsset: collateralAsset ?? market.collateralAsset,
+    warnings: market.warnings.filter(
+      ({ type }) => !(loanAsset && type === UNRECOGNIZED_LOAN.type) && !(collateralAsset && type === UNRECOGNIZED_COLLATERAL.type),
+    ),
+  };
+};
+
+// Apply the optional catalog to the already-fetched registry rows.
 export const mapNewlyRecognizedMarkets = (
   rows: MonarchMarketRow[],
   markets: Market[],
   findToken: (address: string, chainId: number) => ERC20Token | undefined,
 ): Market[] => {
-  const existingKeys = new Set(markets.map((market) => getMarketIdentityKey(market.morphoBlue.chain.id, market.uniqueKey)));
-  const missingRows = rows.filter((row) => !existingKeys.has(getMarketIdentityKey(row.chainId, row.marketId)));
-  if (missingRows.length === 0) return markets;
-
   const tokenInfos = new Map<string, ResolvedTokenInfo>();
-  for (const { address, chainId } of getMarketTokenInputs(missingRows)) {
+  for (const { address, chainId } of getMarketTokenInputs(rows)) {
     const key = infoToKey(address, chainId);
     if (tokenInfos.has(key)) continue;
     const token = findToken(address, chainId);
@@ -278,11 +294,20 @@ export const mapNewlyRecognizedMarkets = (
   }
 
   const resolution = { tokenInfos, unavailableTokenKeys: new Set<string>() };
-  const previousMarkets = new Map<string, Market>();
-  const additions = missingRows
-    .map((row) => mapMonarchMarketToMarket(row, resolution, previousMarkets))
-    .filter((market): market is Market => market !== null);
-  return additions.length ? [...markets, ...additions] : markets;
+  const marketsByKey = new Map(markets.map((market) => [getMarketIdentityKey(market.morphoBlue.chain.id, market.uniqueKey), market]));
+  let changed = false;
+  for (const row of rows) {
+    const marketId = normalizeMarketUniqueKey(row.marketId);
+    if (!marketId) continue;
+    const key = getMarketIdentityKey(row.chainId, marketId);
+    const existing = marketsByKey.get(key);
+    const market = existing ? applyRecognizedTokens(existing, tokenInfos) : mapMonarchMarketToMarket(row, resolution, marketsByKey);
+    if (market && market !== existing) {
+      marketsByKey.set(key, market);
+      changed = true;
+    }
+  }
+  return changed ? [...marketsByKey.values()] : markets;
 };
 
 // If `network` is omitted, this fetches the merged multi-chain market registry in one query path.

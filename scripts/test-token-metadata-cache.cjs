@@ -20,6 +20,7 @@ const {
   writePersistedApiResponse,
 } = require('../src/utils/persistedApiResponseCache');
 const { resolveTokenInfos, TokenMetadataUnavailableError } = require('../src/utils/tokenMetadata');
+const { UNRECOGNIZED_COLLATERAL, UNRECOGNIZED_LOAN } = require('../src/utils/warnings');
 
 const disk = new Map();
 let storageUnavailable = false;
@@ -292,10 +293,13 @@ test('late stock metadata adds only its recognized markets using existing regist
     marketId: standardMarket.marketId,
   };
   const sameAddressOtherChain = marketRow(base);
-  const fetch = mockMarketRegistry([standardMarket, stockMarket, sameAddressOtherChain], () => assert.fail('Unexpected metadata request'));
+  const duplicateStockMarket = { ...stockMarket, marketId: stockMarket.marketId.slice(2).toUpperCase() };
+  const fetch = mockMarketRegistry([standardMarket, stockMarket, duplicateStockMarket, sameAddressOtherChain], () =>
+    assert.fail('Unexpected metadata request'),
+  );
   const { markets, robinhoodRows } = await fetchMonarchMarkets(undefined, {}, { resolveUnknownTokens: false });
   assert.equal(markets.length, 1);
-  assert.deepEqual(robinhoodRows, [stockMarket]);
+  assert.deepEqual(robinhoodRows, [stockMarket, duplicateStockMarket]);
   assert.equal(mapNewlyRecognizedMarkets(robinhoodRows, markets, findToken), markets);
   const recognized = mapNewlyRecognizedMarkets(robinhoodRows, markets, (tokenAddress, chainId) =>
     chainId === stockChainId && tokenAddress === address ? { symbol: 'NVDA', decimals: 18 } : findToken(tokenAddress, chainId),
@@ -306,6 +310,36 @@ test('late stock metadata adds only its recognized markets using existing regist
   assert.equal(recognized[1].warnings.length, 0);
   assert.equal(mapNewlyRecognizedMarkets(robinhoodRows, recognized, findToken), recognized);
   assert.equal(fetch.mock.callCount(), 1);
+});
+
+test('late stock metadata updates an existing market and keeps its state and other warnings', async () => {
+  const row = {
+    ...marketRow({ chainId: stockChainId, address }),
+    loanToken: '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+  };
+  const fetch = mockMarketRegistry([row], () =>
+    tokensResponse([
+      { address, chainId: stockChainId },
+      { address: row.loanToken, chainId: stockChainId },
+    ]),
+  );
+  const {
+    markets: [market],
+    robinhoodRows,
+  } = await fetchMonarchMarkets();
+  assert.deepEqual(market.warnings, [UNRECOGNIZED_LOAN, UNRECOGNIZED_COLLATERAL]);
+  const oracleWarning = { type: 'hardcoded_oracle', level: 'warning', __typename: 'MarketWarning_HardcodedOracle' };
+  const existing = { ...market, warnings: [...market.warnings, oracleWarning] };
+  const [recognized] = mapNewlyRecognizedMarkets(robinhoodRows, [existing], (tokenAddress, chainId) =>
+    chainId === stockChainId && tokenAddress === address ? { symbol: 'NVDA', decimals: 18 } : undefined,
+  );
+
+  assert.deepEqual(recognized.collateralAsset, { id: address, address, name: 'NVDA', symbol: 'NVDA', decimals: 18 });
+  assert.equal(recognized.loanAsset, existing.loanAsset);
+  assert.equal(recognized.state, existing.state);
+  assert.deepEqual(recognized.warnings, [UNRECOGNIZED_LOAN, oracleWarning]);
+  assert.equal(existing.warnings.length, 3);
+  assert.equal(fetch.mock.callCount(), 2);
 });
 
 test('market snapshots read the legacy array in one transaction and write the new format under its own key', async () => {
