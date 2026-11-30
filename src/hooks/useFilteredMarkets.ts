@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useRobinhoodTokensQuery } from '@/hooks/queries/useRobinhoodTokensQuery';
 import { useMarketRateEnrichmentQuery } from '@/hooks/queries/useMarketRateEnrichmentQuery';
 import { useProcessedMarkets } from '@/hooks/useProcessedMarkets';
@@ -31,7 +31,7 @@ type UseFilteredMarketsResult = {
   loading: boolean;
   isRefetching: boolean;
   dataUpdatedAt: number;
-  refetch: ReturnType<typeof useProcessedMarkets>['refetch'];
+  refetch: () => Promise<boolean>;
 };
 
 export type MarketDataNotice = {
@@ -174,12 +174,18 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
   const shouldWaitForOracleMetadata = isOracleMetadataLoading && (!preferences.showUnknownOracle || filters.selectedOracles.length > 0);
   const { findToken } = useTokensQuery();
   const { isError: robinhoodTokensFailed, refetch: refetchRobinhoodTokens } = useRobinhoodTokensQuery();
+  const [isManuallyRefreshing, setIsManuallyRefreshing] = useState(false);
   const showRobinhoodNotice =
     robinhoodTokensFailed &&
     (persistedFilters.selectedNetwork === null || persistedFilters.selectedNetwork === SupportedNetworks.Robinhood);
-  const refreshMarkets = useCallback(() => {
-    if (robinhoodTokensFailed) void refetchRobinhoodTokens();
-    return refetch();
+  const refreshMarkets = useCallback(async () => {
+    setIsManuallyRefreshing(true);
+    try {
+      const [marketsResult, robinhoodResult] = await Promise.all([refetch(), robinhoodTokensFailed ? refetchRobinhoodTokens() : undefined]);
+      return marketsResult.isSuccess && !marketsResult.data.tokenMetadataUnavailable && (robinhoodResult?.isSuccess ?? true);
+    } finally {
+      setIsManuallyRefreshing(false);
+    }
   }, [refetch, refetchRobinhoodTokens, robinhoodTokensFailed]);
   const officialTrendingKeys = useOfficialTrendingMarketKeys({ enabled: filters.trendingMode, defer: true });
   const customTagKeys = useCustomTagMarketKeys({ enabled: filters.customTagMode, defer: true });
@@ -387,7 +393,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     rateEnrichmentPendingChainIds: shouldEnableRateEnrichment ? rateEnrichmentPendingChainIds : EMPTY_PENDING_CHAIN_IDS,
     rateEnrichmentLoading,
     loading: loading || shouldWaitForOracleMetadata,
-    isRefetching,
+    isRefetching: isRefetching || isManuallyRefreshing,
     dataUpdatedAt,
     refetch: refreshMarkets,
   };

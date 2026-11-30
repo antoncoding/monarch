@@ -18,7 +18,6 @@ export const robinhoodStockTokensSchema = z.array(
 );
 
 type RobinhoodStockToken = z.infer<typeof robinhoodStockTokensSchema>[number];
-const upstreamSchema = z.object({ assets: z.array(z.unknown()) });
 const upstreamAssetSchema = z.object({
   tokenSymbol: robinhoodStockTokensSchema.element.shape.symbol,
   tokenDecimals: robinhoodStockTokensSchema.element.shape.decimals,
@@ -26,6 +25,7 @@ const upstreamAssetSchema = z.object({
   status: z.enum(['ASSET_STATUS_ACTIVE', 'ASSET_STATUS_INACTIVE', 'ASSET_STATUS_UNSPECIFIED']),
   deployments: z.array(z.object({ contractAddress: addressSchema, chainId: z.number().int() })),
 });
+const upstreamSchema = z.object({ assets: z.array(upstreamAssetSchema) });
 
 /** Returns canonical active Robinhood Chain deployments. Request failures and malformed catalogs reject. */
 export async function fetchRobinhoodStockTokens(): Promise<RobinhoodStockToken[]> {
@@ -38,12 +38,7 @@ export async function fetchRobinhoodStockTokens(): Promise<RobinhoodStockToken[]
 
   const { assets } = upstreamSchema.parse(await response.json());
   const tokens = new Map<string, RobinhoodStockToken>();
-  let validAssets = 0;
-  for (const item of assets) {
-    const parsed = upstreamAssetSchema.safeParse(item);
-    if (!parsed.success) continue;
-    validAssets++;
-    const { status, deployments, tokenSymbol, tokenDecimals, logoUrl } = parsed.data;
+  for (const { status, deployments, tokenSymbol, tokenDecimals, logoUrl } of assets) {
     if (status !== 'ASSET_STATUS_ACTIVE') continue;
 
     for (const { chainId, contractAddress } of deployments) {
@@ -52,6 +47,6 @@ export async function fetchRobinhoodStockTokens(): Promise<RobinhoodStockToken[]
     }
   }
 
-  if (assets.length > 0 && validAssets === 0) throw new Error('Robinhood Stock Token API returned no valid asset records.');
+  if (tokens.size === 0) throw new Error('Robinhood Stock Token API returned no active Robinhood Chain tokens.');
   return [...tokens.values()];
 }

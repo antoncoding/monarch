@@ -190,8 +190,7 @@ export default function Markets() {
   }, []);
 
   const handleRefresh = useCallback(async () => {
-    const result = await refetch();
-    if (result.isSuccess && !result.data.tokenMetadataUnavailable) {
+    if (await refetch()) {
       toast.success('Markets refreshed', 'Markets refreshed successfully');
     }
   }, [refetch, toast]);

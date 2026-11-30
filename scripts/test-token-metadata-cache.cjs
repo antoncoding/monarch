@@ -259,23 +259,22 @@ test('Robinhood assets use the public feed and select active canonical deploymen
         { ...stock, deployments: [{ chainId: 1, contractAddress: otherAddress }, ...stock.deployments] },
         { ...stock, tokenSymbol: 'duplicate' },
         { ...stock, status: 'ASSET_STATUS_INACTIVE', deployments: [{ chainId: stockChainId, contractAddress: otherAddress }] },
-        { ...stock, tokenDecimals: undefined },
       ],
     });
   });
   assert.deepEqual(await fetchRobinhoodStockTokens(), [{ address, symbol: 'NVDA', decimals: 18, logoUrl: stock.logoUrl }]);
 });
 
-test('an empty Robinhood list is success while failed and malformed responses reject', async () => {
-  const fetch = mock.method(globalThis, 'fetch', () => Response.json({ assets: [] }));
-  assert.deepEqual(await fetchRobinhoodStockTokens(), []);
-  fetch.mock.mockImplementation(() => Response.json({ assets: [{ ...stock, deployments: [{ chainId: 1, contractAddress: address }] }] }));
-  assert.deepEqual(await fetchRobinhoodStockTokens(), []);
+test('Robinhood rejects empty and malformed catalogs before they can replace cached tokens', async () => {
+  const fetch = mock.method(globalThis, 'fetch');
   for (const response of [
     new Response(null, { status: 429 }),
     new Response('bad json'),
+    Response.json({ assets: [] }),
+    Response.json({ assets: [{ ...stock, deployments: [{ chainId: 1, contractAddress: address }] }] }),
     Response.json({ assets: null }),
     Response.json({ assets: [{}] }),
+    Response.json({ assets: [stock, { ...stock, tokenDecimals: undefined }] }),
   ]) {
     fetch.mock.mockImplementation(() => response);
     await assert.rejects(fetchRobinhoodStockTokens);
