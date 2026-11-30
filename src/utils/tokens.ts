@@ -1251,6 +1251,20 @@ const supportedTokens = [
 
   // Monad
   {
+    symbol: 'aHYPER',
+    img: require('../imgs/tokens/ahyper.svg') as string,
+    decimals: 6,
+    networks: [
+      {
+        address: '0x7Cd231120a60F500887444a9bAF5e1BD753A5e59',
+        chain: monad,
+      },
+    ],
+    protocol: {
+      name: 'Accountable',
+    },
+  },
+  {
     symbol: 'mHYPER',
     img: require('../imgs/tokens/mhyper.svg') as string,
     decimals: 18,
