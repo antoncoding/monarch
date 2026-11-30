@@ -11,8 +11,14 @@ process.env.NEXT_PUBLIC_MONARCH_API_NEW = 'https://monarch.example';
 
 const assert = require('node:assert/strict');
 const { afterEach, beforeEach, mock, test } = require('node:test');
-const { fetchMonarchMarket, fetchMonarchMarkets } = require('../src/data-sources/monarch-api/markets');
-const { clearPersistedApiResponses } = require('../src/utils/persistedApiResponseCache');
+const { fetchMonarchMarket, fetchMonarchMarkets, mapNewlyRecognizedMarkets } = require('../src/data-sources/monarch-api/markets');
+const { fetchRobinhoodStockTokens } = require('../src/data-sources/robinhood-api/assets');
+const { findToken } = require('../src/utils/tokens');
+const {
+  clearPersistedApiResponses,
+  readPersistedApiResponse,
+  writePersistedApiResponse,
+} = require('../src/utils/persistedApiResponseCache');
 const { resolveTokenInfos, TokenMetadataUnavailableError } = require('../src/utils/tokenMetadata');
 
 const disk = new Map();
@@ -40,7 +46,7 @@ const database = {
         clear: () => request(disk.clear()),
       }),
     };
-    queueMicrotask(() => queueMicrotask(() => transaction.oncomplete?.()));
+    setImmediate(() => transaction.oncomplete?.());
     return transaction;
   },
 };
@@ -185,7 +191,7 @@ test('a cold malformed response rejects at the market fetcher while a valid spar
   assert.equal(disk.size, 0);
 
   tokenResponse = () => Response.json({ tokens: {} });
-  assert.deepEqual(await fetchMonarchMarkets(), { markets: [], tokenMetadataUnavailable: false });
+  assert.deepEqual(await fetchMonarchMarkets(), { markets: [], robinhoodRows: [], tokenMetadataUnavailable: false });
   assert.equal(await fetchMonarchMarket(row.marketId, mainnet.chainId), null);
 });
 
@@ -230,4 +236,86 @@ test('the opt-out skips storage and the live lookup works without IndexedDB', as
   storageUnavailable = true;
   assert.deepEqual((await resolveTokenInfos([mainnet])).tokenInfos.get(tokenKey(mainnet)), metadata(mainnet));
   assert.equal(disk.size, 0);
+});
+
+const stockChainId = 4663;
+const stock = {
+  tokenSymbol: 'NVDA',
+  tokenDecimals: 18,
+  logoUrl: 'https://cdn.robinhood.com/ncw_assets/logos/nvda.png',
+  status: 'ASSET_STATUS_ACTIVE',
+  deployments: [{ chainId: stockChainId, contractAddress: `0x${address.slice(2).toUpperCase()}` }],
+};
+
+test('Robinhood assets use the public feed and select active canonical deployments by chain and address', async () => {
+  const otherAddress = '0x1111111111111111111111111111111111111111';
+  mock.method(globalThis, 'fetch', (url, init) => {
+    assert.equal(url, 'https://api.robinhood.com/rhj/assets');
+    assert.equal(init.credentials, 'omit');
+    assert.equal(init.headers, undefined);
+    return Response.json({
+      assets: [
+        { ...stock, deployments: [{ chainId: 1, contractAddress: otherAddress }, ...stock.deployments] },
+        { ...stock, tokenSymbol: 'duplicate' },
+        { ...stock, status: 'ASSET_STATUS_INACTIVE', deployments: [{ chainId: stockChainId, contractAddress: otherAddress }] },
+        { ...stock, tokenDecimals: undefined },
+      ],
+    });
+  });
+  assert.deepEqual(await fetchRobinhoodStockTokens(), [{ address, symbol: 'NVDA', decimals: 18, logoUrl: stock.logoUrl }]);
+});
+
+test('an empty Robinhood list is success while failed and malformed responses reject', async () => {
+  const fetch = mock.method(globalThis, 'fetch', () => Response.json({ assets: [] }));
+  assert.deepEqual(await fetchRobinhoodStockTokens(), []);
+  fetch.mock.mockImplementation(() => Response.json({ assets: [{ ...stock, deployments: [{ chainId: 1, contractAddress: address }] }] }));
+  assert.deepEqual(await fetchRobinhoodStockTokens(), []);
+  for (const response of [
+    new Response(null, { status: 429 }),
+    new Response('bad json'),
+    Response.json({ assets: null }),
+    Response.json({ assets: [{}] }),
+  ]) {
+    fetch.mock.mockImplementation(() => response);
+    await assert.rejects(fetchRobinhoodStockTokens);
+  }
+  fetch.mock.mockImplementation(() => Promise.reject(new DOMException('Timed out', 'TimeoutError')));
+  await assert.rejects(fetchRobinhoodStockTokens, { name: 'TimeoutError' });
+});
+
+test('late stock metadata adds only its recognized markets using existing registry rows', async () => {
+  const standardMarket = marketRow({ chainId: 1, address: '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2' });
+  const stockMarket = {
+    ...marketRow({ chainId: stockChainId, address }),
+    loanToken: '0x5fc5360d0400a0fd4f2af552add042d716f1d168',
+    // Identical identifiers on separate chains are distinct markets.
+    marketId: standardMarket.marketId,
+  };
+  const sameAddressOtherChain = marketRow(base);
+  const fetch = mockMarketRegistry([standardMarket, stockMarket, sameAddressOtherChain], () => assert.fail('Unexpected metadata request'));
+  const { markets, robinhoodRows } = await fetchMonarchMarkets(undefined, {}, { resolveUnknownTokens: false });
+  assert.equal(markets.length, 1);
+  assert.deepEqual(robinhoodRows, [stockMarket]);
+  assert.equal(mapNewlyRecognizedMarkets(robinhoodRows, markets, findToken), markets);
+  const recognized = mapNewlyRecognizedMarkets(robinhoodRows, markets, (tokenAddress, chainId) =>
+    chainId === stockChainId && tokenAddress === address ? { symbol: 'NVDA', decimals: 18 } : findToken(tokenAddress, chainId),
+  );
+  assert.equal(recognized.length, 2);
+  assert.equal(recognized[0], markets[0]);
+  assert.equal(recognized[1].collateralAsset.symbol, 'NVDA');
+  assert.equal(recognized[1].warnings.length, 0);
+  assert.equal(mapNewlyRecognizedMarkets(robinhoodRows, recognized, findToken), recognized);
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
+test('market snapshots read the legacy array in one transaction and write the new format under its own key', async () => {
+  const previous = { data: [marketRow(mainnet)], updatedAt: 1 };
+  await writePersistedApiResponse('markets:v2', previous);
+  assert.deepEqual(await readPersistedApiResponse('markets:v3', 'markets:v2'), previous);
+  assert.equal(readonlyTransactions, 1);
+
+  const next = { data: { markets: previous.data, robinhoodRows: [] }, updatedAt: 2 };
+  await writePersistedApiResponse('markets:v3', next);
+  assert.deepEqual(await readPersistedApiResponse('markets:v3', 'markets:v2'), next);
+  assert.deepEqual(await readPersistedApiResponse('markets:v2'), previous);
 });

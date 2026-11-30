@@ -5,12 +5,14 @@ import type { CustomRpcUrls } from '@/stores/useCustomRpc';
 import { getMarketIdentityKey } from '@/utils/market-identity';
 import { isMarketRegistryEntryAllowed, normalizeMarketUniqueKey } from '@/utils/markets';
 import { getMorphoAddress } from '@/utils/morpho';
-import { isSupportedChain, type SupportedNetworks } from '@/utils/networks';
+import { isSupportedChain, SupportedNetworks } from '@/utils/networks';
 import { infoToKey } from '@/utils/tokens';
 import type { ERC20Token } from '@/utils/tokens';
 import {
   resolveTokenInfos,
+  toRecognizedTokenInfo,
   TokenMetadataUnavailableError,
+  type ResolvedTokenInfo,
   type TokenAddressInput,
   type TokenMetadataResolution,
 } from '@/utils/tokenMetadata';
@@ -18,7 +20,7 @@ import type { Market, MarketWarning } from '@/utils/types';
 import { UNRECOGNIZED_COLLATERAL, UNRECOGNIZED_LOAN } from '@/utils/warnings';
 import { monarchGraphqlFetcher } from './fetchers';
 
-type MonarchMarketRow = {
+export type MonarchMarketRow = {
   chainId: number;
   marketId: string;
   loanToken: string;
@@ -257,12 +259,38 @@ const mapMonarchMarketRows = async (
   return { markets, tokenMetadataUnavailable };
 };
 
+// Project markets skipped by the base registry once the optional Robinhood catalog arrives.
+export const mapNewlyRecognizedMarkets = (
+  rows: MonarchMarketRow[],
+  markets: Market[],
+  findToken: (address: string, chainId: number) => ERC20Token | undefined,
+): Market[] => {
+  const existingKeys = new Set(markets.map((market) => getMarketIdentityKey(market.morphoBlue.chain.id, market.uniqueKey)));
+  const missingRows = rows.filter((row) => !existingKeys.has(getMarketIdentityKey(row.chainId, row.marketId)));
+  if (missingRows.length === 0) return markets;
+
+  const tokenInfos = new Map<string, ResolvedTokenInfo>();
+  for (const { address, chainId } of getMarketTokenInputs(missingRows)) {
+    const key = infoToKey(address, chainId);
+    if (tokenInfos.has(key)) continue;
+    const token = findToken(address, chainId);
+    if (token) tokenInfos.set(key, toRecognizedTokenInfo(address, token));
+  }
+
+  const resolution = { tokenInfos, unavailableTokenKeys: new Set<string>() };
+  const previousMarkets = new Map<string, Market>();
+  const additions = missingRows
+    .map((row) => mapMonarchMarketToMarket(row, resolution, previousMarkets))
+    .filter((market): market is Market => market !== null);
+  return additions.length ? [...markets, ...additions] : markets;
+};
+
 // If `network` is omitted, this fetches the merged multi-chain market registry in one query path.
 export const fetchMonarchMarkets = async (
   network?: SupportedNetworks,
   customRpcUrls: CustomRpcUrls = {},
   options: MapMonarchMarketRowsOptions = {},
-): Promise<MonarchMarketsResult> => {
+): Promise<MonarchMarketsResult & { robinhoodRows: MonarchMarketRow[] }> => {
   const query = buildEnvioMarketsPageQuery({
     useChainIdFilter: network !== undefined,
   });
@@ -290,7 +318,8 @@ export const fetchMonarchMarkets = async (
     offset += rows.length;
   }
 
-  return mapMonarchMarketRows(allRows, customRpcUrls, options);
+  const result = await mapMonarchMarketRows(allRows, customRpcUrls, options);
+  return { ...result, robinhoodRows: allRows.filter(({ chainId }) => chainId === SupportedNetworks.Robinhood) };
 };
 
 export const fetchMonarchMarket = async (

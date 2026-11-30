@@ -61,7 +61,7 @@ RootLayout
 └── ModalRenderer
 ```
 
-`DataPrefetcher` warms token and market-whitelist metadata for product routes. The standalone analysis route skips this global prefetch because it manages its own data dependencies.
+`DataPrefetcher` warms token and market-whitelist metadata for product routes. The optional Robinhood Stock Token catalog loads after the local and Pendle token query settles. The market registry keeps the indexed Robinhood rows so newly recognized markets can appear without fetching the registry again. The standalone analysis route manages its own data dependencies.
 
 ---
 
@@ -285,7 +285,7 @@ Hooks omitted from this matrix are local-state hooks or pure view/composition he
 |---------------|----------------|-------------|----------------------------------|
 | `useCurrentBlocks` / `useBlockTimestamps` / `usePositionSnapshots` / `useFreshMarketsState` / `useHistoricalSupplierPositions` | Block, snapshot, and live-state helpers used by positions/charts | Pure RPC reads via viem/wagmi | No Envio gap |
 | `useUserBalancesQuery` | ERC20 wallet balances across chains | Pure RPC multicall via wagmi | No Envio gap |
-| `useTokensQuery` | Token metadata lookup for app UI | Local token registry + Pendle assets API | Not part of Monarch migration |
+| `useTokensQuery` | Token metadata lookup for app UI | Local token registry + Pendle assets API + deferred Robinhood Stock Token catalog via `/api/robinhood-tokens` | Not part of Monarch migration |
 | `useOracleMetadata` / `useAllOracleMetadata` | Oracle classification and feed metadata | Scanner gist JSON | Not part of Monarch migration |
 | `useMarketMetricsQuery` | Enhanced market metrics, flows, growing signal, scores, and current backend market flags | External data API via `/v1/markets/metrics` | Already Monarch-backed; compact discovery flags use `/v1/markets/flags` |
 | `useUserRewardsQuery` | User claimable rewards and Merkl proofs | Merkl API through the server-side `/api/merkl` API-key proxy | Outside Monarch/Envio scope today |
@@ -366,7 +366,8 @@ All hooks in `/src/hooks/queries/` follow React Query patterns:
 |------|-----|------------|---------|-------|
 | `useMarketsQuery` | `['markets']` | 5 min | 5 min | Yes |
 | `useMarketMetricsQuery` | `['market-metrics', ...]` | 5 min | 5 min | No |
-| `useTokensQuery` | `['tokens']` | 5 min | 5 min | Yes |
+| `useTokensQuery` | `['tokens']` | 30 min | 30 min | Yes |
+| `useRobinhoodTokensQuery` | `['robinhood-stock-tokens']` | 30 min | 30 min | No |
 | `useUserBalancesQuery` | `['user-balances', addr, networks]` | 30s | - | Yes |
 | `useUserVaultsV2Query` | `['user-vaults-v2', addr]` | 60s | - | Yes |
 | `useVaultV2Data` | `['vault-v2-data', addr, chainId]` | 30s | - | No |

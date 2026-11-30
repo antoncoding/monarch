@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
+import { useRobinhoodTokensQuery } from './useRobinhoodTokensQuery';
 import { z } from 'zod';
 import { SupportedNetworks, getViemChain } from '@/utils/networks';
 import { supportedTokens } from '@/utils/tokens';
@@ -64,7 +65,7 @@ function convertPendleAssetToToken(asset: PendleAsset, chainId: SupportedNetwork
   };
 }
 
-// Fetches tokens from Pendle API and merges with local tokens
+// Only local and Pendle tokens are prerequisites for the market registry query.
 export const useTokensQuery = () => {
   const query = useQuery({
     queryKey: ['tokens'],
@@ -96,7 +97,12 @@ export const useTokensQuery = () => {
     refetchOnWindowFocus: true,
   });
 
-  const allTokens = query.data ?? localTokensWithSource;
+  const registryTokens = query.data ?? localTokensWithSource;
+  const { data: robinhoodTokens } = useRobinhoodTokensQuery();
+  const allTokens = useMemo(
+    () => (robinhoodTokens?.length ? [...registryTokens, ...robinhoodTokens] : registryTokens),
+    [registryTokens, robinhoodTokens],
+  );
 
   const findToken = useCallback(
     (address: string, chainId: number) => {
@@ -123,6 +129,8 @@ export const useTokensQuery = () => {
 
   return {
     allTokens,
+    registryTokens,
+    robinhoodTokens,
     findToken,
     getUniqueTokens,
     hasFetchedTokens: query.data !== undefined,
