@@ -59,6 +59,7 @@ export function MarketsTableActions({ onRefresh, isRefetching, isTableLoading, i
           variant="ghost"
           size="sm"
           onClick={onRefresh}
+          aria-label="Refresh markets"
           disabled={isTableLoading || shouldShowRefreshLoading}
           className="text-secondary min-w-0 px-2"
         >

@@ -1,8 +1,8 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useCustomRpcContext } from '@/components/providers/CustomRpcProvider';
 import { supportsMorphoApi } from '@/config/dataSources';
-import { fetchMonarchMarkets } from '@/data-sources/monarch-api';
+import { fetchMonarchMarkets, mapNewlyRecognizedMarkets, type MonarchMarketRow } from '@/data-sources/monarch-api/markets';
 import { fetchMorphoMarkets } from '@/data-sources/morpho-api/market';
 import { useTokensQuery } from '@/hooks/queries/useTokensQuery';
 import { usePersistedApiResponse } from '@/hooks/usePersistedApiResponse';
@@ -16,6 +16,8 @@ const toError = (error: unknown): Error => {
   if (error instanceof Error) return error;
   return new Error(String(error));
 };
+
+type MarketsSnapshot = { markets: Market[]; robinhoodRows: MonarchMarketRow[] };
 
 type UseMarketsQueryOptions = {
   enabled?: boolean;
@@ -49,7 +51,7 @@ type UseMarketsQueryOptions = {
  */
 export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
   const { customRpcUrls } = useCustomRpcContext();
-  const { allTokens, hasFetchedTokens, isError: isTokenQueryError } = useTokensQuery();
+  const { registryTokens, robinhoodTokens, findToken, hasFetchedTokens, isError: isTokenQueryError } = useTokensQuery();
   const rpcIdentity = Object.entries(customRpcUrls).sort(([left], [right]) => Number(left) - Number(right));
   const includeUnknownTokens = options?.includeUnknownTokens ?? true;
   const enabled = options?.enabled ?? true;
@@ -58,20 +60,26 @@ export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
   const tokensReady = hasFetchedTokens || isTokenQueryError;
   // Do not include token readiness in the persisted key; cached market rows can render
   // while token metadata finishes, and the live query key still refetches afterward.
-  const marketsCacheKey = createPersistedApiResponseKey('markets:v2', [rpcIdentity, includeUnknownTokens]);
+  const marketsCacheKey = createPersistedApiResponseKey('markets:v3', [rpcIdentity, includeUnknownTokens]);
+  const legacyCacheKey = createPersistedApiResponseKey('markets:v2', [rpcIdentity, includeUnknownTokens]);
   const {
     entry: cachedMarkets,
     isReady: isPersistedCacheReady,
     write: writeCachedMarkets,
-  } = usePersistedApiResponse<Market[]>(marketsCacheKey);
+  } = usePersistedApiResponse<Market[] | MarketsSnapshot>(marketsCacheKey, legacyCacheKey);
+  const cachedSnapshot = cachedMarkets?.data;
+  const legacySnapshot = Array.isArray(cachedSnapshot) ? cachedSnapshot : undefined;
+  const cachedData = Array.isArray(cachedSnapshot) ? undefined : cachedSnapshot;
+  const previousMarkets = legacySnapshot ?? cachedData?.markets;
 
   const query = useQuery({
     queryKey: isPersistedCacheReady
-      ? ['markets', rpcIdentity, includeUnknownTokens, allTokens.length]
+      ? ['markets', rpcIdentity, includeUnknownTokens, registryTokens.length]
       : ['markets', 'persisted-cache-loading', marketsCacheKey],
     queryFn: async () => {
       const fetchErrors: Error[] = [];
       let tokenMetadataUnavailable = false;
+      let robinhoodRows = cachedData?.robinhoodRows ?? [];
       const marketsByChain = new Map<SupportedNetworks, Market[]>();
       const missingNetworks = new Set<SupportedNetworks>(ALL_SUPPORTED_NETWORKS);
 
@@ -104,10 +112,11 @@ export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
       try {
         const result = await fetchMonarchMarkets(undefined, customRpcUrls, {
           resolveUnknownTokens: includeUnknownTokens,
-          trustedTokens: allTokens,
-          previousMarkets: cachedMarkets?.data,
+          trustedTokens: registryTokens,
+          previousMarkets,
         });
         tokenMetadataUnavailable = result.tokenMetadataUnavailable;
+        robinhoodRows = result.robinhoodRows;
         const monarchMarketsByChain = partitionMarketsByChain(result.markets);
 
         for (const [network, markets] of monarchMarketsByChain.entries()) {
@@ -182,15 +191,18 @@ export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
         throw fetchErrors[0];
       }
 
-      return { markets: filtered, tokenMetadataUnavailable };
+      return { markets: filtered, robinhoodRows, tokenMetadataUnavailable };
     },
     staleTime: 5 * 60 * 1000, // Data is fresh for 5 minutes
     refetchInterval: options?.refetchInterval ?? 5 * 60 * 1000, // Auto-refetch every 5 minutes while visible by default
     refetchOnMount: true,
     refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true, // Refetch when user returns to tab by default
     initialData:
-      enabled && isPersistedCacheReady && cachedMarkets ? { markets: cachedMarkets.data, tokenMetadataUnavailable: false } : undefined,
-    initialDataUpdatedAt: enabled && isPersistedCacheReady ? cachedMarkets?.updatedAt : undefined,
+      enabled && isPersistedCacheReady && previousMarkets
+        ? { markets: previousMarkets, robinhoodRows: cachedData?.robinhoodRows ?? [], tokenMetadataUnavailable: false }
+        : undefined,
+    // Old snapshots can paint immediately while the regular refresh saves the Robinhood rows.
+    initialDataUpdatedAt: enabled && isPersistedCacheReady ? (legacySnapshot ? 0 : cachedMarkets?.updatedAt) : undefined,
     enabled: enabled && tokensReady && isPersistedCacheReady,
   });
 
@@ -210,13 +222,20 @@ export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
       return;
     }
 
-    const nextCachedMarkets = { data: query.data.markets, updatedAt: query.dataUpdatedAt };
+    const { markets, robinhoodRows } = query.data;
+    const nextCachedMarkets = { data: { markets, robinhoodRows }, updatedAt: query.dataUpdatedAt };
     writeCachedMarkets(nextCachedMarkets);
   }, [cachedMarkets?.updatedAt, query.data, query.dataUpdatedAt, query.isFetchedAfterMount, query.isSuccess, writeCachedMarkets]);
 
+  const data = useMemo(() => {
+    const snapshot = query.data;
+    if (!snapshot?.robinhoodRows.length || !robinhoodTokens?.length) return snapshot?.markets;
+    return mapNewlyRecognizedMarkets(snapshot.robinhoodRows, snapshot.markets, findToken);
+  }, [query.data, robinhoodTokens, findToken]);
+
   return {
     ...query,
-    data: query.data?.markets,
+    data,
     tokenMetadataUnavailable: !!query.data?.tokenMetadataUnavailable || query.error instanceof TokenMetadataUnavailableError,
     // Preserve the existing loading UI while the query is intentionally gated.
     isLoading: enabled && !cachedMarkets && (!tokensReady || !isPersistedCacheReady || query.isLoading),

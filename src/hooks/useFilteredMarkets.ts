@@ -1,4 +1,5 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import { useRobinhoodTokensQuery } from '@/hooks/queries/useRobinhoodTokensQuery';
 import { useMarketRateEnrichmentQuery } from '@/hooks/queries/useMarketRateEnrichmentQuery';
 import { useProcessedMarkets } from '@/hooks/useProcessedMarkets';
 import { useMarketFilterPreferences } from '@/stores/useMarketFilterPreferences';
@@ -13,7 +14,7 @@ import { filterMarkets, sortMarkets, createPropertySort, createStarredSort } fro
 import { SortColumn } from '@/features/markets/components/constants';
 import { getMarketRateEnrichmentKey, type MarketRateEnrichmentMap } from '@/utils/market-rate-enrichment';
 import { isMarketVisibleWithWhitelistGuard } from '@/utils/markets';
-import { getNetworkName } from '@/utils/networks';
+import { getNetworkName, SupportedNetworks } from '@/utils/networks';
 import type { Market } from '@/utils/types';
 
 type UseFilteredMarketsOptions = {
@@ -30,7 +31,7 @@ type UseFilteredMarketsResult = {
   loading: boolean;
   isRefetching: boolean;
   dataUpdatedAt: number;
-  refetch: ReturnType<typeof useProcessedMarkets>['refetch'];
+  refetch: () => Promise<boolean>;
 };
 
 export type MarketDataNotice = {
@@ -51,6 +52,11 @@ const EMPTY_DATA_NOTICES: MarketDataNotice[] = [];
 const TOKEN_METADATA_NOTICE: MarketDataNotice = {
   id: 'market-token-metadata-unavailable',
   impact: 'Token metadata is unavailable for some markets. Results may be incomplete or use saved data. Refresh to retry.',
+};
+
+const ROBINHOOD_TOKEN_NOTICE: MarketDataNotice = {
+  id: 'robinhood-stock-tokens-unavailable',
+  impact: 'Robinhood Stock Token metadata could not be refreshed. Some stock markets may be missing. Refresh to retry.',
 };
 
 const getNetworkLabel = (chainId: number): string => getNetworkName(chainId) ?? `chain ${chainId}`;
@@ -167,6 +173,20 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
   const { canEvaluateUnknownTokenGuard, isOracleMetadataLoading, oracleMetadataMap, whitelistChainIds } = useMarketFilterDependencyStatus();
   const shouldWaitForOracleMetadata = isOracleMetadataLoading && (!preferences.showUnknownOracle || filters.selectedOracles.length > 0);
   const { findToken } = useTokensQuery();
+  const { isError: robinhoodTokensFailed, refetch: refetchRobinhoodTokens } = useRobinhoodTokensQuery();
+  const [isManuallyRefreshing, setIsManuallyRefreshing] = useState(false);
+  const showRobinhoodNotice =
+    robinhoodTokensFailed &&
+    (persistedFilters.selectedNetwork === null || persistedFilters.selectedNetwork === SupportedNetworks.Robinhood);
+  const refreshMarkets = useCallback(async () => {
+    setIsManuallyRefreshing(true);
+    try {
+      const [marketsResult, robinhoodResult] = await Promise.all([refetch(), robinhoodTokensFailed ? refetchRobinhoodTokens() : undefined]);
+      return marketsResult.isSuccess && !marketsResult.data.tokenMetadataUnavailable && (robinhoodResult?.isSuccess ?? true);
+    } finally {
+      setIsManuallyRefreshing(false);
+    }
+  }, [refetch, refetchRobinhoodTokens, robinhoodTokensFailed]);
   const officialTrendingKeys = useOfficialTrendingMarketKeys({ enabled: filters.trendingMode, defer: true });
   const customTagKeys = useCustomTagMarketKeys({ enabled: filters.customTagMode, defer: true });
   const discoveryPriorityMap = useMarketDiscoveryPriorityMap({
@@ -316,7 +336,10 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     (shouldWaitForOracleMetadata || shouldWaitForRateTargetUsd || isRateEnrichmentLoading || isRateEnrichmentFetching);
 
   const marketDataNotices = useMemo<MarketDataNotice[]>(() => {
-    const notices = tokenMetadataUnavailable ? [TOKEN_METADATA_NOTICE] : EMPTY_DATA_NOTICES;
+    const notices =
+      tokenMetadataUnavailable || showRobinhoodNotice
+        ? [...(tokenMetadataUnavailable ? [TOKEN_METADATA_NOTICE] : []), ...(showRobinhoodNotice ? [ROBINHOOD_TOKEN_NOTICE] : [])]
+        : EMPTY_DATA_NOTICES;
     if (!shouldEnableRateEnrichment || morphoRateFailedChainIds.size === 0) {
       return notices;
     }
@@ -330,7 +353,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
         )}. ${rateNoticeSubject} may be missing for those markets; current Supply APY and Borrow APY still use live market data.`,
       }));
     return [...notices, ...rateNotices];
-  }, [morphoRateFailedChainIds, rateNoticeSubject, shouldEnableRateEnrichment, tokenMetadataUnavailable]);
+  }, [morphoRateFailedChainIds, rateNoticeSubject, shouldEnableRateEnrichment, showRobinhoodNotice, tokenMetadataUnavailable]);
 
   const markets = useMemo(() => {
     if (!shouldEnableRateEnrichment || marketRateEnrichments.size === 0) {
@@ -370,8 +393,8 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     rateEnrichmentPendingChainIds: shouldEnableRateEnrichment ? rateEnrichmentPendingChainIds : EMPTY_PENDING_CHAIN_IDS,
     rateEnrichmentLoading,
     loading: loading || shouldWaitForOracleMetadata,
-    isRefetching,
+    isRefetching: isRefetching || isManuallyRefreshing,
     dataUpdatedAt,
-    refetch,
+    refetch: refreshMarkets,
   };
 };
