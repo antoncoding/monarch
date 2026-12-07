@@ -9,9 +9,14 @@ export type BlacklistedMarket = {
   addedAt: number;
 };
 
-export const getBlacklistedMarketKeys = (customBlacklistedMarkets: readonly Pick<BlacklistedMarket, 'uniqueKey'>[]): Set<string> => {
+export const getBlacklistedMarketKeys = (
+  customBlacklistedMarkets: readonly Pick<BlacklistedMarket, 'uniqueKey'>[],
+  includeDefaults = true,
+): Set<string> => {
   return new Set(
-    [...defaultBlacklistedMarkets, ...customBlacklistedMarkets.map((market) => market.uniqueKey)].map((key) => key.toLowerCase()),
+    [...(includeDefaults ? defaultBlacklistedMarkets : []), ...customBlacklistedMarkets.map((market) => market.uniqueKey)].map((key) =>
+      key.toLowerCase(),
+    ),
   );
 };
 

@@ -72,8 +72,7 @@ export const isMarketRegistryEntryAllowed = ({
   return true;
 };
 
-// Blacklisted markets by uniqueKey
-export const blacklistedMarkets = [
+const explicitlyBlacklistedMarkets = [
   '0x8eaf7b29f02ba8d8c1d7aeb587403dcb16e2e943e4e2f5f94b0963c2386406c9', // PAXG / USDC market with wrong oracle
   '0x7e79c25831c97175922df132d09b02f93103a2306b1d71e57a7714ddd4c15d13', // Relend USDC / USDC: Should be considered unrecoverable
   '0x1dca6989b0d2b0a546530b3a739e91402eee2e1536a2d3ded4f5ce589a9cd1c2', //
@@ -87,10 +86,32 @@ export const blacklistedMarkets = [
   '0xa9d6a0caea685bb0099ba2d52a58fb7ed33a6447616c25df93bdb8330337a9c3',
   '0x394494c539655eb489089b33eba5119ff7e322646cac3fa3e817814164bab094',
   '0x50e26162f35945381884ea34bf5c1d5d9f15c9305febbc1f890c916963ba0f2b',
+
+  // Base markets reported as scams
+  '0x2f8575b969c805ddf210592d3c0feaa59bd97b89facdd8afc72608d9bf5bf373',
+  '0x691dc50def3c6c6c02b702f5026f85b0172c742260b10a2400f1e44158f1baba',
+  '0xac26ed5ff27f09a4e1ee83a7ea74caffc81a04824926b0154289b5eec624b535',
+  '0xc7acdf59c86d1a2499d9bd32cdb0ff364fc550c980b7d09a9744799bb436bca1',
+
+  // Additional markets reported as scams
+  '0x4c8e1349aa58fb02b17347d2e2916ae84a2930744b0a062413d7851aa73cec35', // Base USDC / sUSDX
+  '0xe34f81ce7689b2586bc181acadea54d491ea8b2683ebc5e5f5ca9bd054510160', // Base USDC / PROOF
+  '0x6bf5f3fcd34f77763a6ae3273cac41fad37d12b0d51d09ab68c127230e6b1bc4', // Base USDC / sUSDX
+  '0x7dc2510de8db5d9d00fcc524fdee24cef59046f85778073a16527717635f382e', // Base cbBTC / sUSDX
+  '0x5d46483aa8dda7876be78f42f1fe2c93856918e26ed027ad4bb551cb74a68366', // Base USDC / eUSD
+  '0x9e90aec7d768403dacc9dd0d8320307fda3f980eed4df43e3e52168a1c667709', // Arbitrum USDC / xUSD
+  '0x9cc1248e9e14dc880a7787801084eb3dfc6378f59163ccb475cf64cab09d73bc', // Base WETH / sUSDX
+
+  // Ethereum market reported as troubled
+  '0xe1b65304edd8ceaea9b629df4c3c926a37d1216e27900505c04f14b2ed279f33',
+];
+
+export const blacklistedMarketAssets = [
+  // GVLT (Trinity Gold Vault Token) on Arbitrum
+  { chainId: 42161, address: '0xf24e1f3a17200a7c8ff8f61bd7a65745ad42d8dd' },
 ];
 
 // Market specially whitelisted by Monarch, lowercase
-
 type WhitelistMarketData = {
   id: string;
 
@@ -120,6 +141,9 @@ export type MarketOverrideRule = {
   // Force these markets to appear as unwhitelisted
   forceUnwhitelisted?: boolean;
 
+  // Exclude from market discovery unless the user opts in
+  hideByDefault?: boolean;
+
   // Custom warnings to attach
   warnings?: MarketOverrideWarning[];
 };
@@ -145,6 +169,7 @@ export const marketOverrideRules: MarketOverrideRule[] = [
   },
   {
     marketIds: ['0xd9e34b1eed46d123ac1b69b224de1881dbc88798bc7b70f504920f62f58f28cc'],
+    hideByDefault: true,
     warnings: [
       {
         code: 'wstusr_usr_exploit',
@@ -160,6 +185,7 @@ export const marketOverrideRules: MarketOverrideRule[] = [
       '0x23a7d0ff682b323363fb8ba58327ed87001f6306e09b7fd7413bbe4698e749c8',
       '0xb317d11c2bc2c0c8e6ea3c6517731cf667c86f2c716624be50319a6d32a97e8d',
     ],
+    hideByDefault: true,
     warnings: [
       {
         code: 'msy_depeg',
@@ -169,6 +195,11 @@ export const marketOverrideRules: MarketOverrideRule[] = [
       },
     ],
   },
+];
+
+export const blacklistedMarkets = [
+  ...explicitlyBlacklistedMarkets,
+  ...marketOverrideRules.flatMap((rule) => (rule.forceUnwhitelisted || rule.hideByDefault ? rule.marketIds : [])),
 ];
 
 // Helper functions to query the override rules

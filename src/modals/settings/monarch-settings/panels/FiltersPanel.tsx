@@ -16,6 +16,8 @@ export function FiltersPanel() {
     setShowUnknownOracle,
     showLockedMarkets,
     setShowLockedMarkets,
+    showKnownTroubledMarkets,
+    setShowKnownTroubledMarkets,
     usdMinSupply,
     setUsdMinSupply,
     usdMinBorrow,
@@ -79,6 +81,15 @@ export function FiltersPanel() {
           color="success"
           thumbIconOn={GoShieldCheck}
           thumbIconOff={GoShield}
+        />
+        <Divider />
+        <SettingToggleItem
+          title="Show Known Troubled Markets"
+          description="Allow markets Monarch hides due to reported scams or known incidents to appear on the Markets page. Other filters still apply."
+          selected={showKnownTroubledMarkets}
+          onChange={setShowKnownTroubledMarkets}
+          ariaLabel="Show known troubled markets"
+          color="destructive"
         />
       </div>
 

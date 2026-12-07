@@ -50,6 +50,7 @@ type MarketPreferencesState = {
   includeUnknownTokens: boolean;
   showUnknownOracle: boolean;
   showLockedMarkets: boolean;
+  showKnownTroubledMarkets: boolean;
   columnVisibility: ColumnVisibility;
   tableViewMode: 'compact' | 'expanded';
 
@@ -85,6 +86,7 @@ type MarketPreferencesActions = {
   setIncludeUnknownTokens: (include: boolean) => void;
   setShowUnknownOracle: (show: boolean) => void;
   setShowLockedMarkets: (show: boolean) => void;
+  setShowKnownTroubledMarkets: (show: boolean) => void;
   setColumnVisibility: (visibilityOrUpdater: ColumnVisibility | ((prev: ColumnVisibility) => ColumnVisibility)) => void;
   setTableViewMode: (mode: 'compact' | 'expanded') => void;
 
@@ -140,6 +142,7 @@ export const useMarketPreferences = create<MarketPreferencesStore>()(
       includeUnknownTokens: false,
       showUnknownOracle: false,
       showLockedMarkets: false,
+      showKnownTroubledMarkets: false,
       columnVisibility: DEFAULT_COLUMN_VISIBILITY,
       tableViewMode: 'compact',
       starredMarkets: [],
@@ -158,6 +161,7 @@ export const useMarketPreferences = create<MarketPreferencesStore>()(
       setIncludeUnknownTokens: (include) => set({ includeUnknownTokens: include }),
       setShowUnknownOracle: (show) => set({ showUnknownOracle: show }),
       setShowLockedMarkets: (show) => set({ showLockedMarkets: show }),
+      setShowKnownTroubledMarkets: (show) => set({ showKnownTroubledMarkets: show }),
       setColumnVisibility: (visibilityOrUpdater) =>
         set((state) => ({
           columnVisibility: typeof visibilityOrUpdater === 'function' ? visibilityOrUpdater(state.columnVisibility) : visibilityOrUpdater,
