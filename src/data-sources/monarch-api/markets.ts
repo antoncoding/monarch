@@ -5,12 +5,14 @@ import type { CustomRpcUrls } from '@/stores/useCustomRpc';
 import { getMarketIdentityKey } from '@/utils/market-identity';
 import { isMarketRegistryEntryAllowed, normalizeMarketUniqueKey } from '@/utils/markets';
 import { getMorphoAddress } from '@/utils/morpho';
-import { isSupportedChain, type SupportedNetworks } from '@/utils/networks';
+import { isSupportedChain, SupportedNetworks } from '@/utils/networks';
 import { infoToKey } from '@/utils/tokens';
 import type { ERC20Token } from '@/utils/tokens';
 import {
   resolveTokenInfos,
+  toRecognizedTokenInfo,
   TokenMetadataUnavailableError,
+  type ResolvedTokenInfo,
   type TokenAddressInput,
   type TokenMetadataResolution,
 } from '@/utils/tokenMetadata';
@@ -18,7 +20,7 @@ import type { Market, MarketWarning } from '@/utils/types';
 import { UNRECOGNIZED_COLLATERAL, UNRECOGNIZED_LOAN } from '@/utils/warnings';
 import { monarchGraphqlFetcher } from './fetchers';
 
-type MonarchMarketRow = {
+export type MonarchMarketRow = {
   chainId: number;
   marketId: string;
   loanToken: string;
@@ -257,12 +259,63 @@ const mapMonarchMarketRows = async (
   return { markets, tokenMetadataUnavailable };
 };
 
+const applyRecognizedTokens = (market: Market, tokenInfos: ReadonlyMap<string, ResolvedTokenInfo>): Market => {
+  const chainId = market.morphoBlue.chain.id;
+  const loanAsset = market.warnings.some(({ type }) => type === UNRECOGNIZED_LOAN.type)
+    ? tokenInfos.get(infoToKey(market.loanAsset.address, chainId))?.token
+    : undefined;
+  const collateralAsset = market.warnings.some(({ type }) => type === UNRECOGNIZED_COLLATERAL.type)
+    ? tokenInfos.get(infoToKey(market.collateralAsset.address, chainId))?.token
+    : undefined;
+  if (!loanAsset && !collateralAsset) return market;
+
+  return {
+    ...market,
+    loanAsset: loanAsset ?? market.loanAsset,
+    collateralAsset: collateralAsset ?? market.collateralAsset,
+    warnings: market.warnings.filter(
+      ({ type }) => !(loanAsset && type === UNRECOGNIZED_LOAN.type) && !(collateralAsset && type === UNRECOGNIZED_COLLATERAL.type),
+    ),
+  };
+};
+
+// Apply the optional catalog to the already-fetched registry rows.
+export const mapNewlyRecognizedMarkets = (
+  rows: MonarchMarketRow[],
+  markets: Market[],
+  findToken: (address: string, chainId: number) => ERC20Token | undefined,
+): Market[] => {
+  const tokenInfos = new Map<string, ResolvedTokenInfo>();
+  for (const { address, chainId } of getMarketTokenInputs(rows)) {
+    const key = infoToKey(address, chainId);
+    if (tokenInfos.has(key)) continue;
+    const token = findToken(address, chainId);
+    if (token) tokenInfos.set(key, toRecognizedTokenInfo(address, token));
+  }
+
+  const resolution = { tokenInfos, unavailableTokenKeys: new Set<string>() };
+  const marketsByKey = new Map(markets.map((market) => [getMarketIdentityKey(market.morphoBlue.chain.id, market.uniqueKey), market]));
+  let changed = false;
+  for (const row of rows) {
+    const marketId = normalizeMarketUniqueKey(row.marketId);
+    if (!marketId) continue;
+    const key = getMarketIdentityKey(row.chainId, marketId);
+    const existing = marketsByKey.get(key);
+    const market = existing ? applyRecognizedTokens(existing, tokenInfos) : mapMonarchMarketToMarket(row, resolution, marketsByKey);
+    if (market && market !== existing) {
+      marketsByKey.set(key, market);
+      changed = true;
+    }
+  }
+  return changed ? [...marketsByKey.values()] : markets;
+};
+
 // If `network` is omitted, this fetches the merged multi-chain market registry in one query path.
 export const fetchMonarchMarkets = async (
   network?: SupportedNetworks,
   customRpcUrls: CustomRpcUrls = {},
   options: MapMonarchMarketRowsOptions = {},
-): Promise<MonarchMarketsResult> => {
+): Promise<MonarchMarketsResult & { robinhoodRows: MonarchMarketRow[] }> => {
   const query = buildEnvioMarketsPageQuery({
     useChainIdFilter: network !== undefined,
   });
@@ -290,7 +343,8 @@ export const fetchMonarchMarkets = async (
     offset += rows.length;
   }
 
-  return mapMonarchMarketRows(allRows, customRpcUrls, options);
+  const result = await mapMonarchMarketRows(allRows, customRpcUrls, options);
+  return { ...result, robinhoodRows: allRows.filter(({ chainId }) => chainId === SupportedNetworks.Robinhood) };
 };
 
 export const fetchMonarchMarket = async (

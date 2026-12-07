@@ -392,6 +392,11 @@ const resolveUnknownTokenInfos = async (tokens: TokenAddressInput[]): Promise<To
   return { tokenInfos: resolved, unavailableTokenKeys };
 };
 
+export const toRecognizedTokenInfo = (address: string, token: ERC20Token): ResolvedTokenInfo => ({
+  token: { id: address, address, symbol: token.symbol, name: token.symbol, decimals: token.decimals },
+  isRecognized: true,
+});
+
 export const resolveTokenInfos = async (
   tokens: TokenAddressInput[],
   _customRpcUrls: CustomRpcUrls = {},
@@ -412,16 +417,7 @@ export const resolveTokenInfos = async (
     const knownToken = findResolvedToken(token.address, token.chainId, trustedTokens);
 
     if (knownToken) {
-      resolvedTokenInfos.set(key, {
-        token: {
-          id: token.address,
-          address: token.address,
-          symbol: knownToken.symbol,
-          name: knownToken.symbol,
-          decimals: knownToken.decimals,
-        },
-        isRecognized: true,
-      });
+      resolvedTokenInfos.set(key, toRecognizedTokenInfo(token.address, knownToken));
       continue;
     }
 

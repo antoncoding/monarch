@@ -2,11 +2,15 @@
 
 import { usePathname } from 'next/navigation';
 import { useMorphoWhitelistStatusQuery } from '@/hooks/queries/useMorphoWhitelistStatusQuery';
+import { useRobinhoodTokensQuery } from '@/hooks/queries/useRobinhoodTokensQuery';
 import { useTokensQuery } from '@/hooks/queries/useTokensQuery';
+import { useDeferredQueryEnable } from '@/hooks/useDeferredQueryEnable';
 
 function DataPrefetcherContent() {
   useMorphoWhitelistStatusQuery();
-  useTokensQuery();
+  const { hasFetchedTokens, isError } = useTokensQuery();
+  const enableRobinhoodTokens = useDeferredQueryEnable(hasFetchedTokens || isError, true);
+  useRobinhoodTokensQuery(enableRobinhoodTokens);
 
   return null;
 }

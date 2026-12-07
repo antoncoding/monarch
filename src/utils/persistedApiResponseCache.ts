@@ -106,27 +106,35 @@ const runStoreTransaction = async <T>(mode: IDBTransactionMode, run: (store: IDB
   }
 };
 
-export const readPersistedApiResponses = async <T>(keys: readonly string[]): Promise<Map<string, CachedApiResponse<T>>> =>
+export const readPersistedApiResponses = async <T>(
+  keys: readonly string[],
+  fallbacks?: Readonly<Record<string, string>>,
+): Promise<Map<string, CachedApiResponse<T>>> =>
   runStoreTransaction(
     'readonly',
     (store) => {
       const entries = new Map<string, CachedApiResponse<T>>();
-      for (const key of keys) {
+      const read = (key: string, fallbackKey?: string) => {
         const request: IDBRequest<PersistedResponseRecord<T> | undefined> = store.get(key);
         request.onsuccess = () => {
           if (request.result) {
             const { data, updatedAt } = request.result;
             entries.set(key, { data, updatedAt });
+          } else if (fallbackKey) {
+            read(fallbackKey);
           }
         };
-      }
+      };
+      for (const key of keys) read(key, fallbacks?.[key]);
       return entries;
     },
     new Map(),
   );
 
-export const readPersistedApiResponse = async <T>(key: string): Promise<CachedApiResponse<T> | null> =>
-  (await readPersistedApiResponses<T>([key])).get(key) ?? null;
+export const readPersistedApiResponse = async <T>(key: string, fallbackKey?: string): Promise<CachedApiResponse<T> | null> => {
+  const entries = await readPersistedApiResponses<T>([key], fallbackKey ? { [key]: fallbackKey } : undefined);
+  return entries.get(key) ?? (fallbackKey ? entries.get(fallbackKey) : undefined) ?? null;
+};
 
 export const writePersistedApiResponses = async <T>(entries: Iterable<readonly [string, CachedApiResponse<T>]>): Promise<boolean> =>
   runStoreTransaction(
