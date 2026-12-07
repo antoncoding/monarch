@@ -507,7 +507,7 @@ export function MarketHeader({
   const { short: rateLabel } = useRateLabel();
   const { isAprDisplay, showDeveloperOptions } = useAppSettings();
   const { starredMarkets, starMarket, unstarMarket } = useMarketPreferences();
-  const { isBlacklisted, addBlacklistedMarket } = useBlacklistedMarkets();
+  const { isCustomBlacklisted, addBlacklistedMarket } = useBlacklistedMarkets();
   const toast = useStyledToast();
   const networkImg = getNetworkImg(network);
   const discoveryKey = market ? getMarketDiscoveryKey(market.morphoBlue.chain.id, market.uniqueKey) : null;
@@ -532,6 +532,7 @@ export function MarketHeader({
   }
 
   const isStarred = starredMarkets.includes(market.uniqueKey);
+  const isPersonallyBlacklisted = isCustomBlacklisted(market.uniqueKey);
   const resolvedMarketId = marketId ?? market.uniqueKey;
   const resolvedOraclePrice = oraclePrice ?? '0';
 
@@ -542,12 +543,6 @@ export function MarketHeader({
     } else {
       starMarket(market.uniqueKey);
       toast.success('Market starred', 'Added to favorites');
-    }
-  };
-
-  const handleBlacklistClick = () => {
-    if (!isBlacklisted(market.uniqueKey)) {
-      setIsBlacklistModalOpen(true);
     }
   };
 
@@ -780,12 +775,11 @@ export function MarketHeader({
                     {isStarred ? 'Unstar' : 'Star'}
                   </DropdownMenuItem>
                   <DropdownMenuItem
-                    onClick={handleBlacklistClick}
+                    onClick={() => setIsBlacklistModalOpen(true)}
                     startContent={<AiOutlineStop className="h-4 w-4" />}
-                    className={isBlacklisted(market.uniqueKey) ? 'opacity-50 cursor-not-allowed' : ''}
-                    disabled={isBlacklisted(market.uniqueKey)}
+                    disabled={isPersonallyBlacklisted}
                   >
-                    {isBlacklisted(market.uniqueKey) ? 'Blacklisted' : 'Blacklist'}
+                    {isPersonallyBlacklisted ? 'Blacklisted' : 'Blacklist'}
                   </DropdownMenuItem>
                   {showDeveloperOptions && (
                     <DropdownMenuItem

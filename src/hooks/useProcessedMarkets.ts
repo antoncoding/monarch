@@ -6,7 +6,7 @@ import { getAssetBlacklistKey, getBlacklistedAssetKeys, useBlacklistedAssets } f
 import { getBlacklistedMarketKeys, useBlacklistedMarkets } from '@/stores/useBlacklistedMarkets';
 import { useAppSettings } from '@/stores/useAppSettings';
 import { getMarketIdentityKey } from '@/utils/market-identity';
-import { isForceUnwhitelisted, isMarketVisibleWithWhitelistGuard } from '@/utils/markets';
+import { blacklistedMarketAssets, isForceUnwhitelisted, isMarketVisibleWithWhitelistGuard } from '@/utils/markets';
 import type { Market } from '@/utils/types';
 
 type UseProcessedMarketsOptions = {
@@ -16,6 +16,7 @@ type UseProcessedMarketsOptions = {
   enableMorphoMetadata?: boolean;
   enableUsdEnrichment?: boolean;
   includeUnknownTokens?: boolean;
+  includeKnownTroubledMarkets?: boolean;
 };
 
 const hasSameSupplyingVaults = (current: Market['supplyingVaults'], next: Market['supplyingVaults']): boolean => {
@@ -67,6 +68,7 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
   const enabled = options?.enabled ?? true;
   const enableUsdEnrichment = options?.enableUsdEnrichment ?? true;
   const enableMorphoMetadata = options?.enableMorphoMetadata ?? true;
+  const includeKnownTroubledMarkets = options?.includeKnownTroubledMarkets ?? false;
   const {
     data: rawMarketsFromQuery,
     tokenMetadataUnavailable,
@@ -89,8 +91,17 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
   const { showUnwhitelistedMarkets } = useAppSettings();
 
   // Get blacklisted keys (memoized to prevent infinite loops)
-  const allBlacklistedMarketKeys = useMemo(() => getBlacklistedMarketKeys(customBlacklistedMarkets), [customBlacklistedMarkets]);
-  const allBlacklistedAssetKeys = useMemo(() => getBlacklistedAssetKeys(customBlacklistedAssets), [customBlacklistedAssets]);
+  const allBlacklistedMarketKeys = useMemo(
+    () => getBlacklistedMarketKeys(customBlacklistedMarkets, !includeKnownTroubledMarkets),
+    [customBlacklistedMarkets, includeKnownTroubledMarkets],
+  );
+  const allBlacklistedAssetKeys = useMemo(
+    () =>
+      getBlacklistedAssetKeys(
+        includeKnownTroubledMarkets ? customBlacklistedAssets : [...blacklistedMarketAssets, ...customBlacklistedAssets],
+      ),
+    [customBlacklistedAssets, includeKnownTroubledMarkets],
+  );
 
   // Process markets: blacklist filter + force-unwhitelisted overrides
   const processedData = useMemo(() => {
@@ -124,7 +135,7 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
 
     // Apply market and asset blacklist filters
     const blacklistFiltered = rawMarketsUnfiltered.filter((market) => {
-      if (allBlacklistedMarketKeys.has(market.uniqueKey)) return false;
+      if (allBlacklistedMarketKeys.has(market.uniqueKey.toLowerCase())) return false;
 
       const chainId = market.morphoBlue.chain.id;
       return !(
@@ -143,12 +154,9 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
       };
     });
 
-    // allMarkets: all markets (whitelisted + unwhitelisted, excluding blacklisted)
-    const allMarkets = enriched;
-
     return {
       rawMarketsUnfiltered,
-      allMarkets,
+      allMarkets: enriched,
     };
   }, [rawMarketsFromQuery, allBlacklistedMarketKeys, allBlacklistedAssetKeys, whitelistLookup, supplyingVaultsLookup]);
 

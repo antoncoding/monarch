@@ -168,6 +168,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     refetch,
   } = useProcessedMarkets({
     includeUnknownTokens: preferences.includeUnknownTokens,
+    includeKnownTroubledMarkets: preferences.showKnownTroubledMarkets,
   });
   const shouldWaitForRateTargetUsd = isUsdEnrichmentLoading && (isUsdSensitiveSort || hasActiveUsdFilter);
   const { canEvaluateUnknownTokenGuard, isOracleMetadataLoading, oracleMetadataMap, whitelistChainIds } = useMarketFilterDependencyStatus();

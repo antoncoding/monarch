@@ -9,9 +9,14 @@ export type BlacklistedMarket = {
   addedAt: number;
 };
 
-export const getBlacklistedMarketKeys = (customBlacklistedMarkets: readonly Pick<BlacklistedMarket, 'uniqueKey'>[]): Set<string> => {
+export const getBlacklistedMarketKeys = (
+  customBlacklistedMarkets: readonly Pick<BlacklistedMarket, 'uniqueKey'>[],
+  includeDefaults = true,
+): Set<string> => {
   return new Set(
-    [...defaultBlacklistedMarkets, ...customBlacklistedMarkets.map((market) => market.uniqueKey)].map((key) => key.toLowerCase()),
+    [...(includeDefaults ? defaultBlacklistedMarkets : []), ...customBlacklistedMarkets.map((market) => market.uniqueKey)].map((key) =>
+      key.toLowerCase(),
+    ),
   );
 };
 
@@ -24,7 +29,7 @@ type BlacklistedMarketsActions = {
   addBlacklistedMarket: (uniqueKey: string, chainId: number, reason?: string) => boolean;
   removeBlacklistedMarket: (uniqueKey: string) => void;
   setShowBlacklistedPositions: (show: boolean) => void;
-  isBlacklisted: (uniqueKey: string) => boolean;
+  isCustomBlacklisted: (uniqueKey: string) => boolean;
   isDefaultBlacklisted: (uniqueKey: string) => boolean;
 };
 
@@ -41,10 +46,7 @@ export const useBlacklistedMarkets = create<BlacklistedMarketsStore>()(
       showBlacklistedPositions: true,
 
       addBlacklistedMarket: (uniqueKey, chainId, reason) => {
-        const state = get();
-        const allKeys = getBlacklistedMarketKeys(state.customBlacklistedMarkets);
-
-        if (allKeys.has(uniqueKey.toLowerCase())) {
+        if (get().isCustomBlacklisted(uniqueKey)) {
           return false;
         }
 
@@ -63,20 +65,21 @@ export const useBlacklistedMarkets = create<BlacklistedMarketsStore>()(
       },
 
       removeBlacklistedMarket: (uniqueKey) => {
+        const key = uniqueKey.toLowerCase();
         set((state) => ({
-          customBlacklistedMarkets: state.customBlacklistedMarkets.filter((m) => m.uniqueKey !== uniqueKey),
+          customBlacklistedMarkets: state.customBlacklistedMarkets.filter((market) => market.uniqueKey.toLowerCase() !== key),
         }));
       },
 
       setShowBlacklistedPositions: (show) => set({ showBlacklistedPositions: show }),
 
-      isBlacklisted: (uniqueKey) => {
-        const state = get();
-        return getBlacklistedMarketKeys(state.customBlacklistedMarkets).has(uniqueKey.toLowerCase());
+      isCustomBlacklisted: (uniqueKey) => {
+        const key = uniqueKey.toLowerCase();
+        return get().customBlacklistedMarkets.some((market) => market.uniqueKey.toLowerCase() === key);
       },
 
       isDefaultBlacklisted: (uniqueKey) => {
-        return defaultBlacklistedMarkets.includes(uniqueKey);
+        return defaultBlacklistedMarkets.includes(uniqueKey.toLowerCase());
       },
     }),
     {

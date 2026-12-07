@@ -22,7 +22,7 @@ export default function Markets() {
   const toast = useStyledToast();
   const appliedUrlSignatureRef = useRef<string | null>(null);
   const [currentSearchParams, setCurrentSearchParams] = useState('');
-  const { tableViewMode, includeUnknownTokens } = useMarketPreferences();
+  const { tableViewMode, includeUnknownTokens, showKnownTroubledMarkets } = useMarketPreferences();
   const { currentPage, setCurrentPage, resetPage } = usePagination();
 
   // Keep the markets pipeline owned by the page. The table receives data as
@@ -168,6 +168,7 @@ export default function Markets() {
     filters.trendingMode,
     filters.customTagMode,
     filters.starredOnly,
+    showKnownTroubledMarkets,
     resetPage,
   ]);
 
