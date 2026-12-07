@@ -28,11 +28,12 @@ export function MarketActionsDropdown({ market, hasBorrowPosition = false }: Mar
   const [isAssetsModalOpen, setIsAssetsModalOpen] = useState(false);
   const { open: openModal } = useModal();
   const { starredMarkets, starMarket, unstarMarket } = useMarketPreferences();
-  const { isBlacklisted, addBlacklistedMarket } = useBlacklistedMarkets();
+  const { isCustomBlacklisted, addBlacklistedMarket } = useBlacklistedMarkets();
   const { success: toastSuccess } = useStyledToast();
 
   const router = useRouter();
   const isStared = starredMarkets.includes(market.uniqueKey);
+  const isPersonallyBlacklisted = isCustomBlacklisted(market.uniqueKey);
 
   const handleClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -41,12 +42,6 @@ export function MarketActionsDropdown({ market, hasBorrowPosition = false }: Mar
   const handleKeyDown = (e: React.KeyboardEvent) => {
     // Stop propagation on keyboard events too
     e.stopPropagation();
-  };
-
-  const handleBlacklistClick = () => {
-    if (!isBlacklisted(market.uniqueKey)) {
-      setIsConfirmModalOpen(true);
-    }
   };
 
   const handleConfirmBlacklist = () => {
@@ -134,12 +129,11 @@ export function MarketActionsDropdown({ market, hasBorrowPosition = false }: Mar
           </DropdownMenuItem>
 
           <DropdownMenuItem
-            onClick={handleBlacklistClick}
+            onClick={() => setIsConfirmModalOpen(true)}
             startContent={<AiOutlineStop className="h-4 w-4" />}
-            className={isBlacklisted(market.uniqueKey) ? 'opacity-50 cursor-not-allowed' : ''}
-            disabled={isBlacklisted(market.uniqueKey)}
+            disabled={isPersonallyBlacklisted}
           >
-            {isBlacklisted(market.uniqueKey) ? 'Blacklisted' : 'Blacklist'}
+            {isPersonallyBlacklisted ? 'Blacklisted' : 'Blacklist'}
           </DropdownMenuItem>
 
           <DropdownMenuItem

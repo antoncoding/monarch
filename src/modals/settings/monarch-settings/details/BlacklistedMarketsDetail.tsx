@@ -6,7 +6,7 @@ import { Cross2Icon } from '@radix-ui/react-icons';
 import { Button } from '@/components/ui/button';
 import { MarketIdentity, MarketIdentityMode, MarketIdentityFocus } from '@/features/markets/components/market-identity';
 import { useProcessedMarkets } from '@/hooks/useProcessedMarkets';
-import { useBlacklistedMarkets } from '@/stores/useBlacklistedMarkets';
+import { getBlacklistedMarketKeys, useBlacklistedMarkets } from '@/stores/useBlacklistedMarkets';
 import { useStyledToast } from '@/hooks/useStyledToast';
 import type { Market } from '@/utils/types';
 import { SettingToggleItem } from '../SettingItem';
@@ -21,12 +21,12 @@ export function BlacklistedMarketsDetail() {
     customBlacklistedMarkets,
     showBlacklistedPositions,
     setShowBlacklistedPositions,
-    isBlacklisted,
     addBlacklistedMarket,
     removeBlacklistedMarket,
     isDefaultBlacklisted,
   } = useBlacklistedMarkets();
   const { success: toastSuccess } = useStyledToast();
+  const personalMarketKeys = useMemo(() => getBlacklistedMarketKeys(customBlacklistedMarkets, false), [customBlacklistedMarkets]);
 
   const handleSearchChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     setSearchQuery(e.target.value);
@@ -38,9 +38,11 @@ export function BlacklistedMarketsDetail() {
     const available: Market[] = [];
 
     rawMarketsUnfiltered.forEach((market) => {
-      if (isBlacklisted(market.uniqueKey)) {
+      const isPersonal = personalMarketKeys.has(market.uniqueKey.toLowerCase());
+      if (isPersonal || isDefaultBlacklisted(market.uniqueKey)) {
         blacklisted.push(market);
-      } else {
+      }
+      if (!isPersonal) {
         available.push(market);
       }
     });
@@ -49,7 +51,7 @@ export function BlacklistedMarketsDetail() {
       blacklistedMarkets: blacklisted.sort((a, b) => (a.loanAsset?.symbol ?? '').localeCompare(b.loanAsset?.symbol ?? '')),
       availableMarkets: available.sort((a, b) => (a.loanAsset?.symbol ?? '').localeCompare(b.loanAsset?.symbol ?? '')),
     };
-  }, [rawMarketsUnfiltered, customBlacklistedMarkets, isBlacklisted]);
+  }, [rawMarketsUnfiltered, personalMarketKeys, isDefaultBlacklisted]);
 
   const filteredAvailableMarkets = useMemo(() => {
     const query = searchQuery.trim();
@@ -124,18 +126,20 @@ export function BlacklistedMarketsDetail() {
                       <span className="rounded bg-red-500/20 px-1.5 py-0.5 text-[10px] text-red-700 dark:text-red-400">Default</span>
                     )}
                   </div>
-                  <Button
-                    size="xs"
-                    variant="default"
-                    onClick={() => {
-                      removeBlacklistedMarket(market.uniqueKey);
-                      toastSuccess('Market removed from blacklist', 'Market is now visible');
-                    }}
-                    disabled={isDefault}
-                    className="shrink-0"
-                  >
-                    <Cross2Icon className="h-3 w-3" />
-                  </Button>
+                  {personalMarketKeys.has(market.uniqueKey.toLowerCase()) && (
+                    <Button
+                      size="xs"
+                      variant="default"
+                      aria-label="Remove from personal blacklist"
+                      onClick={() => {
+                        removeBlacklistedMarket(market.uniqueKey);
+                        toastSuccess('Market removed from your blacklist');
+                      }}
+                      className="shrink-0"
+                    >
+                      <Cross2Icon className="h-3 w-3" />
+                    </Button>
+                  )}
                 </div>
               );
             })}
@@ -191,6 +195,7 @@ export function BlacklistedMarketsDetail() {
                       <Button
                         size="xs"
                         variant="default"
+                        aria-label="Add to personal blacklist"
                         onClick={() => {
                           const success = addBlacklistedMarket(market.uniqueKey, market.morphoBlue.chain.id);
                           if (success) {
