@@ -97,10 +97,10 @@ export const useMarketFilterDependencyStatus = () => {
           tokenReadiness === 'ready'
             ? 'Hide Unknown Tokens is using the current token list.'
             : tokenReadiness === 'loading'
-              ? 'Token metadata is still loading. Markets are shown until Hide Unknown Tokens can be checked.'
+              ? 'Token metadata is still loading. Hide Unknown Tokens is using the available lists.'
               : tokenReadiness === 'stale'
                 ? 'Token metadata refresh failed. Using the last loaded token list, so newly recognized tokens may still look unknown.'
-                : 'Token metadata fetch failed. Hide Unknown Tokens is temporarily relaxed, so markets with unrecognized tokens may appear.',
+                : 'Token metadata fetch failed. Hide Unknown Tokens is using the bundled list.',
       },
       {
         id: 'unknown-oracles',
@@ -144,7 +144,6 @@ export const useMarketFilterDependencyStatus = () => {
     guardStatuses,
     affectedGuards,
     hasAffectedGuards: affectedGuards.length > 0,
-    canEvaluateUnknownTokenGuard: tokenReadiness === 'ready' || tokenReadiness === 'stale',
     isOracleMetadataLoading: oracleReadiness === 'loading',
     oracleMetadataMap,
     oracleChainIds,

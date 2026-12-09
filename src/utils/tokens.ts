@@ -2,7 +2,7 @@ import { type Chain, arbitrum, base, etherlink, mainnet, monad, optimism, polygo
 import { toChainAssetKey } from './chain-asset-key';
 import { getWrappedNativeToken, hyperEvm, katana, robinhood } from './networks';
 
-export type TokenSource = 'local' | 'external' | 'unknown';
+export type TokenSource = 'local' | 'external' | 'morpho' | 'unknown';
 
 export type SingleChainERC20Basic = {
   symbol: string;

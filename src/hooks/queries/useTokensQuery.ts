@@ -1,5 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
+import { addListedTokens } from '@/data-sources/monarch-api/listed-tokens';
+import { useListedTokensQuery } from './useListedTokensQuery';
 import { useRobinhoodTokensQuery } from './useRobinhoodTokensQuery';
 import { z } from 'zod';
 import { SupportedNetworks, getViemChain } from '@/utils/networks';
@@ -65,8 +67,8 @@ function convertPendleAssetToToken(asset: PendleAsset, chainId: SupportedNetwork
   };
 }
 
-// Only local and Pendle tokens are prerequisites for the market registry query.
-export const useTokensQuery = () => {
+// Robinhood tokens are loaded separately after the market registry is ready.
+export const useTokensQuery = ({ pollListedTokens = false } = {}) => {
   const query = useQuery({
     queryKey: ['tokens'],
     queryFn: async () => {
@@ -97,11 +99,13 @@ export const useTokensQuery = () => {
     refetchOnWindowFocus: true,
   });
 
-  const registryTokens = query.data ?? localTokensWithSource;
+  const listed = useListedTokensQuery(pollListedTokens);
+  const existing = query.data ?? localTokensWithSource;
+  const registryTokens = useMemo(() => addListedTokens(existing, listed.data), [existing, listed.data]);
   const { data: robinhoodTokens } = useRobinhoodTokensQuery();
   const allTokens = useMemo(
-    () => (robinhoodTokens?.length ? [...registryTokens, ...robinhoodTokens] : registryTokens),
-    [registryTokens, robinhoodTokens],
+    () => (robinhoodTokens?.length ? addListedTokens([...existing, ...robinhoodTokens], listed.data) : registryTokens),
+    [existing, registryTokens, robinhoodTokens, listed.data],
   );
 
   const findToken = useCallback(
@@ -133,10 +137,17 @@ export const useTokensQuery = () => {
     robinhoodTokens,
     findToken,
     getUniqueTokens,
-    hasFetchedTokens: query.data !== undefined,
-    isLoading: query.isLoading,
-    isError: query.isError || query.isRefetchError || query.failureCount > 0,
-    error: query.error,
-    refetch: query.refetch,
+    listedRevision: listed.data?.updatedAt ?? 0,
+    registryReady: !query.isPending && !listed.isPending,
+    hasFetchedTokens: query.data !== undefined || listed.data !== undefined,
+    isLoading: query.isPending || listed.isPending,
+    isError:
+      listed.isError ||
+      (!!listed.data && Date.now() - listed.data.updatedAt > 24 * 60 * 60 * 1000) ||
+      query.isError ||
+      query.isRefetchError ||
+      query.failureCount > 0,
+    error: query.error ?? listed.error,
+    refetch: () => Promise.all([query.refetch(), listed.refetch()]),
   };
 };

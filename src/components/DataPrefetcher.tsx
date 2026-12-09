@@ -8,8 +8,8 @@ import { useDeferredQueryEnable } from '@/hooks/useDeferredQueryEnable';
 
 function DataPrefetcherContent() {
   useMorphoWhitelistStatusQuery();
-  const { hasFetchedTokens, isError } = useTokensQuery();
-  const enableRobinhoodTokens = useDeferredQueryEnable(hasFetchedTokens || isError, true);
+  const { registryReady } = useTokensQuery({ pollListedTokens: true });
+  const enableRobinhoodTokens = useDeferredQueryEnable(registryReady, true);
   useRobinhoodTokensQuery(enableRobinhoodTokens);
 
   return null;

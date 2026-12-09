@@ -60,7 +60,9 @@ export function TokenIcon({
 
     const tokenSource = token.isFactoryToken
       ? `This token is auto-detected from ${token.protocol?.name}`
-      : 'This token is recognized by Monarch';
+      : token.source === 'morpho'
+        ? 'This token is listed by Morpho'
+        : 'This token is recognized by Monarch';
 
     const explorerUrl = showExplorerLink ? `${getExplorerUrl(chainId)}/address/${address}` : null;
     const pharosUrl = getPharosAssetUrl(assetRisk);

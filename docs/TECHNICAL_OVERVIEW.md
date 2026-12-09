@@ -61,7 +61,7 @@ RootLayout
 └── ModalRenderer
 ```
 
-`DataPrefetcher` warms token and market-whitelist metadata for product routes. The optional Robinhood Stock Token catalog loads after the local and Pendle token query settles. The market registry keeps the indexed Robinhood rows so newly recognized markets can appear without fetching the registry again. The standalone analysis route manages its own data dependencies.
+`DataPrefetcher` warms token and market-whitelist metadata for product routes. The registry combines bundled and Pendle tokens with explicitly listed deployments from Monarch data-api’s `GET /v1/tokens/listed`. The client caches the catalog in IndexedDB. Hide Unknown Tokens uses available recognized deployments while providers load or fail. The optional Robinhood Stock Token catalog loads after the registry inputs settle. The market registry keeps the indexed Robinhood rows so newly recognized markets can appear without fetching the registry again. The standalone analysis route manages its own data dependencies.
 
 ---
 
@@ -285,7 +285,7 @@ Hooks omitted from this matrix are local-state hooks or pure view/composition he
 |---------------|----------------|-------------|----------------------------------|
 | `useCurrentBlocks` / `useBlockTimestamps` / `usePositionSnapshots` / `useFreshMarketsState` / `useHistoricalSupplierPositions` | Block, snapshot, and live-state helpers used by positions/charts | Pure RPC reads via viem/wagmi | No Envio gap |
 | `useUserBalancesQuery` | ERC20 wallet balances across chains | Pure RPC multicall via wagmi | No Envio gap |
-| `useTokensQuery` | Token metadata lookup for app UI | Local token registry + Pendle assets API + deferred Robinhood Stock Token catalog via `/api/robinhood-tokens` | Not part of Monarch migration |
+| `useTokensQuery` | Token metadata lookup for app UI | Local token registry + Pendle assets API + cached Morpho-listed tokens from data-api + deferred Robinhood Stock Token catalog via `/api/robinhood-tokens` | Not part of Monarch migration |
 | `useOracleMetadata` / `useAllOracleMetadata` | Oracle classification and feed metadata | Scanner gist JSON | Not part of Monarch migration |
 | `useMarketMetricsQuery` | Enhanced market metrics, flows, growing signal, scores, and current backend market flags | External data API via `/v1/markets/metrics` | Already Monarch-backed; compact discovery flags use `/v1/markets/flags` |
 | `useUserRewardsQuery` | User claimable rewards and Merkl proofs | Merkl API through the server-side `/api/merkl` API-key proxy | Outside Monarch/Envio scope today |
