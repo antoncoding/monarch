@@ -1178,6 +1178,30 @@ const supportedTokens = [
     networks: [{ chain: base, address: '0xcbADA732173e39521CDBE8bf59a6Dc85A9fc7b8c' }],
   },
   {
+    symbol: 'cbZEC',
+    img: require('../imgs/tokens/cbzec.png') as string,
+    decimals: 8,
+    networks: [{ chain: base, address: '0xB2000000000000000000008501b13360000cb2EC' }],
+  },
+  {
+    symbol: 'cbHYPE',
+    img: require('../imgs/tokens/cbhype.png') as string,
+    decimals: 18,
+    networks: [{ chain: base, address: '0xB200000000000000000000451d033a5000cb479e' }],
+  },
+  {
+    symbol: 'GRO',
+    img: require('../imgs/tokens/gro.png') as string,
+    decimals: 18,
+    networks: [{ chain: base, address: '0x3dCce9e05Fc9c30A6a4E9FC1c0ec1Ff15C16e0b5' }],
+  },
+  {
+    symbol: 'MXNB',
+    img: require('../imgs/tokens/mxnb.png') as string,
+    decimals: 6,
+    networks: [{ chain: base, address: '0xF197FFC28c23E0309B5559e7a166f2c6164C80aA' }],
+  },
+  {
     symbol: 'wstHYPE',
     img: require('../imgs/tokens/wsthype.png') as string,
     decimals: 18,
