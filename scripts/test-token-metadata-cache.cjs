@@ -388,3 +388,46 @@ test('only explicitly listed deployments extend the registry and existing metada
   fetch.mock.mockImplementation(() => new Response(null, { status: 503 }));
   await assert.rejects(fetchListedTokens(), /503/);
 });
+
+test('a listed catalog survives reload and upstream failure, then a successful delisting replaces it', async () => {
+  const React = require('react');
+  const { renderToString } = require('react-dom/server');
+  const { QueryClient, QueryClientProvider } = require('@tanstack/react-query');
+  const { useListedTokensQuery } = require('../src/hooks/queries/useListedTokensQuery');
+  const catalog = { updatedAt: 100, tokens: [{ ...base, symbol: 'NEW', decimals: 6, logoURI: null, isMorphoListed: true }] };
+  const fetch = mock.method(globalThis, 'fetch', () => Response.json(catalog));
+  const hydrate = async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    const Probe = () => {
+      useListedTokensQuery(false);
+      return null;
+    };
+    const render = () => renderToString(React.createElement(QueryClientProvider, { client }, React.createElement(Probe)));
+    render();
+    await client
+      .getQueryCache()
+      .find({ queryKey: ['persisted-api-response'], exact: false })
+      .fetch();
+    render();
+    return { client, query: client.getQueryCache().find({ queryKey: ['morpho-listed-tokens', true], exact: false }) };
+  };
+
+  const initial = await hydrate();
+  await initial.query.fetch();
+  await new Promise((resolve) => setImmediate(resolve));
+  initial.client.clear();
+  const reloaded = await hydrate();
+  try {
+    assert.deepEqual(reloaded.query.state.data, catalog);
+    assert.equal(fetch.mock.callCount(), 1);
+    fetch.mock.mockImplementation(() => new Response(null, { status: 503 }));
+    await assert.rejects(reloaded.query.fetch());
+    assert.deepEqual(reloaded.query.state.data, catalog);
+    const empty = { updatedAt: 200, tokens: [] };
+    fetch.mock.mockImplementation(() => Response.json(empty));
+    await reloaded.query.fetch();
+    assert.deepEqual(reloaded.query.state.data, empty);
+  } finally {
+    reloaded.client.clear();
+  }
+});

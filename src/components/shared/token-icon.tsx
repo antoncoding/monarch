@@ -41,9 +41,15 @@ export function TokenIcon({
   const token = useMemo(() => findToken(address, chainId), [address, chainId, findToken]);
   const { assetRisk } = useAssetRiskEntry(address, chainId, !disableTooltip && Boolean(token?.img));
 
-  // If we have a token with an image, use that
-  if (token?.img) {
-    const img = (
+  const fallbackIcon = (
+    <div
+      className="rounded-full bg-gray-300 dark:bg-gray-700"
+      style={{ width, height }}
+    />
+  );
+
+  if (token) {
+    const img = token.img ? (
       <Image
         className="rounded-full"
         src={token.img}
@@ -53,6 +59,8 @@ export function TokenIcon({
         style={{ opacity }}
         unoptimized
       />
+    ) : (
+      fallbackIcon
     );
     const trigger = renderTrigger?.(img) ?? img;
 
@@ -114,12 +122,6 @@ export function TokenIcon({
     );
   }
 
-  const fallbackIcon = (
-    <div
-      className="rounded-full bg-gray-300 dark:bg-gray-700"
-      style={{ width, height }}
-    />
-  );
   const trigger = renderTrigger?.(fallbackIcon) ?? fallbackIcon;
   const tokenSource = 'This token is not recognized by Monarch';
   const detail = customTooltipDetail || (showTokenSource ? tokenSource : undefined);
