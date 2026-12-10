@@ -171,7 +171,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     includeKnownTroubledMarkets: preferences.showKnownTroubledMarkets,
   });
   const shouldWaitForRateTargetUsd = isUsdEnrichmentLoading && (isUsdSensitiveSort || hasActiveUsdFilter);
-  const { canEvaluateUnknownTokenGuard, isOracleMetadataLoading, oracleMetadataMap, whitelistChainIds } = useMarketFilterDependencyStatus();
+  const { isOracleMetadataLoading, oracleMetadataMap, whitelistChainIds } = useMarketFilterDependencyStatus();
   const shouldWaitForOracleMetadata = isOracleMetadataLoading && (!preferences.showUnknownOracle || filters.selectedOracles.length > 0);
   const { findToken } = useTokensQuery();
   const { isError: robinhoodTokensFailed, refetch: refetchRobinhoodTokens } = useRobinhoodTokensQuery();
@@ -206,7 +206,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
 
     filteredMarkets = filterMarkets(filteredMarkets, {
       selectedNetwork: persistedFilters.selectedNetwork,
-      showUnknownTokens: preferences.includeUnknownTokens || !canEvaluateUnknownTokenGuard,
+      showUnknownTokens: preferences.includeUnknownTokens,
       showUnknownOracle: preferences.showUnknownOracle || shouldWaitForOracleMetadata,
       showLockedMarkets: preferences.showLockedMarkets,
       selectedCollaterals: persistedFilters.selectedCollaterals,
@@ -256,7 +256,6 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     return filteredMarkets;
   }, [
     allMarkets,
-    canEvaluateUnknownTokenGuard,
     shouldWaitForOracleMetadata,
     showUnwhitelistedMarkets,
     whitelistChainIds,

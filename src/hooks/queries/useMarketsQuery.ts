@@ -17,7 +17,7 @@ const toError = (error: unknown): Error => {
   return new Error(String(error));
 };
 
-type MarketsSnapshot = { markets: Market[]; robinhoodRows: MonarchMarketRow[] };
+type MarketsSnapshot = { listedRevision?: number; markets: Market[]; robinhoodRows: MonarchMarketRow[] };
 
 type UseMarketsQueryOptions = {
   enabled?: boolean;
@@ -51,13 +51,12 @@ type UseMarketsQueryOptions = {
  */
 export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
   const { customRpcUrls } = useCustomRpcContext();
-  const { registryTokens, robinhoodTokens, findToken, hasFetchedTokens, isError: isTokenQueryError } = useTokensQuery();
+  const { registryTokens, robinhoodTokens, findToken, registryReady: tokensReady, listedRevision } = useTokensQuery();
   const rpcIdentity = Object.entries(customRpcUrls).sort(([left], [right]) => Number(left) - Number(right));
   const includeUnknownTokens = options?.includeUnknownTokens ?? true;
   const enabled = options?.enabled ?? true;
   // Wait for token readiness so the costly market registry fetch does not run
   // once with bootstrap tokens and immediately restart with the full token list.
-  const tokensReady = hasFetchedTokens || isTokenQueryError;
   // Do not include token readiness in the persisted key; cached market rows can render
   // while token metadata finishes, and the live query key still refetches afterward.
   const marketsCacheKey = createPersistedApiResponseKey('markets:v3', [rpcIdentity, includeUnknownTokens]);
@@ -74,7 +73,7 @@ export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
 
   const query = useQuery({
     queryKey: isPersistedCacheReady
-      ? ['markets', rpcIdentity, includeUnknownTokens, registryTokens.length]
+      ? ['markets', rpcIdentity, includeUnknownTokens, registryTokens.length, listedRevision]
       : ['markets', 'persisted-cache-loading', marketsCacheKey],
     queryFn: async () => {
       const fetchErrors: Error[] = [];
@@ -202,7 +201,12 @@ export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
         ? { markets: previousMarkets, robinhoodRows: cachedData?.robinhoodRows ?? [], tokenMetadataUnavailable: false }
         : undefined,
     // Old snapshots can paint immediately while the regular refresh saves the Robinhood rows.
-    initialDataUpdatedAt: enabled && isPersistedCacheReady ? (legacySnapshot ? 0 : cachedMarkets?.updatedAt) : undefined,
+    initialDataUpdatedAt:
+      enabled && isPersistedCacheReady
+        ? legacySnapshot || cachedData?.listedRevision !== listedRevision
+          ? 0
+          : cachedMarkets?.updatedAt
+        : undefined,
     enabled: enabled && tokensReady && isPersistedCacheReady,
   });
 
@@ -223,9 +227,17 @@ export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
     }
 
     const { markets, robinhoodRows } = query.data;
-    const nextCachedMarkets = { data: { markets, robinhoodRows }, updatedAt: query.dataUpdatedAt };
+    const nextCachedMarkets = { data: { markets, robinhoodRows, listedRevision }, updatedAt: query.dataUpdatedAt };
     writeCachedMarkets(nextCachedMarkets);
-  }, [cachedMarkets?.updatedAt, query.data, query.dataUpdatedAt, query.isFetchedAfterMount, query.isSuccess, writeCachedMarkets]);
+  }, [
+    listedRevision,
+    cachedMarkets?.updatedAt,
+    query.data,
+    query.dataUpdatedAt,
+    query.isFetchedAfterMount,
+    query.isSuccess,
+    writeCachedMarkets,
+  ]);
 
   const data = useMemo(() => {
     const snapshot = query.data;

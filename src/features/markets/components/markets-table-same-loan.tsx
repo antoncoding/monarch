@@ -296,7 +296,7 @@ export function MarketsTableWithSameLoanAsset({
   // Get global market settings
   const { showUnwhitelistedMarkets, isAprDisplay } = useAppSettings();
   const { findToken } = useTokensQuery();
-  const { canEvaluateUnknownTokenGuard, oracleMetadataMap, whitelistChainIds } = useMarketFilterDependencyStatus();
+  const { oracleMetadataMap, whitelistChainIds } = useMarketFilterDependencyStatus();
   const { label: supplyRateLabel } = useRateLabel({ prefix: 'Supply' });
   const { label: borrowRateLabel } = useRateLabel({ prefix: 'Borrow' });
 
@@ -437,7 +437,7 @@ export function MarketsTableWithSameLoanAsset({
 
     // Apply global filters using the shared utility
     let filtered = filterMarkets(marketsListForFilter, {
-      showUnknownTokens: includeUnknownTokens || !canEvaluateUnknownTokenGuard,
+      showUnknownTokens: includeUnknownTokens,
       showUnknownOracle,
       selectedCollaterals: collateralFilter,
       selectedOracles: oracleFilter,
@@ -491,7 +491,6 @@ export function MarketsTableWithSameLoanAsset({
   }, [
     marketsWithFreshState,
     collateralFilter,
-    canEvaluateUnknownTokenGuard,
     oracleFilter,
     sortColumn,
     sortDirection,

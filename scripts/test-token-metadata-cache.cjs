@@ -352,3 +352,82 @@ test('market snapshots read the legacy array in one transaction and write the ne
   assert.deepEqual(await readPersistedApiResponse('markets:v3', 'markets:v2'), next);
   assert.deepEqual(await readPersistedApiResponse('markets:v2'), previous);
 });
+
+test('only explicitly listed deployments extend the registry and existing metadata takes precedence', async () => {
+  const { addListedTokens, fetchListedTokens } = require('../src/data-sources/monarch-api/listed-tokens');
+  const raw = { chainId: 8453, address, symbol: 'NEW', decimals: 6, logoURI: null, isMorphoListed: true };
+  const sameAddress = { symbol: 'LOCAL', networks: [{ chain: { id: 1 }, address }] };
+  const fetch = mock.method(globalThis, 'fetch', (url) => {
+    assert.equal(url, 'https://data.example/v1/tokens/listed');
+    return Response.json({
+      updatedAt: 123,
+      tokens: [
+        raw,
+        { ...raw, chainId: 1 },
+        { ...raw },
+        { ...raw, chainId: 10, isMorphoListed: false },
+        { ...raw, chainId: 424242 },
+        { ...raw, address: require('../src/utils/tokens').blacklistTokens[0] },
+        { ...raw, decimals: null },
+      ],
+    });
+  });
+  const catalog = await fetchListedTokens();
+  const merged = addListedTokens([sameAddress], catalog);
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0], sameAddress);
+  assert.equal(merged[1].source, 'morpho');
+  const { tokenInfos } = await resolveTokenInfos([base], {}, { trustedTokens: merged, resolveUnknownTokens: false });
+  assert.equal(tokenInfos.get(tokenKey(base)).isRecognized, true);
+  assert.equal(fetch.mock.callCount(), 1);
+
+  fetch.mock.mockImplementation(() => Response.json({ updatedAt: 456, tokens: [] }));
+  assert.deepEqual(addListedTokens([sameAddress], await fetchListedTokens()), [sameAddress]);
+  fetch.mock.mockImplementation(() => Response.json({ tokens: null }));
+  await assert.rejects(fetchListedTokens());
+  fetch.mock.mockImplementation(() => new Response(null, { status: 503 }));
+  await assert.rejects(fetchListedTokens(), /503/);
+});
+
+test('a listed catalog survives reload and upstream failure, then a successful delisting replaces it', async () => {
+  const React = require('react');
+  const { renderToString } = require('react-dom/server');
+  const { QueryClient, QueryClientProvider } = require('@tanstack/react-query');
+  const { useListedTokensQuery } = require('../src/hooks/queries/useListedTokensQuery');
+  const catalog = { updatedAt: 100, tokens: [{ ...base, symbol: 'NEW', decimals: 6, logoURI: null, isMorphoListed: true }] };
+  const fetch = mock.method(globalThis, 'fetch', () => Response.json(catalog));
+  const hydrate = async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    const Probe = () => {
+      useListedTokensQuery(false);
+      return null;
+    };
+    const render = () => renderToString(React.createElement(QueryClientProvider, { client }, React.createElement(Probe)));
+    render();
+    await client
+      .getQueryCache()
+      .find({ queryKey: ['persisted-api-response'], exact: false })
+      .fetch();
+    render();
+    return { client, query: client.getQueryCache().find({ queryKey: ['morpho-listed-tokens', true], exact: false }) };
+  };
+
+  const initial = await hydrate();
+  await initial.query.fetch();
+  await new Promise((resolve) => setImmediate(resolve));
+  initial.client.clear();
+  const reloaded = await hydrate();
+  try {
+    assert.deepEqual(reloaded.query.state.data, catalog);
+    assert.equal(fetch.mock.callCount(), 1);
+    fetch.mock.mockImplementation(() => new Response(null, { status: 503 }));
+    await assert.rejects(reloaded.query.fetch());
+    assert.deepEqual(reloaded.query.state.data, catalog);
+    const empty = { updatedAt: 200, tokens: [] };
+    fetch.mock.mockImplementation(() => Response.json(empty));
+    await reloaded.query.fetch();
+    assert.deepEqual(reloaded.query.state.data, empty);
+  } finally {
+    reloaded.client.clear();
+  }
+});
