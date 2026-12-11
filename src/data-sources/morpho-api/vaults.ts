@@ -91,7 +91,7 @@ type ApiVaultV2 = {
       | {
           name: string;
           image: string | null;
-          addresses: { address: string }[];
+          addresses: { address: string; chainId?: number }[];
         }[]
       | null;
   };
@@ -156,9 +156,10 @@ function transformVaultV2Metadata(apiVault: ApiVaultV2 | null): MorphoVaultV2Met
   }
 
   const curatorAddress = apiVault.curator?.address.toLowerCase();
-  // Curator addresses no longer include chain IDs. Use only an unambiguous match within this vault.
+  const chainId = apiVault.chain.id;
+  // When the API omits curator chain IDs, require an unambiguous match within the vault.
   const matchingCurators = apiVault.curators?.items?.filter((candidate) =>
-    candidate.addresses.some((account) => account.address.toLowerCase() === curatorAddress),
+    candidate.addresses.some((account) => (account.chainId ?? chainId) === chainId && account.address.toLowerCase() === curatorAddress),
   );
   const curator = matchingCurators?.length === 1 ? matchingCurators[0] : undefined;
 
@@ -166,7 +167,7 @@ function transformVaultV2Metadata(apiVault: ApiVaultV2 | null): MorphoVaultV2Met
     address: apiVault.address,
     assetAddress: apiVault.asset.address,
     assetSymbol: apiVault.asset.symbol,
-    chainId: apiVault.chain.id,
+    chainId,
     curator: curator ? { name: curator.name, image: curator.image ?? undefined } : undefined,
     listed: apiVault.listed,
     metadataDescription: apiVault.metadata?.description ?? undefined,
