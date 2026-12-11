@@ -14,9 +14,7 @@ export function morphoVaultToTrustedVault(vault: MorphoVault): TrustedVault {
     chainId: vault.chainId,
     name: vault.name,
     asset: vault.assetAddress as `0x${string}`,
-    featured: vault.featured,
     metadataDescription: vault.metadataDescription,
-    metadataImage: vault.metadataImage,
     version: 'v1',
   };
 }

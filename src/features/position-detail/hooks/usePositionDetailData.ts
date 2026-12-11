@@ -19,6 +19,7 @@ type UsePositionDetailDataResult = {
   isLoading: boolean;
   isEarningsLoading: boolean;
   isRefetching: boolean;
+  error: Error | null;
   refetch: (onSuccess?: () => void) => Promise<void>;
   actualBlockData: Record<number, { block: number; timestamp: number }>;
   earningsRangesByChain: Record<number, EarningsTimeRange>;
@@ -39,6 +40,7 @@ export function usePositionDetailData({
     isPositionsLoading,
     isEarningsLoading,
     isRefetching,
+    error,
     refetch,
     actualBlockData,
     earningsRangesByChain,
@@ -72,6 +74,7 @@ export function usePositionDetailData({
     isLoading: isPositionsLoading,
     isEarningsLoading,
     isRefetching,
+    error,
     refetch,
     actualBlockData,
     earningsRangesByChain,

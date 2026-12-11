@@ -65,11 +65,13 @@ export class PositionsFetchError extends Error {
 // Type returned by the first query
 type InitialDataResponse = {
   finalMarketKeys: PositionMarket[];
+  sourceError?: Error;
 };
 
 type PositionMarketSourceResult = {
   markets: PositionMarket[];
   includesSupplyHistory: boolean;
+  error?: Error;
 };
 
 // Type for the final processed position data
@@ -150,6 +152,7 @@ const appendFulfilledPositionMarkets = (
 // Fetches market keys only from Monarch and Morpho API sources.
 const fetchSourceMarketKeys = async (user: string, chainIds?: SupportedNetworks[]): Promise<PositionMarketSourceResult> => {
   const networksToFetch = chainIds ?? ALL_SUPPORTED_NETWORKS;
+  let monarchError: Error;
 
   try {
     return {
@@ -158,6 +161,7 @@ const fetchSourceMarketKeys = async (user: string, chainIds?: SupportedNetworks[
     };
   } catch (error) {
     console.error('[Positions] Failed batched Monarch position lookup, falling back to Morpho API strategy:', error);
+    monarchError = error instanceof Error ? error : new Error(String(error));
   }
 
   const morphoApiNetworks = networksToFetch.filter((network) => supportsMorphoApi(network));
@@ -181,13 +185,10 @@ const fetchSourceMarketKeys = async (user: string, chainIds?: SupportedNetworks[
     }
   }
 
-  if (fetchErrors.length > 0) {
-    throw fetchErrors[0];
-  }
-
   return {
     markets: sourcePositionMarkets,
     includesSupplyHistory: false,
+    error: fetchErrors[0] ?? (morphoApiNetworks.length < networksToFetch.length ? monarchError : undefined),
   };
 };
 
@@ -330,24 +331,11 @@ const useUserPositions = (
     [blacklistedPositionMarketKeys, showBlacklistedPositions],
   );
 
-  const cachedPositionMarkets = useMemo(() => {
-    if (hasMarketHints) {
-      return [];
-    }
-
+  const readCachedPositionMarkets = useCallback(() => {
+    if (hasMarketHints) return [];
     const cachedMarkets = getUserMarkets();
     return chainIds ? cachedMarkets.filter((market) => chainIds.includes(market.chainId as SupportedNetworks)) : cachedMarkets;
   }, [chainIds, getUserMarkets, hasMarketHints]);
-
-  const initialPositionData = useMemo<InitialDataResponse | undefined>(() => {
-    if (showEmpty) {
-      return undefined;
-    }
-
-    const seedMarkets = hasMarketHints ? marketHints : cachedPositionMarkets;
-    const finalMarketKeys = filterBlacklistedPositionMarkets(seedMarkets);
-    return finalMarketKeys.length > 0 ? { finalMarketKeys } : undefined;
-  }, [cachedPositionMarkets, filterBlacklistedPositionMarkets, hasMarketHints, marketHints, showEmpty]);
 
   // 1. Query for relevant market keys, seeded from local cache so refreshes do not block first paint.
   const {
@@ -370,17 +358,20 @@ const useUserPositions = (
 
       let sourceMarketKeys: PositionMarket[];
       let transactionMarketKeys: PositionMarket[];
+      let sourceError: Error | undefined;
 
       if (options.sourceMarketKeysProvided) {
         sourceMarketKeys = marketHints;
         transactionMarketKeys = [];
       } else if (hasMarketHints) {
         const sourceResult = await fetchSourceMarketKeys(user, chainIds);
+        sourceError = sourceResult.error;
         const hintedMarketKeys = new Set(marketHints.map(getPositionMarketKey));
         sourceMarketKeys = [...marketHints, ...sourceResult.markets.filter((market) => hintedMarketKeys.has(getPositionMarketKey(market)))];
         transactionMarketKeys = [];
       } else {
         const sourceResult = await fetchSourceMarketKeys(user, chainIds);
+        sourceError = sourceResult.error;
         sourceMarketKeys = sourceResult.markets;
         transactionMarketKeys =
           showEmpty && !sourceResult.includesSupplyHistory ? await fetchSupplyTransactionMarketKeys(user, chainIds) : [];
@@ -389,13 +380,19 @@ const useUserPositions = (
       const uniqueMarketsMap = new Map<string, PositionMarket>();
       appendUniquePositionMarkets(sourceMarketKeys, uniqueMarketsMap);
       appendUniquePositionMarkets(transactionMarketKeys, uniqueMarketsMap);
-      appendUniquePositionMarkets(cachedPositionMarkets, uniqueMarketsMap);
+      appendUniquePositionMarkets(readCachedPositionMarkets(), uniqueMarketsMap);
 
-      return { finalMarketKeys: filterBlacklistedPositionMarkets(Array.from(uniqueMarketsMap.values())) };
+      const finalMarketKeys = filterBlacklistedPositionMarkets(Array.from(uniqueMarketsMap.values()));
+      if (sourceError && finalMarketKeys.length === 0) throw sourceError;
+      return { finalMarketKeys, sourceError };
     },
     enabled: !!user,
-    initialData: initialPositionData,
-    initialDataUpdatedAt: initialPositionData ? 0 : undefined,
+    initialData: () => {
+      if (showEmpty) return undefined;
+      const finalMarketKeys = filterBlacklistedPositionMarkets(hasMarketHints ? marketHints : readCachedPositionMarkets());
+      return finalMarketKeys.length > 0 ? { finalMarketKeys } : undefined;
+    },
+    initialDataUpdatedAt: 0,
     refetchOnMount: 'always',
     staleTime: 0,
   });
@@ -500,12 +497,16 @@ const useUserPositions = (
 
       // Combine market data with snapshots
       const validPositions: EnhancedMarketPosition[] = [];
+      let hasUnavailablePositions = false;
       for (const marketInfo of finalMarketKeys) {
         const marketKey = getMarketIdentityKey(marketInfo.chainId, marketInfo.marketUniqueKey);
         const market = marketDataMap.get(marketKey);
         const snapshot = allSnapshots.get(marketKey);
 
-        if (!market || !snapshot) continue;
+        if (!market || !snapshot) {
+          hasUnavailablePositions = true;
+          continue;
+        }
 
         const hasSupply = snapshot.supplyShares.toString() !== '0';
         const hasBorrow = snapshot.borrowShares.toString() !== '0';
@@ -520,6 +521,10 @@ const useUserPositions = (
             supplyHistory: marketInfo.supplyHistory,
           });
         }
+      }
+
+      if (hasUnavailablePositions && validPositions.length === 0) {
+        throw new Error('Could not load position balances and market details');
       }
 
       // Update market cache
@@ -579,7 +584,7 @@ const useUserPositions = (
     data: filterBlacklistedEnhancedPositions(enhancedPositions) ?? [],
     loading,
     isRefetching,
-    positionsError: initialError ?? enhancedError,
+    positionsError: initialError ?? enhancedError ?? initialData?.sourceError ?? null,
     refetch,
   };
 };

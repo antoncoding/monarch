@@ -216,7 +216,6 @@ export type Market = {
   oracleAddress: Address;
   whitelisted: boolean;
   morphoBlue: {
-    id: string;
     address: string;
     chain: {
       id: SupportedNetworks;

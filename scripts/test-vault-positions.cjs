@@ -20,7 +20,11 @@ const { renderToString } = require('react-dom/server');
 const { QueryClient, QueryClientProvider } = require('@tanstack/react-query');
 const { WagmiProvider, createConfig, http } = require('wagmi');
 const { mainnet } = require('viem/chains');
-const { fetchUserVaultV2PositionReferences, fetchMorphoVaultV2Metadata } = require('../src/data-sources/morpho-api/vaults');
+const {
+  fetchAllMorphoVaults,
+  fetchUserVaultV2PositionReferences,
+  fetchMorphoVaultV2Metadata,
+} = require('../src/data-sources/morpho-api/vaults');
 const { fetchUserVaultV2DetailsAllNetworks } = require('../src/data-sources/monarch-api/vaults');
 const { MORPHO_API_SUPPORTED_NETWORKS } = require('../src/config/dataSources');
 const { useUserVaultsV2Query } = require('../src/hooks/queries/useUserVaultsV2Query');
@@ -30,6 +34,8 @@ const { supportedTokens } = require('../src/utils/tokens');
 const { getTokenPriceKey } = require('../src/data-sources/morpho-api/prices');
 const { useCustomRpc } = require('../src/stores/useCustomRpc');
 const { fetchUserVaultShares, getVaultReadKey } = require('../src/utils/vaultAllocation');
+const { VaultRegistryProvider, useVaultRegistry } = require('../src/contexts/VaultRegistryContext');
+const { default: useUserPositions, positionKeys } = require('../src/hooks/useUserPositions');
 const { getClient } = require('../src/utils/rpc');
 const user = '0x0b2f3c85811018c8226033d209f8cfa0b0ae6868';
 const address = '0x582cb3e2710e0975343ce8d749b46f614e94466b';
@@ -72,6 +78,115 @@ function createClient(t) {
   t.after(() => client.clear());
   return client;
 }
+
+test('vault catalog distinguishes unavailable data from confirmed absence', async (t) => {
+  let response;
+  t.mock.method(globalThis, 'fetch', async () => response);
+
+  response = Response.json({
+    data: {
+      vaults: {
+        items: [
+          null,
+          {
+            address,
+            chain: { id: 8453 },
+            name: vault.name,
+            metadata: { description: 'Vault description' },
+            state: { totalAssets: '200' },
+            asset: { address: vault.asset, symbol: 'USDC' },
+          },
+        ],
+        pageInfo: { countTotal: 2 },
+      },
+    },
+  });
+  assert.deepEqual(await fetchAllMorphoVaults(), [
+    {
+      address,
+      chainId: 8453,
+      name: vault.name,
+      totalAssets: '200',
+      assetAddress: vault.asset,
+      assetSymbol: 'USDC',
+      metadataDescription: 'Vault description',
+    },
+  ]);
+
+  response = Response.json({ data: { vaults: { items: [] } } });
+  assert.deepEqual(await fetchAllMorphoVaults(), []);
+  response = Response.json({ data: null, errors: [{ status: 'NOT_FOUND' }] });
+  assert.deepEqual(await fetchAllMorphoVaults(), []);
+  response = Response.json({ data: { vaults: { items: null } } });
+  await assert.rejects(fetchAllMorphoVaults(), /vault catalog unavailable/);
+  response = Response.json({ errors: [{ status: 'GRAPHQL_VALIDATION_FAILED' }] }, { status: 400 });
+  await assert.rejects(fetchAllMorphoVaults(), /400/);
+});
+
+test('vault identity resolves from Monarch relations while the Morpho catalog is pending', (t) => {
+  // tsx uses the classic JSX runtime for this bare Node test.
+  globalThis.React = React;
+  t.after(() => Reflect.deleteProperty(globalThis, 'React'));
+  const client = createClient(t);
+  client.setQueryData(
+    ['monarch-vault-adapter-relations'],
+    [{ vaultAddress: address, vaultName: vault.name, adapterAddress: user, chainId: 1 }],
+  );
+
+  function ReadIdentity() {
+    const { adapterRelationsLoading, getVaultAccountIdentity } = useVaultRegistry();
+    assert.equal(client.getQueryState(['morpho-vaults']).status, 'pending');
+    assert.equal(adapterRelationsLoading, false);
+    assert.equal(getVaultAccountIdentity(address)?.kind, 'vault-v2');
+    assert.equal(getVaultAccountIdentity(user)?.kind, 'vault-adapter');
+    assert.equal(getVaultAccountIdentity(vault.owner), undefined);
+    return null;
+  }
+
+  renderToString(
+    React.createElement(
+      QueryClientProvider,
+      { client },
+      React.createElement(VaultRegistryProvider, null, React.createElement(ReadIdentity)),
+    ),
+  );
+});
+
+test('position discovery keeps responding chains when one fallback chain fails', async (t) => {
+  const client = createClient(t);
+  const marketKey = `0x${'1'.repeat(64)}`;
+  let mainnetAvailable = true;
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(globalThis, 'fetch', async (url, request) => {
+    const { query, variables } = JSON.parse(request.body);
+    if (url === process.env.NEXT_PUBLIC_MONARCH_API_NEW) {
+      return Response.json({ errors: [{ message: 'Monarch unavailable' }] }, { status: 503 });
+    }
+    if (query.includes('getUserPositionMarkets') || variables.chainId === 8453 || !mainnetAvailable) {
+      return Response.json({ errors: [{ message: 'Morpho unavailable' }] }, { status: 400 });
+    }
+    return Response.json({
+      data: { userByAddress: { marketPositions: [{ market: { uniqueKey: marketKey, morphoBlue: { chain: { id: 1 } } } }] } },
+    });
+  });
+
+  function ReadPositions() {
+    useUserPositions(user, false, [1, 8453]);
+    return null;
+  }
+  renderToString(React.createElement(QueryClientProvider, { client }, React.createElement(ReadPositions)));
+
+  const query = client.getQueryCache().find({ queryKey: positionKeys.initialData(user), exact: false });
+  const data = await query.fetch();
+  assert.deepEqual(
+    data.finalMarketKeys.map(({ marketUniqueKey, chainId }) => [marketUniqueKey, chainId]),
+    [[marketKey, 1]],
+  );
+  assert.equal(data.sourceError.network, 8453);
+  mainnetAvailable = false;
+  await assert.rejects(query.fetch(), /Failed to fetch source markets/);
+  assert.equal(query.state.data, data);
+});
 
 test('Morpho discovery includes unlisted and transferred-in candidates, scoped to supported chains', async (t) => {
   const requests = [];
@@ -263,13 +378,13 @@ const apiMetadata = {
   curator: { address: user },
   curators: {
     items: [
-      { name: 'Other chain', image: 'https://cdn.morpho.org/other.svg', addresses: [{ address: user, chainId: 8453 }] },
-      { name: 'Curator', image: 'https://cdn.morpho.org/curator.svg', addresses: [{ address: user.toUpperCase(), chainId: 1 }] },
+      { name: 'Other curator', image: 'https://cdn.morpho.org/other.svg', addresses: [{ address }] },
+      { name: 'Curator', image: 'https://cdn.morpho.org/curator.svg', addresses: [{ address: user.toUpperCase() }] },
     ],
   },
 };
 
-test('curator branding matches both address and chain, preserves unlisted vaults, and skips absent brands', async (t) => {
+test('curator branding uses an unambiguous match in each chain-scoped vault', async (t) => {
   mockApi(t, ({ query, variables }) => {
     assert.ok(query.includes('curators(first: 10)'));
     assert.deepEqual(variables.where.chainId_in, [1, 8453]);
@@ -279,7 +394,13 @@ test('curator branding matches both address and chain, preserves unlisted vaults
         items: [
           null,
           apiMetadata,
-          { ...apiMetadata, chain: { id: 8453 }, curators: { items: null } },
+          {
+            ...apiMetadata,
+            chain: { id: 8453 },
+            curators: {
+              items: [...apiMetadata.curators.items, { name: 'Ambiguous match', image: null, addresses: [{ address: user }] }],
+            },
+          },
           { ...apiMetadata, chain: { id: 137 } },
         ],
       },

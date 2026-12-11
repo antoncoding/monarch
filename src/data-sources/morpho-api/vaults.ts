@@ -18,12 +18,10 @@ export type MorphoVault = {
   address: string;
   chainId: number;
   name: string;
-  featured: boolean;
   totalAssets: string;
   assetAddress: string;
   assetSymbol: string;
   metadataDescription?: string;
-  metadataImage?: string;
 };
 
 export type MorphoVaultCurator = {
@@ -51,10 +49,8 @@ type ApiVault = {
     id: number;
   } | null;
   name: string;
-  featured: boolean;
   metadata?: {
     description?: string | null;
-    image?: string | null;
   } | null;
   state?: {
     apy?: number | null;
@@ -95,7 +91,7 @@ type ApiVaultV2 = {
       | {
           name: string;
           image: string | null;
-          addresses: { address: string; chainId: number }[];
+          addresses: { address: string }[];
         }[]
       | null;
   };
@@ -147,12 +143,10 @@ function transformVault(apiVault: ApiVault | null): MorphoVault | null {
     address: apiVault.address,
     chainId: apiVault.chain.id,
     name: apiVault.name,
-    featured: apiVault.featured,
     totalAssets: apiVault.state.totalAssets,
     assetAddress: apiVault.asset.address,
     assetSymbol: apiVault.asset.symbol,
     metadataDescription: apiVault.metadata?.description ?? undefined,
-    metadataImage: apiVault.metadata?.image ?? undefined,
   };
 }
 
@@ -161,11 +155,12 @@ function transformVaultV2Metadata(apiVault: ApiVaultV2 | null): MorphoVaultV2Met
     return null;
   }
 
-  const curator = apiVault.curators?.items?.find((candidate) =>
-    candidate.addresses.some(
-      (account) => account.chainId === apiVault.chain?.id && account.address.toLowerCase() === apiVault.curator?.address.toLowerCase(),
-    ),
+  const curatorAddress = apiVault.curator?.address.toLowerCase();
+  // Curator addresses no longer include chain IDs. Use only an unambiguous match within this vault.
+  const matchingCurators = apiVault.curators?.items?.filter((candidate) =>
+    candidate.addresses.some((account) => account.address.toLowerCase() === curatorAddress),
   );
+  const curator = matchingCurators?.length === 1 ? matchingCurators[0] : undefined;
 
   return {
     address: apiVault.address,
@@ -187,37 +182,35 @@ function transformVaultV2Metadata(apiVault: ApiVaultV2 | null): MorphoVaultV2Met
  * @returns Array of MorphoVault
  */
 export const fetchAllMorphoVaults = async (): Promise<MorphoVault[]> => {
-  try {
-    const vaults: MorphoVault[] = [];
+  const vaults: MorphoVault[] = [];
 
-    for (let skip = 0; ; skip += MAX_VAULTS_PAGE_SIZE) {
-      const response = await morphoGraphqlFetcher<AllVaultsApiResponse>(allVaultsQuery, {
-        first: MAX_VAULTS_PAGE_SIZE,
-        skip,
-        where: {
-          listed: true,
-          chainId_in: MORPHO_SUPPORTED_CHAIN_IDS,
-        },
-      });
+  for (let skip = 0; ; skip += MAX_VAULTS_PAGE_SIZE) {
+    const response = await morphoGraphqlFetcher<AllVaultsApiResponse>(allVaultsQuery, {
+      first: MAX_VAULTS_PAGE_SIZE,
+      skip,
+      where: {
+        listed: true,
+        chainId_in: MORPHO_SUPPORTED_CHAIN_IDS,
+      },
+    });
+    if (response === null) return vaults;
 
-      const items = response?.data?.vaults?.items ?? [];
-      for (const item of items) {
-        const vault = transformVault(item);
-        if (vault) {
-          vaults.push(vault);
-        }
-      }
+    const items = response.data?.vaults?.items;
+    if (!Array.isArray(items)) {
+      throw new Error('Morpho vault catalog unavailable');
+    }
 
-      const totalCount = response?.data?.vaults?.pageInfo?.countTotal ?? skip + items.length;
-      if (items.length === 0 || skip + items.length >= totalCount) {
-        break;
+    for (const item of items) {
+      const vault = transformVault(item);
+      if (vault) {
+        vaults.push(vault);
       }
     }
 
-    return vaults;
-  } catch (error) {
-    console.error('Error fetching all Morpho vaults:', error);
-    return [];
+    const totalCount = response.data?.vaults?.pageInfo?.countTotal ?? skip + items.length;
+    if (items.length === 0 || skip + items.length >= totalCount) {
+      return vaults;
+    }
   }
 };
 

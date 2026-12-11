@@ -43,7 +43,7 @@ type AdapterVaultRelation = {
 
 type VaultRegistryContextType = {
   vaults: MorphoVault[];
-  loading: boolean;
+  adapterRelationsLoading: boolean;
   error: Error | null;
   getVaultByAddress: (address: Address, chainId?: number) => MorphoVault | undefined;
   getVaultAccountIdentity: (address: Address, chainId?: number) => VaultAccountIdentity | undefined;
@@ -75,7 +75,6 @@ const morphoVaultToIdentity = (vault: MorphoVault): VaultAccountIdentity => ({
   assetAddress: toAddress(vault.assetAddress),
   assetSymbol: vault.assetSymbol,
   metadataDescription: vault.metadataDescription,
-  metadataImage: vault.metadataImage,
   source: 'morpho',
 });
 
@@ -90,7 +89,6 @@ const adapterRelationToAdapterIdentity = (relation: AdapterVaultRelation, morpho
   assetAddress: morphoVault?.assetAddress ? toAddress(morphoVault.assetAddress) : undefined,
   assetSymbol: morphoVault?.assetSymbol,
   metadataDescription: morphoVault?.metadataDescription,
-  metadataImage: morphoVault?.metadataImage,
   source: 'monarch',
 });
 
@@ -105,12 +103,11 @@ const adapterRelationToVaultIdentity = (relation: AdapterVaultRelation, morphoVa
   assetAddress: morphoVault?.assetAddress ? toAddress(morphoVault.assetAddress) : undefined,
   assetSymbol: morphoVault?.assetSymbol,
   metadataDescription: morphoVault?.metadataDescription,
-  metadataImage: morphoVault?.metadataImage,
   source: 'monarch',
 });
 
 export function VaultRegistryProvider({ children }: { children: ReactNode }) {
-  const { data: vaults = [], isLoading: vaultsLoading, error: vaultsError } = useAllMorphoVaultsQuery();
+  const { data: vaults = [], error: vaultsError } = useAllMorphoVaultsQuery();
   const { data: adapterRelations = [], isLoading: adapterRelationsLoading, error: adapterRelationsError } = useVaultAdapterRelationsQuery();
 
   const vaultsByScopedAddress = useMemo(() => {
@@ -208,22 +205,13 @@ export function VaultRegistryProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       vaults,
-      loading: vaultsLoading || adapterRelationsLoading,
+      adapterRelationsLoading,
       error: vaultsError ?? adapterRelationsError,
       getVaultByAddress,
       getVaultAccountIdentity,
       getAddressLabel,
     }),
-    [
-      vaults,
-      vaultsLoading,
-      adapterRelationsLoading,
-      vaultsError,
-      adapterRelationsError,
-      getVaultByAddress,
-      getVaultAccountIdentity,
-      getAddressLabel,
-    ],
+    [vaults, adapterRelationsLoading, vaultsError, adapterRelationsError, getVaultByAddress, getVaultAccountIdentity, getAddressLabel],
   );
 
   return <VaultRegistryContext.Provider value={value}>{children}</VaultRegistryContext.Provider>;

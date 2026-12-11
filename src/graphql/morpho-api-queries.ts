@@ -6,7 +6,6 @@ oracle {
   address
 }
 morphoBlue {
-  id
   address
   chain {
     id
