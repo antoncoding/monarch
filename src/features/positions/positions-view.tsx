@@ -3,7 +3,6 @@
 import { useEffect, useMemo } from 'react';
 import { useParams } from 'next/navigation';
 import type { Address } from 'viem';
-import { Button } from '@/components/ui/button';
 import { getVaultReadKey } from '@/utils/vaultAllocation';
 import Header from '@/components/layout/header/Header';
 import EmptyScreen from '@/components/status/empty-screen';
@@ -23,6 +22,7 @@ import { BorrowedMorphoBlueTable } from './components/borrowed-morpho-blue-table
 import { PortfolioAnalyticsBanner } from './components/portfolio-analytics-banner';
 import { UserVaultsTable } from './components/user-vaults-table';
 import { VaultManagedExposures } from './components/adapter-managed-exposure';
+import { PositionsLoadError } from './components/positions-load-error';
 import { PositionBreadcrumbs } from '@/features/position-detail/components/position-breadcrumbs';
 import { hasSupplyPositionHistory } from '@/utils/positions';
 
@@ -33,17 +33,17 @@ export default function Positions() {
   const { addVisitedAddress } = usePortfolioBookmarks();
   const { isAprDisplay } = useAppSettings();
   const { short: rateLabel } = useRateLabel();
-  const { loading: isVaultRegistryLoading } = useVaultRegistry();
+  const { adapterRelationsLoading } = useVaultRegistry();
   const accountVaultIdentity = useVaultAccountIdentity(account);
   const isV2VaultPage = accountVaultIdentity?.kind === 'vault-v2';
-  const canEvaluateVaultIdentity = !isVaultRegistryLoading;
-  // Start native account fetches during identity resolution, but keep native UI hidden until vault status is known.
+  // Only the Monarch adapter relations determine whether native positions should be shown.
   const shouldFetchNativeAccountData = !isV2VaultPage;
-  const showNativeAccountSections = canEvaluateVaultIdentity && shouldFetchNativeAccountData;
+  const showNativeAccountSections = !adapterRelationsLoading && shouldFetchNativeAccountData;
 
   const {
     isPositionsLoading,
     positions: marketPositions,
+    error: positionsError,
     refetch: refetchPositions,
     isRefetching: isPositionsRefetching,
     isEarningsLoading,
@@ -91,17 +91,23 @@ export default function Positions() {
     error: pricesError,
   } = usePortfolioValue(marketPositions, vaultsWithApy, earningsRangesByChain);
 
-  const loading = !canEvaluateVaultIdentity || (showNativeAccountSections && isPositionsLoading);
-
-  const loadingMessage = canEvaluateVaultIdentity ? 'Loading user positions...' : 'Loading account metadata...';
+  const loading = adapterRelationsLoading || (showNativeAccountSections && isPositionsLoading);
+  const loadingMessage = adapterRelationsLoading ? 'Loading account metadata...' : 'Loading market positions...';
 
   const hasSuppliedMarkets = showNativeAccountSections && marketPositions.some(hasSupplyPositionHistory);
   const hasBorrowPositions =
     showNativeAccountSections &&
     marketPositions.some((position) => BigInt(position.state.borrowShares) > 0n || BigInt(position.state.collateral) > 0n);
-  const hasVaults = showNativeAccountSections && vaults && vaults.length > 0;
+  const hasVaults = showNativeAccountSections && vaults.length > 0;
   const showEmpty =
-    showNativeAccountSections && !loading && !isVaultsLoading && !vaultsError && !hasSuppliedMarkets && !hasBorrowPositions && !hasVaults;
+    showNativeAccountSections &&
+    !loading &&
+    !isVaultsLoading &&
+    !positionsError &&
+    !vaultsError &&
+    !hasSuppliedMarkets &&
+    !hasBorrowPositions &&
+    !hasVaults;
   const showHeaderPortfolio = showNativeAccountSections && !loading;
 
   useEffect(() => {
@@ -136,7 +142,7 @@ export default function Positions() {
             portfolioAnalytics={portfolioAnalytics}
             isValueLoading={isPricesLoading || isVaultsLoading}
             isEarningsLoading={isEarningsLoading || isVaultApyLoading}
-            valueError={(hasVaults ? null : vaultsError) ?? pricesError}
+            valueError={pricesError ?? (marketPositions.length === 0 ? positionsError : null) ?? (hasVaults ? null : vaultsError)}
             showPortfolioStats={showHeaderPortfolio}
           />
         </div>
@@ -161,6 +167,15 @@ export default function Positions() {
           )}
 
           {/* Morpho Blue Positions Section */}
+          {showNativeAccountSections && positionsError && (
+            <PositionsLoadError
+              message={
+                marketPositions.length > 0 ? 'Some market positions may be missing or out of date.' : 'Could not load market positions.'
+              }
+              isRetrying={isPositionsRefetching}
+              onRetry={() => void refetchPositions()}
+            />
+          )}
           {!loading && hasSuppliedMarkets && (
             <SuppliedMorphoBlueGroupedTable
               account={account}
@@ -182,7 +197,7 @@ export default function Positions() {
           )}
 
           {/* Vault positions load independently of direct market positions. */}
-          {isVaultsLoading && !loading && (
+          {showNativeAccountSections && isVaultsLoading && (
             <LoadingScreen
               message="Loading vaults..."
               className="mt-10"
@@ -190,22 +205,11 @@ export default function Positions() {
           )}
 
           {showNativeAccountSections && vaultsError && (
-            <div
-              role="alert"
-              className="flex flex-wrap items-center justify-between gap-3 rounded bg-surface p-4 text-sm"
-            >
-              <p className="text-secondary">
-                {hasVaults ? 'Could not refresh vault positions. Showing last loaded balances.' : 'Could not load vault positions.'}
-              </p>
-              <Button
-                variant="surface"
-                size="sm"
-                onClick={() => void refetchVaults()}
-                disabled={isVaultsRefetching}
-              >
-                Retry
-              </Button>
-            </div>
+            <PositionsLoadError
+              message={hasVaults ? 'Could not refresh vault positions. Showing last loaded balances.' : 'Could not load vault positions.'}
+              isRetrying={isVaultsRefetching}
+              onRetry={() => void refetchVaults()}
+            />
           )}
 
           {!isVaultsLoading && hasVaults && (

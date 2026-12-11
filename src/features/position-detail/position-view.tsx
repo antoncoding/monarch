@@ -7,10 +7,10 @@ import { PeriodSelector } from '@/components/common/period-selector';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import Header from '@/components/layout/header/Header';
 import EmptyScreen from '@/components/status/empty-screen';
-import { useProcessedMarkets } from '@/hooks/useProcessedMarkets';
 import { useTokensQuery } from '@/hooks/queries/useTokensQuery';
 import { usePositionDetailPreferences } from '@/stores/usePositionDetailPreferences';
 import { usePortfolioBookmarks } from '@/stores/usePortfolioBookmarks';
+import { PositionsLoadError } from '@/features/positions/components/positions-load-error';
 import { usePositionDetailData } from './hooks/usePositionDetailData';
 import { PositionBreadcrumbs } from './components/position-breadcrumbs';
 import { PositionHeader } from './components/position-header';
@@ -62,16 +62,14 @@ export default function PositionDetailContent({ chainId, loanAssetAddress, userA
   const tokenInfo = findToken(loanAssetAddress, chainId);
   const loanAssetSymbol = tokenInfo?.symbol;
 
-  // Markets loading (needed for some data)
-  const { loading: isMarketsLoading } = useProcessedMarkets();
-
   // Position data
   const {
     currentPosition,
     allPositions,
-    isLoading: isPositionsLoading,
+    isLoading,
     isEarningsLoading,
     isRefetching,
+    error,
     refetch,
     actualBlockData,
     snapshotsByChain,
@@ -85,7 +83,6 @@ export default function PositionDetailContent({ chainId, loanAssetAddress, userA
     customRange: reportCustomRange,
   });
 
-  const isLoading = isMarketsLoading || isPositionsLoading;
   const hasCustomRange = Boolean(reportCustomRange);
   const periodLabel = hasCustomRange && customRange ? formatReportRangeLabel(customRange) : PERIOD_LABELS[period];
   const reportRange = earningsRangesByChain[chainId];
@@ -183,8 +180,17 @@ export default function PositionDetailContent({ chainId, loanAssetAddress, userA
             </div>
           </div>
 
-          {/* No position found - show after loading completes */}
-          {!isLoading && !currentPosition && (
+          {error && (
+            <div className="mt-4">
+              <PositionsLoadError
+                message={currentPosition ? 'Could not refresh this position.' : 'Could not load this position.'}
+                isRetrying={isRefetching}
+                onRetry={handleRefetch}
+              />
+            </div>
+          )}
+
+          {!isLoading && !error && !currentPosition && (
             <div className="mt-8">
               <EmptyScreen
                 message="No position found for this asset on this network."

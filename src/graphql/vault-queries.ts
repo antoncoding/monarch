@@ -11,10 +11,8 @@ export const allVaultsQuery = `
           id
         }
         name
-        featured
         metadata {
           description
-          image
         }
         state {
           totalAssets
@@ -88,7 +86,6 @@ export const vaultV2MetadataQuery = `
             image
             addresses {
               address
-              chainId
             }
           }
         }

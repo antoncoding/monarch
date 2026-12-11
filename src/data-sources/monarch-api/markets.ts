@@ -192,7 +192,6 @@ const mapMonarchMarketToMarket = (
     oracleAddress: normalizeAddress(market.oracle) as Address,
     whitelisted: true,
     morphoBlue: {
-      id: getMorphoAddress(chainId),
       address: getMorphoAddress(chainId),
       chain: {
         id: chainId,
