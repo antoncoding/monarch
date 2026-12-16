@@ -264,6 +264,7 @@ const fetchPositionMarketShells = async (
   try {
     markets.push(...(await fetchMorphoMarketsByIds(missing)));
   } catch (error) {
+    if (markets.length === 0) throw error;
     console.warn('[Positions] Failed to fetch fallback market shells:', error);
   }
   return markets;
