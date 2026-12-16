@@ -1,13 +1,11 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
-import { useMorphoWhitelistStatusQuery } from '@/hooks/queries/useMorphoWhitelistStatusQuery';
 import { useRobinhoodTokensQuery } from '@/hooks/queries/useRobinhoodTokensQuery';
 import { useTokensQuery } from '@/hooks/queries/useTokensQuery';
 import { useDeferredQueryEnable } from '@/hooks/useDeferredQueryEnable';
 
 function DataPrefetcherContent() {
-  useMorphoWhitelistStatusQuery();
   const { registryReady } = useTokensQuery({ pollListedTokens: true });
   const enableRobinhoodTokens = useDeferredQueryEnable(registryReady, true);
   useRobinhoodTokensQuery(enableRobinhoodTokens);
@@ -16,7 +14,7 @@ function DataPrefetcherContent() {
 }
 
 /**
- * Triggers data prefetching for tokens and whitelist metadata.
+ * Triggers data prefetching for token metadata. Market consumers own their whitelist queries.
  * These hooks use React Query under the hood, which will cache the data for future use.
  * @returns
  */
