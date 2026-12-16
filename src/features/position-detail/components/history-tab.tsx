@@ -27,6 +27,7 @@ import { usePositionChartTransactions } from '@/hooks/usePositionChartTransactio
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useStyledToast } from '@/hooks/useStyledToast';
 import { formatReadable } from '@/utils/balance';
+import { formatCompactTokenAmount } from '@/utils/token-amount-format';
 import { UserTxTypes, type Market } from '@/utils/types';
 import { actionTypeToText } from '@/utils/morpho';
 import type { GroupedPosition } from '@/utils/types';
@@ -365,7 +366,10 @@ export function HistoryTab({
 
                 const isCollateral = tx.type === UserTxTypes.MarketSupplyCollateral || tx.type === UserTxTypes.MarketWithdrawCollateral;
                 const asset = isCollateral ? market.collateralAsset : market.loanAsset;
-                const decimals = isCollateral ? asset.decimals : getPositionLoanDecimals(market);
+                const amount = BigInt(tx.data.assets);
+                const amountLabel = isCollateral
+                  ? formatCompactTokenAmount(amount, asset.decimals)
+                  : formatReadable(formatUnits(amount, getPositionLoanDecimals(market)));
                 const isSupply = tx.type === UserTxTypes.MarketSupply || tx.type === UserTxTypes.MarketSupplyCollateral;
                 const isWithdraw = tx.type === UserTxTypes.MarketWithdraw || tx.type === UserTxTypes.MarketWithdrawCollateral;
                 const actionLabel = actionTypeToText(tx.type);
@@ -409,7 +413,7 @@ export function HistoryTab({
                       <div className="flex items-center justify-end gap-1.5 text-sm">
                         <span>
                           {sign}
-                          {formatReadable(Number(formatUnits(BigInt(tx.data.assets), decimals)))}
+                          {amountLabel}
                         </span>
                         <TokenIcon
                           address={asset.address}

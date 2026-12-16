@@ -101,6 +101,10 @@ export const actionTypeToText = (type: UserTxTypes) => {
       return 'Supply';
     case UserTxTypes.MarketWithdraw:
       return 'Withdraw';
+    case UserTxTypes.MarketSupplyCollateral:
+      return 'Supply collateral';
+    case UserTxTypes.MarketWithdrawCollateral:
+      return 'Withdraw collateral';
     default:
       return type;
   }
