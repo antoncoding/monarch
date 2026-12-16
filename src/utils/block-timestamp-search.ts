@@ -61,7 +61,10 @@ export async function findTimestampedBlock({
     return candidate;
   }
 
-  const safeSecondsPerBlock = Math.max(secondsPerBlockEstimate, Number.EPSILON);
+  // The observed cadence between the estimate and head is much closer than
+  // a static block time on chains whose cadence has changed.
+  const observed = (latest.timestamp - candidate.timestamp) / (latest.blockNumber - candidate.blockNumber);
+  const safeSecondsPerBlock = Number.isFinite(observed) && observed > 0 ? observed : Math.max(secondsPerBlockEstimate, Number.EPSILON);
   let step = Math.max(1, Math.ceil(Math.abs(candidate.timestamp - targetTimestamp) / safeSecondsPerBlock));
   let lower: TimestampedBlock | undefined;
   let upper: TimestampedBlock | undefined;
@@ -102,13 +105,13 @@ export async function findTimestampedBlock({
     return lower;
   }
 
-  // Use observed cadence once before bisecting. This avoids a long sequence
-  // of block reads on chains whose actual cadence differs from the estimate.
-  let interpolate = true;
+  // Cap interpolation attempts so uneven or repeated timestamps still
+  // converge by bisection. Aim just inside the accepted time window.
+  let interpolations = 0;
   while (upper.blockNumber - lower.blockNumber > 1) {
-    const progress = interpolate ? (targetTimestamp - lower.timestamp) / (upper.timestamp - lower.timestamp) : 0.5;
+    const progress =
+      interpolations++ < 3 ? (targetTimestamp + toleranceSeconds / 2 - lower.timestamp) / (upper.timestamp - lower.timestamp) : 0.5;
     const midpoint = Math.min(upper.blockNumber - 1, lower.blockNumber + Math.ceil(progress * (upper.blockNumber - lower.blockNumber)));
-    interpolate = false;
     const middle = await readBlock(midpoint);
     if (isWithinTolerance(middle)) {
       return middle;

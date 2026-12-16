@@ -2,7 +2,6 @@ import { useEffect, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { SupportedNetworks } from '@/utils/networks';
 import useUserPositions, { positionKeys, type UserPositionMarketHint } from './useUserPositions';
-import { useCurrentBlocks } from './queries/useCurrentBlocks';
 import { useBlocksAtTimestamps } from './queries/useBlocksAtTimestamps';
 import { usePositionSnapshots } from './queries/usePositionSnapshots';
 import { useUserTransactionsQuery } from './queries/useUserTransactionsQuery';
@@ -51,9 +50,6 @@ const useUserPositionsSummaryData = (
     [chainIds, positions],
   );
 
-  const currentBlockChainIds = enabled && (period !== 'all' || customRange) ? uniqueChainIds : [];
-  const { data: currentBlocks } = useCurrentBlocks(currentBlockChainIds);
-
   const validatedCustomRange = useMemo((): EarningsTimeRange | null => {
     const nowTimestamp = Math.floor(Date.now() / 1000);
 
@@ -96,26 +92,26 @@ const useUserPositionsSummaryData = (
     );
 
   const startTargetTimestamps = useMemo(() => {
-    if (isAllTime) return {};
+    if (!enabled || isAllTime) return {};
     return Object.fromEntries(uniqueChainIds.map((chainId) => [chainId, selectedRange.startTimestamp]));
-  }, [isAllTime, selectedRange.startTimestamp, uniqueChainIds]);
+  }, [enabled, isAllTime, selectedRange.startTimestamp, uniqueChainIds]);
 
   const endTargetTimestamps = useMemo(() => {
-    if (!hasCustomRange) return {};
+    if (!enabled || !hasCustomRange) return {};
     return Object.fromEntries(uniqueChainIds.map((chainId) => [chainId, selectedRange.endTimestamp]));
-  }, [hasCustomRange, selectedRange.endTimestamp, uniqueChainIds]);
+  }, [enabled, hasCustomRange, selectedRange.endTimestamp, uniqueChainIds]);
 
   const {
     data: actualBlockData,
     isLoading: isLoadingBlockTimestamps,
     isFetching: isFetchingBlockTimestamps,
-  } = useBlocksAtTimestamps(startTargetTimestamps, currentBlocks);
+  } = useBlocksAtTimestamps(startTargetTimestamps);
 
   const {
     data: endBlockData,
     isLoading: isLoadingEndBlockTimestamps,
     isFetching: isFetchingEndBlockTimestamps,
-  } = useBlocksAtTimestamps(endTargetTimestamps, currentBlocks);
+  } = useBlocksAtTimestamps(endTargetTimestamps);
 
   const snapshotBlocks = useMemo(
     () => Object.fromEntries(Object.entries(actualBlockData ?? {}).map(([chainId, blockData]) => [Number(chainId), blockData.block])),
@@ -259,7 +255,7 @@ const useUserPositionsSummaryData = (
         queryKey: ['user-transactions'],
       });
       await queryClient.invalidateQueries({
-        queryKey: ['current-blocks'],
+        queryKey: ['blocks-at-timestamps'],
       });
       await queryClient.invalidateQueries({
         queryKey: ['block-timestamps'],
@@ -292,6 +288,7 @@ const useUserPositionsSummaryData = (
 
   return {
     positions: positionsWithEarnings,
+    periodStart: selectedRange.startTimestamp,
     isPositionsLoading: positionsLoading,
     isEarningsLoading,
     isRefetching,

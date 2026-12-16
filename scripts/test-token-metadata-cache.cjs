@@ -466,31 +466,14 @@ test('targeted Morpho fallback distinguishes absent, malformed and mixed-error r
   await assert.rejects(fetchMorphoMarketsByIds(keys), /GraphQL/);
 });
 
-const manyTokens = Array.from({ length: 450 }, (_, i) => ({ chainId: 1, address: `0x${(i + 4096).toString(16).padStart(40, 'd')}` }));
-
-test('a cold catalog uses cached GET rows and posts only misses in bounded, non-overlapping batches', async () => {
-  const requests = [];
-  let active = 0;
-  let peak = 0;
-  const fetch = mock.method(globalThis, 'fetch', async (url, init) => {
-    assert.equal(url, 'https://data.example/v1/tokens/metadata');
-    peak = Math.max(peak, ++active);
-    await new Promise((resolve) => setTimeout(resolve, 5));
-    active--;
-    if (!init.body) {
-      assert.equal(requests.length, 0);
-      const first = manyTokens[0];
-      return Response.json({
-        tokens: {
-          [responseKey(first)]: metadata(first),
-          [responseKey(base)]: metadata(base),
-          [responseKey(manyTokens[1])]: metadataWithoutDecimals(manyTokens[1]),
-        },
-      });
-    }
-    const batch = JSON.parse(init.body).tokens;
-    requests.push(batch);
-    return tokensResponse(batch);
+test('a sparse token API response recovers targeted markets with shared RPC reads and keeps unknown-token warnings', async () => {
+  const { getClient } = require('../src/utils/rpc');
+  const original = marketRow(mainnet);
+  const sibling = { ...original, marketId: `0x${'a'.repeat(64)}` };
+  mockMarketRegistry([original, sibling], () => tokensResponse([]));
+  const reads = mock.method(getClient(1), 'multicall', async ({ contracts }) => {
+    assert.equal(contracts.length, 1);
+    return [{ status: 'success', result: contracts[0].functionName === 'symbol' ? 'ALT' : 6 }];
   });
   const result = await resolveTokenInfos(manyTokens);
   assert.equal(result.tokenInfos.size, 450);

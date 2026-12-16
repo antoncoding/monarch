@@ -125,12 +125,12 @@ function MarketContent() {
     data: borrowersData,
     isLoading: borrowersLoading,
     totalCount: borrowersTotalCount,
-  } = useAllMarketBorrowers(market?.uniqueKey, network, market?.state);
+  } = useAllMarketBorrowers(selectedTab === 'analysis' ? market?.uniqueKey : undefined, network, market?.state);
   const {
     data: suppliersData,
     isLoading: suppliersLoading,
     totalCount: suppliersTotalCount,
-  } = useAllMarketSuppliers(market?.uniqueKey, network);
+  } = useAllMarketSuppliers(selectedTab === 'analysis' ? market?.uniqueKey : undefined, network);
 
   const { mutateAsync: switchChainAsync } = useSwitchChain();
 

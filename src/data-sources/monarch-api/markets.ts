@@ -10,6 +10,7 @@ import { infoToKey } from '@/utils/tokens';
 import type { ERC20Token } from '@/utils/tokens';
 import {
   resolveTokenInfos,
+  resolveUnknownTokenInfosOnchain,
   toRecognizedTokenInfo,
   TokenMetadataUnavailableError,
   type ResolvedTokenInfo,
@@ -47,6 +48,7 @@ type MonarchMarketsPageResponse = {
 type MapMonarchMarketRowsOptions = {
   signal?: AbortSignal;
   resolveUnknownTokens?: boolean;
+  recoverMissingTokens?: boolean;
   trustedTokens?: ERC20Token[];
   previousMarkets?: readonly Market[];
 };
@@ -240,11 +242,28 @@ const mapMonarchMarketRows = async (
     return { markets: [], tokenMetadataUnavailable: false };
   }
 
-  const resolution = await resolveTokenInfos(getMarketTokenInputs(rows), customRpcUrls, {
+  const tokens = getMarketTokenInputs(rows);
+  const resolution = await resolveTokenInfos(tokens, customRpcUrls, {
     resolveUnknownTokens: options.resolveUnknownTokens,
     trustedTokens: options.trustedTokens,
     signal: options.signal,
   });
+  // Only recover metadata for requested holdings/caps. Doing this for a whole
+  // market directory would schedule reads for thousands of unknown assets.
+  if (options.recoverMissingTokens) {
+    const missing = tokens.filter(({ address, chainId }) => !resolution.tokenInfos.has(infoToKey(address, chainId)));
+    if (missing.length) {
+      try {
+        const recovered = await resolveUnknownTokenInfosOnchain(missing, customRpcUrls);
+        for (const [key, info] of recovered) {
+          resolution.tokenInfos.set(key, info);
+          resolution.unavailableTokenKeys.delete(key);
+        }
+      } catch (error) {
+        console.warn('Could not recover missing token metadata', error);
+      }
+    }
+  }
   const tokenMetadataUnavailable = resolution.unavailableTokenKeys.size > 0;
   const previousMarkets = tokenMetadataUnavailable ? options.previousMarkets : undefined;
   const previousMarketsByKey = new Map(
@@ -395,6 +414,5 @@ export const fetchMonarchMarketsByIds = async (
       )),
     );
   }
-  signal?.throwIfAborted();
-  return (await mapMonarchMarketRows(rows, customRpcUrls, { resolveUnknownTokens: true, signal })).markets;
+  return (await mapMonarchMarketRows(rows, customRpcUrls, { resolveUnknownTokens: true, recoverMissingTokens: true })).markets;
 };

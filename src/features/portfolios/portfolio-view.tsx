@@ -71,7 +71,7 @@ function PortfolioAccountLoader({
   });
   const vaultsQuery = useUserVaultsV2Query({ userAddress: account });
   const vaults = vaultsQuery.data ?? [];
-  const vaultApyQuery = useVaultHistoricalApy(vaults, period);
+  const vaultApyQuery = useVaultHistoricalApy(vaults, summary.periodStart);
 
   const positionsWithAccount = useMemo(() => summary.positions.map((position) => ({ ...position, account })), [account, summary.positions]);
   const vaultsWithAccount = useMemo(

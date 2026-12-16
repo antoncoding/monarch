@@ -36,3 +36,8 @@ export function createReadQueue(concurrency: number, spacingMs: number) {
     }
   };
 }
+
+// All client reads of Monarch's data API share a small budget, including
+// metadata batches and metrics pages started by different components.
+const dataRead = createReadQueue(2, 250);
+export const fetchMonarchData = (url: string, init?: RequestInit) => dataRead(() => fetch(url, init));

@@ -2,8 +2,8 @@ import { useCallback, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Address } from 'viem';
 import { supportsMorphoApi } from '@/config/dataSources';
-import { fetchMonarchMarketsByIds, fetchMonarchUserPositionMarketsForNetworks } from '@/data-sources/monarch-api';
-import { fetchMorphoMarketsByIds } from '@/data-sources/morpho-api/market';
+import { fetchMonarchUserPositionMarketsForNetworks } from '@/data-sources/monarch-api';
+import { fetchMarketShells } from '@/data-sources/market-shells';
 import { fetchMorphoUserPositionMarketsForNetworks } from '@/data-sources/morpho-api/positions';
 import { isMarketRegistryEntryAllowed } from '@/utils/markets';
 import { getMarketIdentityKey } from '@/utils/market-identity';
@@ -163,28 +163,6 @@ const fetchSupplyTransactionMarketKeys = async (
   return markets;
 };
 
-const fetchPositionMarketShells = async (
-  marketInfos: PositionMarket[],
-  customRpcUrls: Partial<Record<SupportedNetworks, string>>,
-): Promise<Market[]> => {
-  let markets: Market[] = [];
-  try {
-    markets = await fetchMonarchMarketsByIds(marketInfos, customRpcUrls);
-  } catch (error) {
-    console.warn('[Positions] Failed to fetch Monarch market shells:', error);
-  }
-
-  const foundKeys = new Set(markets.map((market) => getMarketIdentityKey(market.morphoBlue.chain.id, market.uniqueKey)));
-  const missing = marketInfos.filter((market) => !foundKeys.has(getMarketIdentityKey(market.chainId, market.marketUniqueKey)));
-  try {
-    markets.push(...(await fetchMorphoMarketsByIds(missing)));
-  } catch (error) {
-    if (markets.length === 0) throw error;
-    console.warn('[Positions] Failed to fetch fallback market shells:', error);
-  }
-  return markets;
-};
-
 // --- Main Hook --- //
 
 const useUserPositions = (
@@ -211,19 +189,19 @@ const useUserPositions = (
   const cachedMarketDetailsByKey = useApiResponseCache((state) => state.marketDetailsByKey);
   const setCachedMarketDetail = useApiResponseCache((state) => state.setMarketDetail);
   const blacklistedPositionMarketKeys = useMemo(() => getBlacklistedMarketKeys(customBlacklistedMarkets), [customBlacklistedMarkets]);
-  const blacklistedPositionKeysSignature = useMemo(
-    () => (showBlacklistedPositions ? '' : Array.from(blacklistedPositionMarketKeys).sort().join(',')),
-    [blacklistedPositionMarketKeys, showBlacklistedPositions],
-  );
-  const filterBlacklistedPositionMarkets = useCallback(
-    (markets: PositionMarket[]) => {
-      if (showBlacklistedPositions) {
-        return markets;
-      }
-
-      return markets.filter((market) => !blacklistedPositionMarketKeys.has(market.marketUniqueKey.toLowerCase()));
+  // Visibility is a local preference. Hydration or edits must not restart
+  // discovery, including its REST and transaction-history fallbacks.
+  const selectVisibleMarkets = useCallback(
+    (data: InitialDataResponse) => {
+      if (showBlacklistedPositions) return data;
+      return {
+        ...data,
+        finalMarketKeys: data.finalMarketKeys.filter(
+          ({ marketUniqueKey }) => !blacklistedPositionMarketKeys.has(marketUniqueKey.toLowerCase()),
+        ),
+      };
     },
-    [blacklistedPositionMarketKeys, showBlacklistedPositions],
+    [showBlacklistedPositions, blacklistedPositionMarketKeys],
   );
   const filterBlacklistedEnhancedPositions = useCallback(
     (positions: EnhancedMarketPosition[] | undefined) => {
@@ -259,10 +237,9 @@ const useUserPositions = (
       chainIdsSignature,
       marketHintsSignature,
       options.sourceMarketKeysProvided ? 'provided-source-market-keys' : 'discovered-source-market-keys',
-      showBlacklistedPositions ? 'include-blacklisted-markets' : 'exclude-blacklisted-markets',
-      blacklistedPositionKeysSignature,
     ],
-    queryFn: async ({ queryKey, signal }) => {
+    select: selectVisibleMarkets,
+    queryFn: async () => {
       if (!user) throw new Error('Assertion failed: User should be defined here.');
 
       let sourceMarketKeys: PositionMarket[];
@@ -298,7 +275,7 @@ const useUserPositions = (
       if (sourceError && !uniqueMarketsMap.size && queryClient.getQueryData(queryKey)) throw sourceError;
       appendUniquePositionMarkets(readCachedPositionMarkets(), uniqueMarketsMap);
 
-      const finalMarketKeys = filterBlacklistedPositionMarkets(Array.from(uniqueMarketsMap.values()));
+      const finalMarketKeys = Array.from(uniqueMarketsMap.values());
       if (sourceError && finalMarketKeys.length === 0) throw sourceError;
       return { finalMarketKeys, sourceError };
     },
@@ -306,7 +283,7 @@ const useUserPositions = (
     retry: false,
     initialData: () => {
       if (showEmpty) return undefined;
-      const finalMarketKeys = filterBlacklistedPositionMarkets(hasMarketHints ? marketHints : readCachedPositionMarkets());
+      const finalMarketKeys = hasMarketHints ? marketHints : readCachedPositionMarkets();
       return finalMarketKeys.length > 0 ? { finalMarketKeys } : undefined;
     },
     initialDataUpdatedAt: 0,
@@ -367,10 +344,9 @@ const useUserPositions = (
       );
 
       if (missingMarketKeys.length > 0) {
-        const fetchedMarkets = await fetchMarketShells(missingMarketKeys, customRpcUrls, signal);
-        signal.throwIfAborted();
-        for (const [key, market] of fetchedMarkets) {
-          marketDataMap.set(key, market);
+        const fetchedMarkets = await fetchMarketShells(missingMarketKeys, customRpcUrls);
+        for (const market of fetchedMarkets) {
+          marketDataMap.set(getMarketIdentityKey(market.morphoBlue.chain.id, market.uniqueKey), market);
           setCachedMarketDetail(getMarketDetailCacheKey(market.morphoBlue.chain.id, market.uniqueKey), market);
         }
       }

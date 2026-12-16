@@ -1,5 +1,4 @@
-import { fetchMonarchData } from '@/data-sources/monarch-api/fetchers';
-import { paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
+import { fetchMonarchData } from '@/utils/read-queue';
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useDeferredQueryEnable } from '@/hooks/useDeferredQueryEnable';
@@ -110,7 +109,15 @@ const fetchMarketMetricsPage = async (
   searchParams.set('limit', String(limit));
   searchParams.set('offset', String(offset));
 
-  return fetchMonarchData<MarketMetricsResponse>(`/v1/markets/metrics?${searchParams}`, { signal });
+  const response = await fetchMonarchData(getMarketMetricsClientUrl(searchParams), {
+    headers: getMonarchApiAuthHeaders(),
+  });
+
+  if (!response.ok) {
+    throw new Error('Failed to fetch market metrics');
+  }
+
+  return response.json();
 };
 
 /**

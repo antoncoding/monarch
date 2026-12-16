@@ -12,7 +12,7 @@ The fix removes global whitelist prefetch, leaves whitelist fetching with its co
 
 ## Preview accounts
 
-Preview: [PR #664 deployment](https://monarch-git-codex-fix-graphql-requ-63f21b-antoncodings-projects.vercel.app). Counts are indexed rows observed on 2026-12-16, before application visibility settings or live RPC balances.
+[PR #665 preview](https://monarch-git-codex-morpho-read-migration-antoncodings-projects.vercel.app) — counts are indexed rows observed on 2026-12-16, before application visibility settings or live RPC balances.
 
 | Account | Indexed positions | Active indexed positions | Chains |
 | --- | ---: | ---: | ---: |
@@ -62,20 +62,33 @@ query PreviewPositions($users: [String!]!, $limit: Int!, $offset: Int!) {
 
 If a page returns 1,000 rows, increment offset by the raw row count. The live indexer caps pages at 1,000 even when a larger limit is requested.
 
+## Browser verification
+
+On a fresh load, watch the actual requests to each provider including preflights, concurrent requests, and starts per second. The app queues background reads across chains within each page. These are local budgets, not a claim about other tabs or users sharing an IP.
+
+| Traffic | Concurrent tasks | Minimum time between starts |
+| --- | ---: | ---: |
+| Public RPC clients used by portfolio reads | 6 | 100 ms |
+| Monarch indexer | 4 | 170 ms |
+| Monarch data API | 2 | 250 ms |
+| Morpho, shared between REST and GraphQL | 2 | 250 ms |
+
+Wallet interactions use their existing transport. An HTTP response can still be downloading after the browser makes its headers available. A client cannot inspect a 429 hidden behind a failed preflight. Verify the persisted cooldown by returning a readable 429 on the first REST request and reloading. Direct market balances should still appear without USD totals. Check a personal market block with Show Blacklisted Positions off, both from the indexer and with the discovery operation returning 503. The Markets page has a separate opt-in for known troubled markets. Neither that opt-in nor a price quote grants an exception to personal blocks or hard token exclusions.
+
 ## Use Monarch for facts it already indexes
 
 The checked `envio-indexer/schema.graphql` has `Market`, `MarketHourlySnapshot`, `MarketDailySnapshot`, `Position`, `PositionDailyFlow`, Morpho event tables, `Vault`, `VaultAdapter`, `Adapter`, `VaultCap`, and deposit/withdrawal tables. It has no Vault V2 share-transfer/holder table. The data-api metrics job still obtains market metadata/prices/listing from Morpho and uses the indexer for event flows; exposing cached flags does not remove that upstream dependency.
 
 | Read family | Appropriate source | Remaining work |
 | --- | --- | --- |
-| Market identity/state, user market positions | Monarch indexer + live RPC | Targeted market batching is included here; keep Morpho fallbacks isolated during migration. |
-| Earnings and market activity/participants | Monarch position aggregates, daily flows, events and snapshots | Remove remaining Morpho fallback dependencies after parity checks, especially asset-filtered reports. |
+| Market identity/state, user market positions | Monarch indexer + live RPC | Wallet and vault caps share targeted reads. Missing token metadata on these paths uses batched RPC. Blue REST covers discovery during indexer failures, including exited positions. |
+| Earnings and market activity/participants | Monarch position aggregates, daily flows, events and snapshots | Wallet history is requested across chains in one paginated query. Reports use chain and loan-asset market IDs. Outage, adapter and participant fallbacks still use GraphQL. |
 | Vault V2 configuration, roles, caps and adapters | Monarch indexer + existing RPC | Already primarily Monarch-backed. |
 | Vault V2 holder discovery, including transfers | Morpho REST `GET /v0/vaults-v2/users/{user-address}/positions` | Migrated here. Monarch can replace it after indexing ERC20 share transfers and backfilling holder state. Deposits or ownership alone are insufficient. |
-| Canonical USD token prices | Morpho REST `/v0/tokens/{chainId}:{address}/price`, cached by chain/address | Still GraphQL-backed in the app. REST is per token, so avoid replacing one batch with an uncontrolled request per row; share cached prices through the data API. |
-| Official market listing | Morpho REST `/v0/blue/markets` with documented `listed` filter | Cache centrally. The indexer has onchain facts, not Morpho's offchain registry membership. |
-| Vault V1 catalog and allocations | Morpho REST `/v0/vaults-v1` and targeted allocations, plus RPC | Still GraphQL-backed. REST directory membership differs: it includes listed vaults and V1 vaults referenced by V2 adapters. Preserve product membership deliberately. |
-| Vault V2 history/branding and market supplying vaults | REST history/details and targeted market vaults, or Monarch snapshots where equivalent | Still partly GraphQL-backed. Avoid an extra metadata/state/price call for every directory row. |
+| Canonical USD token prices | Morpho bulk `/markets/blue/tokens` and batched GraphQL for missing quotes | The bulk feed is used by Monarch's listed-token job and is outside the versioned OpenAPI contract. Add a shared backend price cache before replacing the remaining batches with per-token REST. |
+| Official market listing | Morpho REST `/v0/blue/markets` with documented `listed` filter | The directory is cursor-paged and cached. All 733 supported listed market IDs matched the previous source in a live comparison. |
+| Vault V1 catalog and allocations | Morpho REST `/v0/vaults-v1` and targeted allocations, plus RPC | The remaining catalog query includes allocations and descriptions. It matched all 589 previously displayed supplying relationships. Positive supply alone missed 158 of them. V1 allocator authorization, fees and caps now use contract multicalls. |
+| Vault V2 history/branding and market supplying vaults | REST history/details and targeted market vaults, or Monarch snapshots where equivalent | V2 history and wallet curator profiles now use REST. Settings and trusted-vault metadata still require unlisted vaults and branding. The APY label follows the averaging window returned for each lookback. |
 | Instant rates | Existing Morpho SDK + indexed/RPC state | Preserve current instant rates: REST exposes realized APY windows, not the same measure. |
 | Rewards | Existing Merkl integration | Keep independent of Morpho GraphQL. |
 

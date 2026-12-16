@@ -1,3 +1,4 @@
+import { fetchMonarchData } from '@/utils/read-queue';
 import { z } from 'zod';
 import { isBlockedMarketToken } from '@/utils/markets';
 import { getViemChain, isSupportedChain } from '@/utils/networks';
@@ -16,9 +17,14 @@ const catalogSchema = z.object({ updatedAt: z.number().int().positive(), tokens:
 export type ListedTokenCatalog = { updatedAt: number; tokens: z.infer<typeof listedToken>[] };
 
 /** Empty lists are valid. A failed request or malformed envelope is unavailable. */
-export async function fetchListedTokens(signal?: AbortSignal): Promise<ListedTokenCatalog> {
-  const payload = await fetchMonarchData('/v1/tokens/listed', { signal, timeoutMs: 8000 });
-  const { updatedAt, tokens } = catalogSchema.parse(payload);
+export async function fetchListedTokens(): Promise<ListedTokenCatalog> {
+  if (!DATA_API_BASE_URL) throw new Error('Token catalog API is not configured.');
+  const response = await fetchMonarchData(`${DATA_API_BASE_URL}/v1/tokens/listed`, {
+    headers: getMonarchApiAuthHeaders(),
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new Error(`Listed token request failed: ${response.status}`);
+  const { updatedAt, tokens } = catalogSchema.parse(await response.json());
   const valid = tokens.flatMap((token) => {
     const result = listedToken.safeParse(token);
     return result.success ? [result.data] : [];

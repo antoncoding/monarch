@@ -78,38 +78,30 @@ export async function fetchUserVaultShares(
     Object.entries(groupVaultsByNetwork(vaults)).map(async ([chainId, addresses]) => {
       const networkId = Number(chainId) as SupportedNetworks;
       const client = getClient(networkId, customRpcUrls[networkId]);
-      const shares = await analyticsReads(
-        () =>
-          client.multicall({
-            batchSize: POSITION_MULTICALL_BYTES,
-            contracts: addresses.map((address) => ({ address, abi: vaultv2Abi, functionName: 'balanceOf', args: [userAddress] }) as const),
-            allowFailure: false,
-          }),
-        signal,
-      );
+      const shares = await client.multicall({
+        batchSize: 4096,
+        contracts: addresses.map((address) => ({ address, abi: vaultv2Abi, functionName: 'balanceOf', args: [userAddress] }) as const),
+        allowFailure: false,
+      });
       const heldVaults = addresses.flatMap((address, index) => {
         if (shares[index] > 0n) return [{ address, shares: shares[index] }];
         results.set(getVaultReadKey(address, networkId), 0n);
         return [];
       });
       if (heldVaults.length === 0) return;
-      const assets = await analyticsReads(
-        () =>
-          client.multicall({
-            batchSize: POSITION_MULTICALL_BYTES,
-            contracts: heldVaults.map(
-              ({ address, shares: balance }) =>
-                ({
-                  address,
-                  abi: vaultv2Abi,
-                  functionName: 'previewRedeem',
-                  args: [balance],
-                }) as const,
-            ),
-            allowFailure: false,
-          }),
-        signal,
-      );
+      const assets = await client.multicall({
+        batchSize: 4096,
+        contracts: heldVaults.map(
+          ({ address, shares: balance }) =>
+            ({
+              address,
+              abi: vaultv2Abi,
+              functionName: 'previewRedeem',
+              args: [balance],
+            }) as const,
+        ),
+        allowFailure: false,
+      });
       for (const [index, { address }] of heldVaults.entries()) {
         results.set(getVaultReadKey(address, networkId), assets[index]);
       }

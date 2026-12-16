@@ -1,5 +1,4 @@
-import { createReadQueue } from './read-queue';
-import { fetchMonarchData } from '@/data-sources/monarch-api/fetchers';
+import { fetchMonarchData } from '@/utils/read-queue';
 import { erc20Abi, parseAbi, type Address, type Hex } from 'viem';
 import { z } from 'zod';
 import type { CustomRpcUrls } from '@/stores/useCustomRpc';
@@ -330,7 +329,7 @@ async function requestTokenMetadata(tokens: TokenAddressInput[] | undefined, sig
   const unavailableTokenKeys = new Set<string>();
   for (const tokenBatch of batches) {
     try {
-      const response = await fetch(getTokenMetadataClientUrl(), {
+      const response = await fetchMonarchData(getTokenMetadataClientUrl(), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

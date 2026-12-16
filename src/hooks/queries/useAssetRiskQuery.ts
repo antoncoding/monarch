@@ -1,5 +1,4 @@
-import { fetchMonarchData } from '@/data-sources/monarch-api/fetchers';
-import { canRefreshPages, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
+import { fetchMonarchData } from '@/utils/read-queue';
 import { useQuery } from '@tanstack/react-query';
 import { DATA_API_BASE_URL } from '@/utils/urls';
 
@@ -32,7 +31,7 @@ const ASSET_RISK_REFRESH_MS = 15 * 60 * 1000;
 const getAssetRiskResponseKey = (address: string, chainId: number): string => `${chainId}:${address.toLowerCase()}`;
 
 const fetchAssetRisk = async (): Promise<AssetRiskResponse> => {
-  const response = await fetch(`${DATA_API_BASE_URL}/v1/risk/assets`, {
+  const response = await fetchMonarchData(`${DATA_API_BASE_URL}/v1/risk/assets`, {
     headers: getMonarchApiAuthHeaders(),
   });
 

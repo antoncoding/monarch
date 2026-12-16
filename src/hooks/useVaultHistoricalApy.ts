@@ -4,13 +4,10 @@ import type { Address } from 'viem';
 import { vaultv2Abi } from '@/abis/vaultv2';
 import { useCustomRpcContext } from '@/components/providers/CustomRpcProvider';
 import type { UserVaultV2 } from '@/data-sources/monarch-api/vaults';
-import type { EarningsPeriod } from '@/stores/usePositionsFilters';
 import { supportsHistoricalStateRead, type SupportedNetworks } from '@/utils/networks';
 import { getVaultReadKey } from '@/utils/vaultAllocation';
-import { getAnalyticsClient } from '@/utils/rpc';
-import { useCurrentBlocks } from './queries/useCurrentBlocks';
+import { getClient } from '@/utils/rpc';
 import { useBlocksAtTimestamps } from './queries/useBlocksAtTimestamps';
-import { getPeriodTimestamp } from './usePositionsWithEarnings';
 
 const ONE_SHARE = 10n ** 18n;
 
@@ -24,24 +21,15 @@ type VaultApyData = {
  * Fetches historical APY for vaults by comparing share prices at current and past blocks.
  * APY = (currentSharePrice / pastSharePrice) ^ (365 * 86400 / periodSeconds) - 1
  */
-export const useVaultHistoricalApy = (vaults: UserVaultV2[], period: EarningsPeriod) => {
+export const useVaultHistoricalApy = (vaults: UserVaultV2[], timestamp: number) => {
   const { customRpcUrls } = useCustomRpcContext();
 
-  // Get unique chain IDs from vaults
-  const uniqueChainIds = useMemo(() => [...new Set(vaults.map((v) => v.networkId))], [vaults]);
-
-  // Get current blocks for each chain
-  const { data: currentBlocks } = useCurrentBlocks(period === 'all' ? [] : uniqueChainIds);
-
-  // Resolving vaults in stages must not move the selected boundary or trigger
-  // another block search. There is no contract state at the all-time epoch.
-  const timestamp = useMemo(() => getPeriodTimestamp(period), [period]);
   const targetTimestamps = useMemo(() => {
     if (!timestamp) return {};
-    return Object.fromEntries(uniqueChainIds.map((chainId) => [chainId, timestamp]));
-  }, [timestamp, uniqueChainIds]);
+    return Object.fromEntries(vaults.filter((v) => supportsHistoricalStateRead(v.networkId)).map((v) => [v.networkId, timestamp]));
+  }, [timestamp, vaults]);
 
-  const { data: actualBlockData } = useBlocksAtTimestamps(targetTimestamps, currentBlocks);
+  const { data: actualBlockData, isLoading: isBoundaryLoading } = useBlocksAtTimestamps(targetTimestamps);
 
   // Create a stable key for the query
   const vaultAddresses = useMemo(
@@ -53,10 +41,10 @@ export const useVaultHistoricalApy = (vaults: UserVaultV2[], period: EarningsPer
     [vaults],
   );
 
-  return useQuery({
-    queryKey: ['vault-historical-apy', vaultAddresses, period, actualBlockData, customRpcUrls],
-    queryFn: async ({ signal }) => {
-      if (!currentBlocks || !actualBlockData) {
+  const query = useQuery({
+    queryKey: ['vault-historical-apy', vaultAddresses, timestamp, actualBlockData, customRpcUrls],
+    queryFn: async () => {
+      if (!actualBlockData) {
         return new Map<string, VaultApyData>();
       }
 
@@ -103,8 +91,8 @@ export const useVaultHistoricalApy = (vaults: UserVaultV2[], period: EarningsPer
           try {
             // Fetch current and past share prices in parallel
             const [currentResults, pastResults] = await Promise.all([
-              client.multicall({ contracts, allowFailure: true }),
-              client.multicall({ contracts, allowFailure: true, blockNumber: BigInt(blockData.block) }),
+              client.multicall({ contracts, batchSize: 4096, allowFailure: true }),
+              client.multicall({ contracts, batchSize: 4096, allowFailure: true, blockNumber: BigInt(blockData.block) }),
             ]);
 
             // Calculate APY for each vault
@@ -151,10 +139,11 @@ export const useVaultHistoricalApy = (vaults: UserVaultV2[], period: EarningsPer
 
       return results;
     },
-    enabled: vaults.length > 0 && !!currentBlocks && !!actualBlockData,
+    enabled: vaults.length > 0 && !!actualBlockData,
     staleTime: 2 * 60 * 1000, // 2 minutes
     gcTime: 5 * 60 * 1000, // 5 minutes
     refetchOnWindowFocus: false,
     retry: false,
   });
+  return { ...query, isLoading: isBoundaryLoading || query.isLoading };
 };

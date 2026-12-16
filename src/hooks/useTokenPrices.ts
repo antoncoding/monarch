@@ -17,7 +17,6 @@ type TokenPriceCacheEntry = {
 export const tokenPriceKeys = {
   all: ['tokenPrices'] as const,
   catalog: ['tokenPrices', 'catalog'] as const,
-  token: (token: TokenPriceInput) => [...tokenPriceKeys.all, 'token', token.chainId, token.address.toLowerCase()] as const,
   batch: (tokens: TokenPriceInput[]) => {
     const sortedTokens = [...tokens]
       .map((token) => getTokenPriceKey(token.address, token.chainId))
@@ -25,7 +24,6 @@ export const tokenPriceKeys = {
       .join(',');
     return [...tokenPriceKeys.all, 'batch', sortedTokens] as const;
   },
-  tokens: (tokens: TokenPriceInput[]) => tokenPriceKeys.batch(tokens),
 };
 
 type UseTokenPricesReturn = {
@@ -247,6 +245,6 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
     prices: pricesWithFallback,
     directPriceKeys,
     isLoading: catalog.isLoading || fallback.isLoading,
-    error: fallback.error,
+    error: fallback.error ?? (catalog.isRefetchError && tokensWithPegRefs.length ? catalog.error : null),
   };
 };

@@ -43,6 +43,7 @@ export default function Positions() {
   const {
     isPositionsLoading,
     positions: marketPositions,
+    periodStart,
     error: positionsError,
     refetch: refetchPositions,
     isRefetching: isPositionsRefetching,
@@ -62,7 +63,7 @@ export default function Positions() {
   } = useUserVaultsV2Query({ userAddress: account as Address, enabled: shouldFetchNativeAccountData, includePositions: true });
 
   // Fetch historical APY for vaults
-  const { data: vaultApyData, isLoading: isVaultApyLoading } = useVaultHistoricalApy(vaults, period);
+  const { data: vaultApyData, isLoading: isVaultApyLoading } = useVaultHistoricalApy(vaults, periodStart);
 
   // Merge APY data into vaults
   const vaultsWithApy = useMemo(() => {
