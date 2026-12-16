@@ -7,21 +7,30 @@ import { fetchAllMorphoVaults, type MorphoVault } from '@/data-sources/morpho-ap
 
 export const MORPHO_VAULTS_QUERY_KEY = ['morpho-vaults'] as const;
 
-// This directory supplies labels and Trusted By allocations, not live balances.
-// A new consumer can refresh a stale catalog. Leaving the app open must not.
-export const useAllMorphoVaultsQuery = ({ enabled = true } = {}) => {
-  const { entry, isReady, write } = usePersistedApiResponse<MorphoVault[]>('morpho-v1-allocations:v1');
-  const query = useQuery<MorphoVault[], Error>({
-    queryKey: isReady ? MORPHO_VAULTS_QUERY_KEY : [...MORPHO_VAULTS_QUERY_KEY, 'persisted-cache-loading'],
-    // A passive observer can create the shared query before a label or table needs it.
-    initialData: isReady ? entry?.data : undefined,
-    initialDataUpdatedAt: entry?.updatedAt,
-    queryFn: ({ signal }) => fetchAllMorphoVaults(signal),
-    enabled: enabled && isReady && canRefreshPages,
-    staleTime: 30 * 60_000,
+type UseAllMorphoVaultsQueryOptions = {
+  enabled?: boolean;
+};
+
+/**
+ * Fetches all whitelisted Morpho vaults from the API using React Query.
+ *
+ * Cache behavior:
+ * - staleTime: 5 minutes (data considered fresh)
+ * - Refetch on window focus: enabled
+ *
+ * @example
+ * ```tsx
+ * const { data: vaults, isLoading, error, refetch } = useAllMorphoVaultsQuery();
+ * ```
+ */
+export const useAllMorphoVaultsQuery = (options?: UseAllMorphoVaultsQueryOptions) => {
+  return useQuery<MorphoVault[], Error>({
+    queryKey: MORPHO_VAULTS_QUERY_KEY,
+    queryFn: fetchAllMorphoVaults,
+    enabled: options?.enabled ?? true,
+    staleTime: 5 * 60 * 1000, // Data is fresh for 5 minutes
     retry: false,
-    refetchOnReconnect: false,
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: true, // Refetch when user returns to tab
   });
   // A null allocation cannot confirm the removal of a supplier. Keep the
   // verified links for that vault without discarding other vault updates.

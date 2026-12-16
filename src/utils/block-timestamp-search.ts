@@ -102,8 +102,13 @@ export async function findTimestampedBlock({
     return lower;
   }
 
+  // Use observed cadence once before bisecting. This avoids a long sequence
+  // of block reads on chains whose actual cadence differs from the estimate.
+  let interpolate = true;
   while (upper.blockNumber - lower.blockNumber > 1) {
-    const midpoint = Math.floor((lower.blockNumber + upper.blockNumber) / 2);
+    const progress = interpolate ? (targetTimestamp - lower.timestamp) / (upper.timestamp - lower.timestamp) : 0.5;
+    const midpoint = Math.min(upper.blockNumber - 1, lower.blockNumber + Math.ceil(progress * (upper.blockNumber - lower.blockNumber)));
+    interpolate = false;
     const middle = await readBlock(midpoint);
     if (isWithinTolerance(middle)) {
       return middle;

@@ -39,7 +39,7 @@ export function LeverageModalGlobal({
     chainId,
   });
 
-  const { position, refetch: refetchPosition } = useUserPosition(address, chainId, market.uniqueKey);
+  const { position, refetch: refetchPosition } = useUserPosition(address, market);
   // Prefer the live position, but keep the row-seeded position when fallback APIs return null.
   const resolvedPosition: MarketPosition | null = isMatchingPosition(position, market, chainId)
     ? (position ?? null)

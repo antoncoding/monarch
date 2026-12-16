@@ -134,7 +134,8 @@ export const useUserVaultsV2Query = (options: UseUserVaultsV2Options = {}) => {
     },
     enabled: enabled && Boolean(userAddress),
     staleTime: 60_000, // 60 seconds - complex multi-step fetch
-    ...paginatedQueryOptions,
-    refetchOnWindowFocus: canRefreshPages,
+    refetchOnWindowFocus: true,
+    // Retrying enrichment replays holder discovery and every balance read.
+    retry: false,
   });
 };

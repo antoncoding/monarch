@@ -51,17 +51,15 @@ export const getMorphoMarketRateFieldsKey = getMorphoRateFieldsKey;
 export const fetchMorphoMarketRateEnrichments = async (
   network: SupportedNetworks,
   ids: string[],
-  signal?: AbortSignal,
 ): Promise<Map<string, MorphoRateFields>> => {
   const enrichments = new Map<string, MorphoRateFields>();
   if (!supportsMorphoApi(network)) {
     return enrichments;
   }
 
-  let hasRows = false;
   const marketIds = [...new Set(ids.map((id) => id.toLowerCase()))];
-  for (let start = 0; start < marketIds.length; start += MORPHO_MARKET_SELECTOR_LIMIT) {
-    const selectors = marketIds.slice(start, start + MORPHO_MARKET_SELECTOR_LIMIT).map((marketId) => ({ chainId: network, marketId }));
+  for (let start = 0; start < marketIds.length; start += MORPHO_RATE_FIELDS_PAGE_SIZE) {
+    const selectors = marketIds.slice(start, start + MORPHO_RATE_FIELDS_PAGE_SIZE).map((marketId) => ({ chainId: network, marketId }));
     const response = await morphoGraphqlFetcher<MarketsRateFieldsGraphQLResponse>(
       marketsRateFieldsQuery,
       {
@@ -76,16 +74,25 @@ export const fetchMorphoMarketRateEnrichments = async (
     );
 
     if (response === null) continue;
-    const { items, pageInfo } = response.data?.markets ?? {};
-    if (!Array.isArray(items) || !pageInfo || !Number.isInteger(pageInfo.countTotal) || items.length < pageInfo.countTotal) {
-      throw new Error(`Incomplete Morpho rolling rates for network ${network}.`);
+    if (!response.data?.markets?.pageInfo) {
+      throw new Error(`Morpho rate-fields response missing pageInfo for network ${network}.`);
     }
 
-    hasRows ||= items.length > 0;
-    for (const item of items) {
-      if (!item?.uniqueKey || !item.state) continue;
-      enrichments.set(getMorphoRateFieldsKey(network, item.uniqueKey), toMorphoRateFields(item.state));
+    if (!Array.isArray(response.data.markets.items)) {
+      throw new Error(`Morpho rate-fields response missing items for network ${network}.`);
     }
+
+    const { items, pageInfo } = response.data.markets;
+
+    items.forEach((item) => {
+      if (!item?.uniqueKey || !item.state) {
+        return;
+      }
+
+      enrichments.set(getMorphoRateFieldsKey(network, item.uniqueKey), toMorphoRateFields(item.state));
+    });
+
+    if (items.length < pageInfo.countTotal) throw new Error('Incomplete Morpho rolling rates');
   }
   if (hasRows && !enrichments.size) throw new Error('Invalid Morpho rate entries');
 

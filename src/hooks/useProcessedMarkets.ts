@@ -7,7 +7,12 @@ import { getAssetBlacklistKey, getBlacklistedAssetKeys, useBlacklistedAssets } f
 import { getBlacklistedMarketKeys, useBlacklistedMarkets } from '@/stores/useBlacklistedMarkets';
 import { useAppSettings } from '@/stores/useAppSettings';
 import { getMarketIdentityKey } from '@/utils/market-identity';
-import { blacklistedMarketAssets, isForceUnwhitelisted, isMarketVisibleWithWhitelistGuard } from '@/utils/markets';
+import {
+  blacklistedMarketAssets,
+  isForceUnwhitelisted,
+  isMarketRegistryEntryAllowed,
+  isMarketVisibleWithWhitelistGuard,
+} from '@/utils/markets';
 import type { Market } from '@/utils/types';
 
 type UseProcessedMarketsOptions = {
@@ -124,12 +129,9 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
     const withMergedMorphoMetadata = rawMarketsFromQuery.map((market) => {
       const marketIdentityKey = getMarketIdentityKey(market.morphoBlue.chain.id, market.uniqueKey);
       const cachedWhitelisted = whitelistLookup.get(marketIdentityKey);
+      const cachedSupplyingVaults = supplyingVaultsLookup.get(marketIdentityKey);
       const nextWhitelisted = availableWhitelistChainIds.has(market.morphoBlue.chain.id) ? cachedWhitelisted === true : market.whitelisted;
-      // Only a loaded directory can confirm that the last allocation was removed.
-      const nextSupplyingVaults =
-        supplyingVaultsLookup && supportsMorphoApiChainId(market.morphoBlue.chain.id)
-          ? (supplyingVaultsLookup.get(marketIdentityKey) ?? [])
-          : market.supplyingVaults;
+      const nextSupplyingVaults = cachedSupplyingVaults ?? market.supplyingVaults;
 
       if (nextWhitelisted === market.whitelisted && hasSameSupplyingVaults(market.supplyingVaults, nextSupplyingVaults)) {
         return market;
@@ -147,7 +149,17 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
 
     // Apply market and asset blacklist filters
     const blacklistFiltered = rawMarketsUnfiltered.filter((market) => {
-      if (allBlacklistedMarketKeys.has(market.uniqueKey.toLowerCase())) return false;
+      // Apply the hard guard to restored snapshots too. Opting into troubled
+      // markets does not opt into invalid tokens or personal blocks.
+      if (
+        !isMarketRegistryEntryAllowed({
+          loanAssetAddress: market.loanAsset?.address,
+          collateralAssetAddress: market.collateralAsset?.address,
+          irmAddress: market.irmAddress,
+        }) ||
+        allBlacklistedMarketKeys.has(market.uniqueKey.toLowerCase())
+      )
+        return false;
 
       const chainId = market.morphoBlue.chain.id;
       return !(
@@ -182,8 +194,7 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
   const {
     markets: allMarketsWithUsd,
     isLoading: isUsdEnrichmentLoading,
-    priceError,
-    refetchPrices,
+    error: priceError,
   } = useUsdEnrichedMarkets(processedData.allMarkets, {
     enabled: enabled && enableUsdEnrichment,
   });
@@ -207,11 +218,6 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
     dataUpdatedAt,
     isUsdEnrichmentLoading,
     priceError,
-    refetchPrices,
-    listingsFailed,
-    refetchListings,
-    vaultError,
-    refetchVaults,
     loading: isLoading,
     isRefetching,
     error,

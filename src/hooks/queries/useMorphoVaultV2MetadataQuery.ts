@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
+  fetchCurators,
   fetchListedMorphoVaultV2Metadata,
   fetchMorphoVaultV2Metadata,
   type MorphoVaultV2Metadata,
@@ -61,3 +62,12 @@ export const useListedMorphoVaultV2MetadataQuery = (options?: UseListedMorphoVau
     retry: false,
   });
 };
+
+export const useCuratorsQuery = (enabled: boolean) =>
+  useQuery({
+    queryKey: ['morpho-curators'],
+    queryFn: fetchCurators,
+    staleTime: MORPHO_VAULT_V2_METADATA_STALE_TIME_MS,
+    retry: false,
+    enabled,
+  });

@@ -8,16 +8,6 @@ import { supportsHistoricalStateRead, type SupportedNetworks } from '@/utils/net
 import { computeAnnualizedApySeriesFromValueGrowth, getLatestSeriesIntervalSeconds } from '@/utils/rateMath';
 import type { TimeseriesOptions } from '@/utils/types';
 
-const NATIVE_APY_API_LOOKBACK_SECONDS = 6 * 60 * 60;
-
-const API_INTERVAL_BY_TIMEFRAME: Record<ChartTimeframe, TimeseriesOptions['interval']> = {
-  '1d': 'HOUR',
-  '7d': 'HOUR',
-  '30d': 'DAY',
-  '3m': 'DAY',
-  '6m': 'DAY',
-};
-
 export type VaultHistoryPoint = {
   blockNumber?: number;
   timestamp: number;
@@ -70,20 +60,17 @@ export function useVaultHistoryQuery({
       const morphoHistory = await fetchMorphoVaultV2History({
         vaultAddress,
         chainId,
-        options: { ...timeRange, interval: API_INTERVAL_BY_TIMEFRAME[timeframe] },
+        timeframe,
+        assetDecimals,
+        startTimestamp: timeRange.startTimestamp,
+        endTimestamp: timeRange.endTimestamp,
+      }).catch((error: unknown) => {
+        if (!supportsHistoricalStateRead(chainId)) throw error;
+        return null;
       });
-      const apiNativeApy = (morphoHistory?.nativeApy ?? []).map((point) => ({
-        timestamp: point.timestamp,
-        value: point.value,
-      }));
-      const sharePrice = (morphoHistory?.sharePrice ?? []).map((point) => ({
-        timestamp: point.timestamp,
-        value: point.value,
-      }));
-      const apiTotalAssets = (morphoHistory?.totalAssets ?? []).map((point) => ({
-        timestamp: point.timestamp,
-        value: point.value / 10 ** assetDecimals,
-      }));
+      const apiNativeApy = morphoHistory?.nativeApy ?? [];
+      const sharePrice = morphoHistory?.sharePrice ?? [];
+      const apiTotalAssets = morphoHistory?.totalAssets ?? [];
       const hasApiSharePrice = sharePrice.length >= 2;
       const hasApiTotalAssets = apiTotalAssets.length >= 2;
       const hasApiNativeApy = apiNativeApy.length >= 2;
@@ -91,7 +78,9 @@ export function useVaultHistoryQuery({
       if (hasApiSharePrice && hasApiTotalAssets) {
         return {
           nativeApy: hasApiNativeApy ? apiNativeApy : computeAnnualizedApySeriesFromValueGrowth(sharePrice),
-          nativeApyLookbackSeconds: hasApiNativeApy ? NATIVE_APY_API_LOOKBACK_SECONDS : getLatestSeriesIntervalSeconds(sharePrice),
+          nativeApyLookbackSeconds: hasApiNativeApy
+            ? (morphoHistory?.nativeApyLookbackSeconds ?? null)
+            : getLatestSeriesIntervalSeconds(sharePrice),
           sharePrice,
           sharePriceSource: 'morpho-api',
           totalAssets: apiTotalAssets,
@@ -103,7 +92,7 @@ export function useVaultHistoryQuery({
         return {
           nativeApy: hasApiNativeApy ? apiNativeApy : computeAnnualizedApySeriesFromValueGrowth(sharePrice),
           nativeApyLookbackSeconds: hasApiNativeApy
-            ? NATIVE_APY_API_LOOKBACK_SECONDS
+            ? (morphoHistory?.nativeApyLookbackSeconds ?? null)
             : hasApiSharePrice
               ? getLatestSeriesIntervalSeconds(sharePrice)
               : null,
@@ -131,7 +120,7 @@ export function useVaultHistoryQuery({
       return {
         nativeApy: resolvedNativeApy,
         nativeApyLookbackSeconds: hasApiNativeApy
-          ? NATIVE_APY_API_LOOKBACK_SECONDS
+          ? (morphoHistory?.nativeApyLookbackSeconds ?? null)
           : resolvedNativeApy.length >= 2
             ? getLatestSeriesIntervalSeconds(resolvedSharePrice)
             : null,
@@ -145,5 +134,6 @@ export function useVaultHistoryQuery({
     staleTime: 5 * 60 * 1000,
     gcTime: 30 * 60 * 1000,
     refetchOnWindowFocus: false,
+    retry: false,
   });
 }

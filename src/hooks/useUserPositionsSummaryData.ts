@@ -51,8 +51,8 @@ const useUserPositionsSummaryData = (
     [chainIds, positions],
   );
 
-  const currentBlockChainIds = enabled ? uniqueChainIds : [];
-  const { data: currentBlocks, isLoading: isLoadingCurrentBlocks } = useCurrentBlocks(currentBlockChainIds);
+  const currentBlockChainIds = enabled && (period !== 'all' || customRange) ? uniqueChainIds : [];
+  const { data: currentBlocks } = useCurrentBlocks(currentBlockChainIds);
 
   const validatedCustomRange = useMemo((): EarningsTimeRange | null => {
     const nowTimestamp = Math.floor(Date.now() / 1000);
@@ -152,7 +152,9 @@ const useUserPositionsSummaryData = (
       timestampGte: transactionTimestampGte,
     },
     paginate: true,
-    enabled: !!activeUser && positions.length > 0 && !waitingForHistoryStart,
+    // The estimated timestamp and the resolved boundary differ. Fetch once
+    // with the actual range instead of discarding an entire history request.
+    enabled: positions.length > 0 && !!activeUser && (isAllTime || !!actualBlockData),
   });
 
   const mergedTransactions = useMemo(

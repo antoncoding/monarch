@@ -33,10 +33,8 @@ export const useMorphoWhitelistStatusQuery = (options?: UseMorphoWhitelistStatus
   const query = useQuery({
     queryKey: isPersistedCacheReady ? MORPHO_MARKET_METADATA_QUERY_KEY : [...MORPHO_MARKET_METADATA_QUERY_KEY, 'persisted-cache-loading'],
     queryFn: fetchListedMarkets,
-    ...paginatedQueryOptions,
-    // A second observer can finish cache hydration after a first-load error.
-    // That disabled-to-enabled transition bypasses React Query's mount policy.
-    enabled: enabled && isPersistedCacheReady && canRefreshPages,
+    retry: false,
+    enabled: enabled && isPersistedCacheReady,
     staleTime: MORPHO_MARKET_METADATA_STALE_TIME,
     refetchInterval: enabled ? (options?.refetchInterval ?? MORPHO_MARKET_METADATA_STALE_TIME) : false,
     refetchOnWindowFocus: enabled && options?.refetchOnWindowFocus !== false ? canRefreshPages : false,
@@ -90,20 +88,13 @@ export const useMorphoWhitelistStatusQuery = (options?: UseMorphoWhitelistStatus
     return new Set(Object.keys(flagsByNetwork).map((network) => Number(network)));
   }, [flagsByNetwork]);
 
-  // The listing comes from REST. Observe allocations here, but let the
-  // Trusted By column, settings and identity views request the catalog.
-  const {
-    data: vaults,
-    error: vaultError,
-    incomplete: allocationsIncomplete,
-    refetch: refetchVaults,
-  } = useAllMorphoVaultsQuery({ enabled: false });
+  const { data: vaults } = useAllMorphoVaultsQuery({ enabled });
   const supplyingVaultsLookup = useMemo(() => {
-    if (!vaults) return undefined;
+    if (!vaults) return EMPTY_SUPPLYING_VAULTS_LOOKUP;
     const lookup = new Map<string, { address: string }[]>();
     // A configured allocation still counts when its current balance is zero.
     for (const vault of vaults) {
-      for (const marketId of vault.marketIds ?? []) {
+      for (const marketId of vault.marketIds) {
         const key = getMarketIdentityKey(vault.chainId, marketId);
         const suppliers = lookup.get(key) ?? [];
         suppliers.push({ address: vault.address });

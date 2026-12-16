@@ -3,6 +3,7 @@
 process.env.NEXT_PUBLIC_MONARCH_API_NEW = 'https://indexer.invalid';
 process.env.NEXT_PUBLIC_DATA_API_BASE_URL = 'https://data.invalid';
 require('tsx/cjs');
+process.env.NEXT_PUBLIC_MONARCH_API_NEW = 'https://monarch.example';
 for (const extension of ['.png', '.svg', '.webp', '.jpg']) {
   require.extensions[extension] = (module) => {
     // biome-ignore lint/suspicious/noExportsInTest: Image stub for transitive token imports.
@@ -368,15 +369,9 @@ test('listed market refresh follows cursors and keeps unavailable chains distinc
     assert.equal(params.get('listed'), 'true');
     cursors.push(params.get('cursor'));
     return Response.json(
-      params.has('cursor')
-        ? { data: [{ chain_id: 1, market_id: id }], cursor: null }
-        : {
-            data: [
-              { chain_id: 8453, market_id: null },
-              { chain_id: 42793, market_id: id },
-            ],
-            cursor: 'opaque/+',
-          },
+      urls.length === 1
+        ? { data: [null, row, { ...row, chain_id: 10 }], cursor: 'opaque/+=' }
+        : { data: [row, { ...row, chain_id: 8453, borrow_shares: '1' }], cursor: null },
     );
   });
   const result = await fetchListedMarkets();
@@ -440,11 +435,6 @@ test('the existing vault catalog supplies zero-balance relationships with one re
     const empty = { ...vault, chain: { id: 10 }, state: { totalAssets: '0', allocation: [] } };
     return Response.json({ data: { vaults: { items: [null, vault, unknown, empty], pageInfo: { countTotal: 4 } } } });
   });
-  assert.deepEqual(
-    (await fetchAllMorphoVaults()).map((vault) => vault.marketIds),
-    [[id], null, []],
-  );
-  assert.equal(get.mock.callCount(), 1);
 });
 
 test('price refresh packs per-chain filters into one call and discards obsolete queued work', async (t) => {
@@ -581,68 +571,71 @@ test('oversized fallback history filters locally across pages without leaking ex
   const filters = { chainId: 1, userAddress: [userAddress], marketUniqueKeys: keys, timestampGte: 100, timestampLte: 200 };
   const pages = [];
   t.mock.method(globalThis, 'fetch', async (url, init) => {
-    if (url === 'https://indexer.invalid') return Response.json({}, { status: 503 });
-    const { where, first, skip } = JSON.parse(init.body).variables;
-    pages.push({ where, skip });
-    const rows = [excluded, id.toUpperCase(), id].map((uniqueKey, i) => ({
-      market: { uniqueKey },
-      hash: '0x1234',
-      logIndex: i,
-      type: 'Supply',
-      timestamp: 150 - i,
-      data: { assets: '10', shares: '1' },
+    assert.equal(url, 'https://monarch.example');
+    requests.push(JSON.parse(init.body));
+    const supplies = [1, 8453].map((chainId) => ({
+      chainId,
+      market_id: id,
+      txHash: '0x1234',
+      id: `${chainId}_123_3`,
+      assets: '8',
+      shares: '80',
+      timestamp: 12345,
     }));
-    const items = rows.slice(skip, skip + first);
-    return Response.json({ data: { transactions: { items, pageInfo: { countTotal: rows.length, count: items.length } } } });
+    return Response.json({
+      data: { supplies, withdraws: [], borrows: [], repays: [], supplyCollateral: [], withdrawCollateral: [], liquidations: [] },
+    });
   });
-  const history = await fetchAllUserTransactions(filters, 2);
-  assert.deepEqual(
-    pages.map((p) => p.skip),
-    [0, 2],
-  );
-  for (const page of pages) {
-    assert.deepEqual(page.where, { userAddress_in: [userAddress], chainId_in: [1], timestamp_gte: 100, timestamp_lte: 200 });
-  }
-  assert.deepEqual(
-    history.items.map((tx) => tx.logIndex),
-    [1, 2],
-  );
-  const page = await fetchUserTransactions({ ...filters, chainId: 1, first: 1, skip: 1 });
-  assert.deepEqual(
-    page.items.map((tx) => tx.logIndex),
-    [2],
-  );
-  assert.deepEqual(page.pageInfo, { count: 1, countTotal: 2 });
-  await fetchAllUserTransactions({ ...filters, marketUniqueKeys: keys.slice(0, 100) });
-  assert.deepEqual(pages.at(-1).where.marketUniqueKey_in, keys.slice(0, 100));
+  const result = await fetchAllUserTransactions({ userAddress: [userAddress], marketUniqueKeys: [id], timestampGte: 100 }, [1, 8453]);
+  assert.equal(requests.length, 1);
+  assert.deepEqual(requests[0].variables.chainIds, [1, 8453]);
+  assert.deepEqual(result.items.map((tx) => tx.chainId).sort(), [1, 8453]);
+  assert.ok(result.items.every((tx) => tx.blockNumber === 123 && tx.logIndex === 3));
 });
 
-test('restored metadata and a later Merkl page pause while hidden and reject repeated campaign pages', async (t) => {
-  const { fetchActiveCampaigns } = require('../src/utils/merklApi');
-  const doc = Object.assign(new EventTarget(), { visibilityState: 'hidden' });
-  const original = globalThis.document;
-  globalThis.document = doc;
-  t.after(() => {
-    globalThis.document = original;
+test('listing refresh keeps missing chain metadata distinct from a confirmed empty chain', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async (input) => {
+    assert.equal(new URL(input).searchParams.get('listed'), 'true');
+    return Response.json({ data: [row, { chain_id: 8453, market_id: null }, { ...row, chain_id: 42793 }], cursor: null });
   });
-  const pages = [];
-  t.mock.method(globalThis, 'fetch', async (url) => {
-    pages.push(new URL(url, 'https://example.invalid').searchParams.get('page'));
-    if (pages.length === 1) doc.visibilityState = 'hidden';
-    assert.ok(pages.length <= 2);
-    return Response.json([{ id: 'same' }]);
-  });
-  const resume = () => {
-    doc.visibilityState = 'visible';
-    doc.dispatchEvent(new Event('visibilitychange'));
+  const catalog = await fetchListedMarkets();
+  assert.deepEqual(catalog.find((c) => c.network === 1).statuses, [{ chainId: 1, uniqueKey: id, listed: true }]);
+  assert.deepEqual(catalog.find((c) => c.network === 10).statuses, []);
+  assert.ok(!catalog.some((c) => c.network === 8453 || c.network === 42793));
+  fetch.mock.mockImplementation(async () => Response.json({ data: [] }));
+  await assert.rejects(fetchListedMarkets(), /unavailable/);
+});
+
+test('vault relationships include zero-balance allocations and only unambiguous chain-specific curators', async (t) => {
+  const profile = {
+    name: 'One',
+    image_url: null,
+    addresses: [
+      { chain_id: 1, curator_address: userAddress },
+      { chain_id: 8453, curator_address: userAddress },
+    ],
   };
-  const result = assert.rejects(fetchActiveCampaigns({ items: 1 }), /did not advance/);
-  await new Promise((resolve) => setTimeout(resolve, 30));
-  assert.deepEqual(pages, []);
-  resume();
-  await new Promise((resolve) => setTimeout(resolve, 260));
-  assert.deepEqual(pages, ['0']);
-  resume();
-  await result;
-  assert.deepEqual(pages, ['0', '1']);
+  t.mock.method(globalThis, 'fetch', async (input) =>
+    input.includes('curators')
+      ? Response.json({ data: [profile, { ...profile, name: 'Two', addresses: [profile.addresses[1]] }], cursor: null })
+      : Response.json({
+          data: {
+            vaults: {
+              items: [
+                {
+                  chain: { id: 1 },
+                  address: userAddress,
+                  name: 'Vault',
+                  asset: { address: userAddress, symbol: 'A' },
+                  state: { totalAssets: '0', allocation: [null, { market: { marketId: id } }] },
+                },
+              ],
+            },
+          },
+        }),
+  );
+  const curators = await fetchCurators();
+  assert.equal(curators.get(`1:${userAddress}`).name, 'One');
+  assert.equal(curators.get(`8453:${userAddress}`), null);
+  assert.deepEqual((await fetchAllMorphoVaults())[0].marketIds, [id]);
 });

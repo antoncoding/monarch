@@ -11,6 +11,7 @@ const MONARCH_USER_TRANSACTIONS_TIMEOUT_MS = 15_000;
 
 type MonarchUserActivityRow = {
   id: string;
+  chainId: number;
   txHash: string;
   timestamp: string | number;
   market_id: string;
@@ -20,6 +21,7 @@ type MonarchUserActivityRow = {
 
 type MonarchUserLiquidationRow = {
   id: string;
+  chainId: number;
   txHash: string;
   timestamp: string | number;
   market_id: string;
@@ -57,22 +59,17 @@ const getEventCursor = (id: string, expectedChainId: number): Pick<UserTransacti
   return { blockNumber: parsedBlockNumber, logIndex: parsedLogIndex };
 };
 
-const mapActivityRows = (
-  rows: MonarchUserActivityRow[] | undefined,
-  type: UserTxTypes,
-  chainId: number,
-  sharesFallback = '0',
-): UserTransaction[] => {
+const mapActivityRows = (rows: MonarchUserActivityRow[] | undefined, type: UserTxTypes): UserTransaction[] => {
   return (rows ?? []).map((row) => ({
     id: row.id,
-    chainId,
-    ...getEventCursor(row.id, chainId),
+    chainId: row.chainId,
+    ...getEventCursor(row.id, row.chainId),
     hash: row.txHash,
     timestamp: toTimestamp(row.timestamp),
     type,
     data: {
       __typename: type,
-      shares: row.shares ?? sharesFallback,
+      shares: row.shares ?? '0',
       assets: row.assets,
       market: {
         uniqueKey: row.market_id,
@@ -81,11 +78,11 @@ const mapActivityRows = (
   }));
 };
 
-const mapLiquidationRows = (rows: MonarchUserLiquidationRow[] | undefined, chainId: number): UserTransaction[] => {
+const mapLiquidationRows = (rows: MonarchUserLiquidationRow[] | undefined): UserTransaction[] => {
   return (rows ?? []).map((row) => ({
     id: row.id,
-    chainId,
-    ...getEventCursor(row.id, chainId),
+    chainId: row.chainId,
+    ...getEventCursor(row.id, row.chainId),
     hash: row.txHash,
     timestamp: toTimestamp(row.timestamp),
     type: UserTxTypes.MarketLiquidation,
@@ -130,7 +127,11 @@ const getUserAddressVariants = (userAddresses: string[]): string[] => {
   return Array.from(variants);
 };
 
-export const fetchMonarchUserTransactions = async (filters: TransactionFilters, signal?: AbortSignal): Promise<TransactionResponse> => {
+export const fetchMonarchUserTransactions = async (
+  filters: Omit<TransactionFilters, 'chainId'>,
+  chainIds: number[],
+): Promise<TransactionResponse> => {
+  if (!chainIds.length || !filters.userAddress.length) return emptyTransactionResponse();
   const effectiveTimestampLte = filters.timestampLte ?? Math.floor(Date.now() / 1000);
   const requestedSkip = filters.skip ?? 0;
   const requestedFirst = filters.first;
@@ -146,7 +147,7 @@ export const fetchMonarchUserTransactions = async (filters: TransactionFilters, 
     useTimestampLte: true,
   });
   const variables: Record<string, unknown> = {
-    chainId: filters.chainId,
+    chainIds,
     userAddresses: getUserAddressVariants(filters.userAddress),
     limit: boundedResultSize ?? MONARCH_USER_TRANSACTIONS_BATCH_SIZE,
     offset: 0,
@@ -176,15 +177,23 @@ export const fetchMonarchUserTransactions = async (filters: TransactionFilters, 
       timeoutMs: MONARCH_USER_TRANSACTIONS_TIMEOUT_MS,
     });
     const data = response.data;
+    if (
+      !data ||
+      ![data.supplies, data.withdraws, data.borrows, data.repays, data.supplyCollateral, data.withdrawCollateral, data.liquidations].every(
+        Array.isArray,
+      )
+    ) {
+      throw new Error('Monarch user activity unavailable');
+    }
 
     allTransactions.push(
-      ...mapActivityRows(data?.supplies, UserTxTypes.MarketSupply, filters.chainId),
-      ...mapActivityRows(data?.withdraws, UserTxTypes.MarketWithdraw, filters.chainId),
-      ...mapActivityRows(data?.borrows, UserTxTypes.MarketBorrow, filters.chainId),
-      ...mapActivityRows(data?.repays, UserTxTypes.MarketRepay, filters.chainId),
-      ...mapActivityRows(data?.supplyCollateral, UserTxTypes.MarketSupplyCollateral, filters.chainId),
-      ...mapActivityRows(data?.withdrawCollateral, UserTxTypes.MarketWithdrawCollateral, filters.chainId),
-      ...mapLiquidationRows(data?.liquidations, filters.chainId),
+      ...mapActivityRows(data?.supplies, UserTxTypes.MarketSupply),
+      ...mapActivityRows(data?.withdraws, UserTxTypes.MarketWithdraw),
+      ...mapActivityRows(data?.borrows, UserTxTypes.MarketBorrow),
+      ...mapActivityRows(data?.repays, UserTxTypes.MarketRepay),
+      ...mapActivityRows(data?.supplyCollateral, UserTxTypes.MarketSupplyCollateral),
+      ...mapActivityRows(data?.withdrawCollateral, UserTxTypes.MarketWithdrawCollateral),
+      ...mapLiquidationRows(data?.liquidations),
     );
 
     if (boundedResultSize !== undefined) {

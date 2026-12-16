@@ -294,7 +294,7 @@ export const buildEnvioUserTransactionsPageQuery = ({
   useTimestampGte: boolean;
   useTimestampLte: boolean;
 }): string => {
-  const variableDeclarations = ['$chainId: Int!', '$userAddresses: [String!]!', '$limit: Int!', '$offset: Int!'];
+  const variableDeclarations = ['$chainIds: [Int!]!', '$userAddresses: [String!]!', '$limit: Int!', '$offset: Int!'];
 
   if (useMarketFilter) {
     variableDeclarations.push('$marketIds: [String!]!');
@@ -313,7 +313,7 @@ export const buildEnvioUserTransactionsPageQuery = ({
   }
 
   const buildWhere = (userField: 'onBehalf' | 'borrower'): string => {
-    const whereClauses = ['chainId: { _eq: $chainId }', `${userField}: { _in: $userAddresses }`];
+    const whereClauses = ['chainId: { _in: $chainIds }', `${userField}: { _in: $userAddresses }`];
 
     if (useMarketFilter) {
       whereClauses.push('market_id: { _in: $marketIds }');
@@ -349,6 +349,7 @@ export const buildEnvioUserTransactionsPageQuery = ({
         order_by: [{ timestamp: desc }, { txHash: desc }, { id: desc }]
       ) {
         id
+        chainId
         txHash
         timestamp
         market_id
@@ -362,6 +363,7 @@ export const buildEnvioUserTransactionsPageQuery = ({
         order_by: [{ timestamp: desc }, { txHash: desc }, { id: desc }]
       ) {
         id
+        chainId
         txHash
         timestamp
         market_id
@@ -375,6 +377,7 @@ export const buildEnvioUserTransactionsPageQuery = ({
         order_by: [{ timestamp: desc }, { txHash: desc }, { id: desc }]
       ) {
         id
+        chainId
         txHash
         timestamp
         market_id
@@ -388,6 +391,7 @@ export const buildEnvioUserTransactionsPageQuery = ({
         order_by: [{ timestamp: desc }, { txHash: desc }, { id: desc }]
       ) {
         id
+        chainId
         txHash
         timestamp
         market_id
@@ -401,6 +405,7 @@ export const buildEnvioUserTransactionsPageQuery = ({
         order_by: [{ timestamp: desc }, { txHash: desc }, { id: desc }]
       ) {
         id
+        chainId
         txHash
         timestamp
         market_id
@@ -413,6 +418,7 @@ export const buildEnvioUserTransactionsPageQuery = ({
         order_by: [{ timestamp: desc }, { txHash: desc }, { id: desc }]
       ) {
         id
+        chainId
         txHash
         timestamp
         market_id
@@ -425,6 +431,7 @@ export const buildEnvioUserTransactionsPageQuery = ({
         order_by: [{ timestamp: desc }, { txHash: desc }, { id: desc }]
       ) {
         id
+        chainId
         txHash
         timestamp
         market_id

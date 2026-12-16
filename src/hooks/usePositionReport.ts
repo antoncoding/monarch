@@ -7,7 +7,7 @@ import { getClient } from '@/utils/rpc';
 import { findBlockAtTimestamp } from '@/utils/blockEstimation';
 import type { Market, MarketPosition, UserTransaction } from '@/utils/types';
 import { useCustomRpc } from '@/stores/useCustomRpc';
-import { fetchUserTransactions } from './queries/fetchUserTransactions';
+import { fetchAllUserTransactions } from './queries/fetchUserTransactions';
 
 export type PositionReport = {
   market: Market;
@@ -72,46 +72,26 @@ export const usePositionReport = (
     const actualEndTimestamp = endBlock.timestamp;
     const period = actualEndTimestamp - actualStartTimestamp;
 
-    // Fetch ALL transactions for this asset with auto-pagination
-    // Query by assetId to discover all markets (including closed ones)
-    const PAGE_SIZE = 1000; // Larger page size for report generation
-    let allTransactions: UserTransaction[] = [];
-    let hasMore = true;
-    let skip = 0;
-
-    while (hasMore) {
-      const transactionResult = await fetchUserTransactions({
+    // Positions include exited markets. Scope the history at the indexer to
+    // the exact markets in the report, including the chain for shared IDs.
+    const candidates = positions.filter(
+      ({ market }) =>
+        market.morphoBlue.chain.id === selectedAsset.chainId &&
+        market.loanAsset.address.toLowerCase() === selectedAsset.address.toLowerCase(),
+    );
+    if (!candidates.length) return null;
+    const { items: allTransactions, error } = await fetchAllUserTransactions(
+      {
         userAddress: [account],
-        chainId: selectedAsset.chainId,
         timestampGte: actualStartTimestamp,
         timestampLte: actualEndTimestamp,
-        assetIds: [selectedAsset.address],
-        first: PAGE_SIZE,
-        skip,
-      });
-
-      if (!transactionResult) {
-        throw new Error('Failed to fetch transactions');
-      }
-
-      allTransactions = [...allTransactions, ...transactionResult.items];
-
-      // Check if we've fetched all transactions
-      hasMore = transactionResult.items.length === PAGE_SIZE;
-      skip += PAGE_SIZE;
-
-      // Safety check to prevent infinite loops (50 pages = 50k transactions)
-      if (skip > PAGE_SIZE * 50) {
-        console.warn('Reached maximum pagination limit (50k transactions), some data might be missing');
-        break;
-      }
-    }
-
-    // Discover unique markets from transactions (includes closed markets)
-    const discoveredMarketIds = [...new Set(allTransactions.map((tx) => tx.data?.market?.uniqueKey).filter((id): id is string => !!id))];
-
-    // Filter positions to only those that had activity (some might be closed now)
-    const relevantPositions = positions.filter((position) => discoveredMarketIds.includes(position.market.uniqueKey));
+        marketUniqueKeys: candidates.map(({ market }) => market.uniqueKey.toLowerCase()),
+      },
+      [selectedAsset.chainId],
+    );
+    if (error) throw new Error(error);
+    const discoveredMarketIds = [...new Set(allTransactions.flatMap((tx) => tx.data?.market?.uniqueKey?.toLowerCase() ?? []))];
+    const relevantPositions = candidates.filter((position) => discoveredMarketIds.includes(position.market.uniqueKey.toLowerCase()));
 
     // Fetch start and end snapshots in parallel (batched per block number)
     const [startSnapshots, endSnapshots] = await Promise.all([
@@ -122,7 +102,7 @@ export const usePositionReport = (
     // Process positions with their snapshots
     const marketReports = relevantPositions
       .map((position) => {
-        const marketKey = position.market.uniqueKey;
+        const marketKey = position.market.uniqueKey.toLowerCase();
         const startSnapshot = startSnapshots.get(marketKey);
         const endSnapshot = endSnapshots.get(marketKey);
 
@@ -131,7 +111,7 @@ export const usePositionReport = (
         }
 
         const marketTransactions = filterTransactionsInPeriod(
-          allTransactions.filter((tx) => tx.data?.market?.uniqueKey === marketKey),
+          allTransactions.filter((tx) => tx.data?.market?.uniqueKey?.toLowerCase() === marketKey),
           actualStartTimestamp,
           actualEndTimestamp,
         );

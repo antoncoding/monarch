@@ -9,7 +9,6 @@ export type TransactionFilters = {
   skip?: number;
   first?: number;
   hash?: string;
-  assetIds?: string[];
 };
 
 export type TransactionResponse = {

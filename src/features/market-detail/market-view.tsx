@@ -99,7 +99,10 @@ function MarketContent() {
 
   const { address } = useConnection();
 
-  const { position: userPosition, refetch: refetchUserPosition } = useUserPosition(address, network, marketKey);
+  const { position: userPosition, refetch: refetchUserPosition } = useUserPosition(
+    address,
+    market?.morphoBlue.chain.id === network && market?.uniqueKey.toLowerCase() === marketKey?.toLowerCase() ? market : undefined,
+  );
 
   // Get all warnings for this market (hook handles undefined market)
   const baseWarnings = useMarketWarnings(market);

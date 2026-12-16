@@ -293,8 +293,8 @@ const vaultByAddressQuery = `
 `;
 
 const adaptersByAddressQuery = `
-  query MonarchAdaptersByAddress($adapterAddresses: [String!]!, $chainId: Int!) {
-    Adapter(where: { adapterAddress: { _in: $adapterAddresses }, chainId: { _eq: $chainId } }, order_by: [{ createdAt: desc }]) {
+  query MonarchAdaptersByAddress($adapterAddresses: [String!]!, $chainIds: [Int!]!) {
+    Adapter(where: { adapterAddress: { _in: $adapterAddresses }, chainId: { _in: $chainIds } }, order_by: [{ createdAt: desc }]) {
       adapterAddress
       adapterType
       chainId
@@ -447,30 +447,13 @@ export const fetchMonarchVaultDetails = async (vaultAddress: string, chainId: Su
   return transformVault(vault, adapterDetails);
 };
 
-export const fetchMonarchAdaptersByAddress = async (
-  adapterAddresses: string[],
-  chainId: SupportedNetworks,
-): Promise<VaultAdapterDetails[]> => {
-  const normalizedAddresses = Array.from(new Set(adapterAddresses.map((address) => normalizeAddress(address)).filter(Boolean)));
-  if (normalizedAddresses.length === 0) {
-    return [];
-  }
-
+export const fetchMonarchAdaptersByAddress = async (adapterAddresses: string[], chainIds: number[]) => {
   const response = await monarchGraphqlFetcher<MonarchAdapterLookupResponse>(adaptersByAddressQuery, {
-    adapterAddresses: normalizedAddresses,
-    chainId,
+    adapterAddresses,
+    chainIds,
   });
-
-  const seenAddresses = new Set<string>();
-
-  return (response.data?.Adapter ?? []).map(transformAdapterRecord).filter((adapter) => {
-    if (seenAddresses.has(adapter.address)) {
-      return false;
-    }
-
-    seenAddresses.add(adapter.address);
-    return true;
-  });
+  if (!Array.isArray(response.data?.Adapter)) throw new Error('Monarch adapter data unavailable');
+  return response.data.Adapter.map((record) => ({ ...transformAdapterRecord(record), chainId: record.chainId }));
 };
 
 const transformAdapterRelationRecord = (adapter: MonarchAdapterRelationRecord): VaultAdapterRelation | null => {

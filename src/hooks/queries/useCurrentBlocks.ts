@@ -7,8 +7,8 @@ export const useCurrentBlocks = (chainIds: SupportedNetworks[]) => {
   const { customRpcUrls } = useCustomRpcContext();
 
   return useQuery({
-    queryKey: ['current-blocks', chainIds],
-    queryFn: async ({ signal }) => {
+    queryKey: ['current-blocks', [...chainIds].sort((a, b) => a - b), customRpcUrls],
+    queryFn: async () => {
       const blocks: Record<number, number> = {};
       await Promise.all(
         chainIds.map(async (chainId) => {

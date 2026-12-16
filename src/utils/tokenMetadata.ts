@@ -322,7 +322,49 @@ async function requestTokenMetadata(tokens: TokenAddressInput[] | undefined, sig
   return deserializeResolvedTokenInfos(result.tokens);
 }
 
-const resolveUnknownTokenInfos = async (tokens: TokenAddressInput[], signal?: AbortSignal): Promise<TokenMetadataResolution> => {
+  for (let start = 0; start < tokens.length; start += TOKEN_METADATA_BATCH_SIZE) {
+    batches.push(tokens.slice(start, start + TOKEN_METADATA_BATCH_SIZE));
+  }
+
+  const tokenInfos = new Map<string, ResolvedTokenInfo>();
+  const unavailableTokenKeys = new Set<string>();
+  for (const tokenBatch of batches) {
+    try {
+      const response = await fetch(getTokenMetadataClientUrl(), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...getMonarchApiAuthHeaders(),
+        },
+        body: JSON.stringify({ tokens: tokenBatch }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Failed to fetch token metadata: ${response.status}`);
+      }
+
+      const { tokens: responseTokens } = tokenMetadataResponseSchema.parse(await response.json());
+      const entries = deserializeResolvedTokenInfos(responseTokens);
+      for (const { address, chainId } of tokenBatch) {
+        const key = infoToKey(address, chainId);
+        if (!entries.has(key)) continue;
+
+        const parsed = resolvedTokenInfoSchema.safeParse(entries.get(key));
+        if (parsed.success && normalizeAddress(parsed.data.token.address) === address) {
+          tokenInfos.set(key, parsed.data);
+        } else {
+          unavailableTokenKeys.add(key);
+        }
+      }
+    } catch {
+      for (const { address, chainId } of tokenBatch) unavailableTokenKeys.add(infoToKey(address, chainId));
+    }
+  }
+
+  return { tokenInfos, unavailableTokenKeys };
+};
+
+const resolveUnknownTokenInfos = async (tokens: TokenAddressInput[]): Promise<TokenMetadataResolution> => {
   const keys = tokens.map(({ address, chainId }) => tokenMetadataCacheKey(infoToKey(address, chainId)));
   const cachedEntries = await readPersistedApiResponses<ResolvedTokenInfo | null>(keys);
   const tokenInfos = new Map<string, ResolvedTokenInfo>();

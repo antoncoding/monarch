@@ -1,7 +1,7 @@
-import { canRefreshPages, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
-import { useMemo, useSyncExternalStore } from 'react';
-import { focusManager, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { fetchTokenPrices, getTokenPriceKey, type TokenPriceInput } from '@/data-sources/morpho-api/prices';
+import { useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { fetchPriceCatalog, fetchMissingPrices, getTokenPriceKey, type TokenPriceInput } from '@/data-sources/morpho-api/prices';
+import { supportsMorphoApiChainId } from '@/config/dataSources';
 import { fetchMajorPrices, type MajorPrices } from '@/utils/majorPrices';
 import { findToken, supportedTokens, TokenPeg } from '@/utils/tokens';
 
@@ -13,10 +13,10 @@ type TokenPriceCacheEntry = {
   direct: boolean;
 };
 
-// Query keys for token prices. Batch keys preserve network efficiency; token
-// keys make overlapping consumers share cached prices by chain + address.
+// All consumers share one catalog. Only missing prices depend on the requested set.
 export const tokenPriceKeys = {
   all: ['tokenPrices'] as const,
+  catalog: ['tokenPrices', 'catalog'] as const,
   token: (token: TokenPriceInput) => [...tokenPriceKeys.all, 'token', token.chainId, token.address.toLowerCase()] as const,
   batch: (tokens: TokenPriceInput[]) => {
     const sortedTokens = [...tokens]
@@ -72,19 +72,9 @@ const normalizeTokens = (tokens: TokenPriceInput[]): TokenPriceInput[] => {
 /**
  * Hook to fetch and cache token prices from Morpho API.
  *
- * Prices are fetched in batches for network efficiency, then stored under
- * per-token query keys so a page asking for a subset can reuse data fetched by
- * a broader market view, and vice versa.
+ * Use the bulk REST catalog first, then backfill only missing chain/address pairs.
  */
 export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPricesOptions): UseTokenPricesReturn => {
-  const queryClient = useQueryClient();
-  // A restored tab can discover several overlapping token sets before it is
-  // visible. Only submit the final set to the shared Morpho queue.
-  const visible = useSyncExternalStore(
-    focusManager.subscribe,
-    () => focusManager.isFocused(),
-    () => true,
-  );
   const stableTokens = useMemo(() => normalizeTokens(tokens), [tokens]);
 
   // If we need ETH/BTC peg fallbacks, add reference tokens for those pegs on the same chains.
@@ -128,66 +118,39 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
     return Array.from(uniqueTokens.values());
   }, [stableTokens]);
 
-  const tokenCacheQueries = useQueries({
-    queries: tokensWithPegRefs.map((token) => ({
-      queryKey: tokenPriceKeys.token(token),
-      queryFn: async () => {
-        const prices = await fetchTokenPrices([token]);
-        return toCacheEntry(prices.get(getTokenPriceKey(token.address, token.chainId)));
-      },
-      enabled: false,
-      staleTime: TOKEN_PRICE_STALE_TIME,
-      gcTime: TOKEN_PRICE_GC_TIME,
-    })),
-  });
-
-  const tokensToFetch = useMemo(() => {
-    return tokensWithPegRefs.filter((_token, index) => {
-      const query = tokenCacheQueries[index];
-      return !query?.data || query.isStale;
-    });
-  }, [tokenCacheQueries, tokensWithPegRefs]);
-
-  const batchPriceQuery = useQuery<Map<string, TokenPriceCacheEntry>, Error>({
-    queryKey: tokenPriceKeys.batch(tokensToFetch),
-    queryFn: async ({ signal }) => {
-      const prices = await fetchTokenPrices(tokensToFetch, signal);
-      signal.throwIfAborted();
-      const entries = new Map<string, TokenPriceCacheEntry>();
-
-      tokensToFetch.forEach((token) => {
-        const key = getTokenPriceKey(token.address, token.chainId);
-        const entry = toCacheEntry(prices.get(key));
-
-        entries.set(key, entry);
-        queryClient.setQueryData(tokenPriceKeys.token(token), entry);
-      });
-
-      return entries;
-    },
-    ...paginatedQueryOptions,
-    enabled: visible && tokensToFetch.length > 0 && canRefreshPages,
+  const catalog = useQuery({
+    queryKey: tokenPriceKeys.catalog,
+    queryFn: fetchPriceCatalog,
+    enabled: tokensWithPegRefs.some(({ chainId }) => supportsMorphoApiChainId(chainId)),
     staleTime: TOKEN_PRICE_STALE_TIME,
     gcTime: TOKEN_PRICE_GC_TIME,
-    refetchOnWindowFocus: options?.refetchOnWindowFocus ? canRefreshPages : false,
-    refetchOnReconnect: options?.refetchOnReconnect === false ? false : canRefreshPages,
+    retry: false,
+    ...options,
   });
+  const missing = useMemo(() => {
+    if (catalog.isPending) return [];
+    return tokensWithPegRefs.filter(
+      ({ address, chainId }) => supportsMorphoApiChainId(chainId) && !catalog.data?.has(getTokenPriceKey(address, chainId)),
+    );
+  }, [catalog.isPending, catalog.data, tokensWithPegRefs]);
 
+  const fallback = useQuery({
+    queryKey: tokenPriceKeys.batch(missing),
+    queryFn: () => fetchMissingPrices(missing),
+    enabled: missing.length > 0,
+    staleTime: TOKEN_PRICE_STALE_TIME,
+    gcTime: TOKEN_PRICE_GC_TIME,
+    retry: false,
+    ...options,
+  });
   const priceEntries = useMemo(() => {
     const entries = new Map<string, TokenPriceCacheEntry>();
-
-    tokensWithPegRefs.forEach((token, index) => {
-      const entry = tokenCacheQueries[index]?.data;
-      if (!entry) return;
-      entries.set(getTokenPriceKey(token.address, token.chainId), entry);
-    });
-
-    batchPriceQuery.data?.forEach((entry, key) => {
-      entries.set(key, entry);
-    });
-
+    for (const token of tokensWithPegRefs) {
+      const key = getTokenPriceKey(token.address, token.chainId);
+      entries.set(key, toCacheEntry(catalog.data?.get(key) ?? fallback.data?.get(key)));
+    }
     return entries;
-  }, [batchPriceQuery.data, tokenCacheQueries, tokensWithPegRefs]);
+  }, [catalog.data, fallback.data, tokensWithPegRefs]);
 
   const needsMajorPrices = useMemo(() => {
     return stableTokens.some((token) => {
@@ -280,13 +243,10 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
     return keys;
   }, [priceEntries]);
 
-  const hasUncachedTokens = tokenCacheQueries.some((query) => !query.data);
-
   return {
     prices: pricesWithFallback,
     directPriceKeys,
-    isLoading: tokensWithPegRefs.length > 0 && hasUncachedTokens && (!visible || batchPriceQuery.isLoading),
-    error: batchPriceQuery.error ?? null,
-    refetch: async () => (await batchPriceQuery.refetch({ cancelRefetch: false })).isSuccess,
+    isLoading: catalog.isLoading || fallback.isLoading,
+    error: fallback.error,
   };
 };

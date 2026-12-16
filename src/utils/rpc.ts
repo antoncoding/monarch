@@ -3,6 +3,17 @@ import { arbitrum, base, etherlink, mainnet, monad, optimism, polygon, unichain 
 import { getDefaultRPC, getViemChain, SupportedNetworks, hyperEvm, katana, robinhood } from './networks';
 import { createReadQueue } from './read-queue';
 import { createRpcTransport } from './rpc-transport';
+import { createReadQueue } from './read-queue';
+
+// Share the budget across chains, including custom RPCs. Only background public
+// clients use this transport, so wallet requests never queue behind analytics.
+const rpcRead = createReadQueue(6, 100);
+const readTransport =
+  (network: SupportedNetworks, url: string): Transport =>
+  (config) => {
+    const transport = createRpcTransport(network, url)(config);
+    return { ...transport, request: (args, options) => rpcRead(() => transport.request(args, options)) };
+  };
 
 // Default clients (cached)
 let defaultClients: Partial<Record<SupportedNetworks, PublicClient>> = {};
@@ -13,47 +24,47 @@ const initializeDefaultClients = () => {
     defaultClients = {
       [SupportedNetworks.Mainnet]: createPublicClient({
         chain: mainnet,
-        transport: createRpcTransport(SupportedNetworks.Mainnet, getDefaultRPC(SupportedNetworks.Mainnet)),
+        transport: readTransport(SupportedNetworks.Mainnet, getDefaultRPC(SupportedNetworks.Mainnet)),
       }),
       [SupportedNetworks.Optimism]: createPublicClient({
         chain: optimism,
-        transport: createRpcTransport(SupportedNetworks.Optimism, getDefaultRPC(SupportedNetworks.Optimism)),
+        transport: readTransport(SupportedNetworks.Optimism, getDefaultRPC(SupportedNetworks.Optimism)),
       }) as PublicClient,
       [SupportedNetworks.Base]: createPublicClient({
         chain: base,
-        transport: createRpcTransport(SupportedNetworks.Base, getDefaultRPC(SupportedNetworks.Base)),
+        transport: readTransport(SupportedNetworks.Base, getDefaultRPC(SupportedNetworks.Base)),
       }) as PublicClient,
       [SupportedNetworks.Polygon]: createPublicClient({
         chain: polygon,
-        transport: createRpcTransport(SupportedNetworks.Polygon, getDefaultRPC(SupportedNetworks.Polygon)),
+        transport: readTransport(SupportedNetworks.Polygon, getDefaultRPC(SupportedNetworks.Polygon)),
       }),
       [SupportedNetworks.Unichain]: createPublicClient({
         chain: unichain,
-        transport: createRpcTransport(SupportedNetworks.Unichain, getDefaultRPC(SupportedNetworks.Unichain)),
+        transport: readTransport(SupportedNetworks.Unichain, getDefaultRPC(SupportedNetworks.Unichain)),
       }) as PublicClient,
       [SupportedNetworks.Arbitrum]: createPublicClient({
         chain: arbitrum,
-        transport: createRpcTransport(SupportedNetworks.Arbitrum, getDefaultRPC(SupportedNetworks.Arbitrum)),
+        transport: readTransport(SupportedNetworks.Arbitrum, getDefaultRPC(SupportedNetworks.Arbitrum)),
       }) as PublicClient,
       [SupportedNetworks.Etherlink]: createPublicClient({
         chain: etherlink,
-        transport: createRpcTransport(SupportedNetworks.Etherlink, getDefaultRPC(SupportedNetworks.Etherlink)),
+        transport: readTransport(SupportedNetworks.Etherlink, getDefaultRPC(SupportedNetworks.Etherlink)),
       }) as PublicClient,
       [SupportedNetworks.HyperEVM]: createPublicClient({
         chain: hyperEvm,
-        transport: createRpcTransport(SupportedNetworks.HyperEVM, getDefaultRPC(SupportedNetworks.HyperEVM)),
+        transport: readTransport(SupportedNetworks.HyperEVM, getDefaultRPC(SupportedNetworks.HyperEVM)),
       }) as PublicClient,
       [SupportedNetworks.Monad]: createPublicClient({
         chain: monad,
-        transport: createRpcTransport(SupportedNetworks.Monad, getDefaultRPC(SupportedNetworks.Monad)),
+        transport: readTransport(SupportedNetworks.Monad, getDefaultRPC(SupportedNetworks.Monad)),
       }) as PublicClient,
       [SupportedNetworks.Robinhood]: createPublicClient({
         chain: robinhood,
-        transport: createRpcTransport(SupportedNetworks.Robinhood, getDefaultRPC(SupportedNetworks.Robinhood)),
+        transport: readTransport(SupportedNetworks.Robinhood, getDefaultRPC(SupportedNetworks.Robinhood)),
       }) as PublicClient,
       [SupportedNetworks.Katana]: createPublicClient({
         chain: katana,
-        transport: createRpcTransport(SupportedNetworks.Katana, getDefaultRPC(SupportedNetworks.Katana)),
+        transport: readTransport(SupportedNetworks.Katana, getDefaultRPC(SupportedNetworks.Katana)),
       }) as PublicClient,
     };
   }
@@ -68,7 +79,7 @@ function createClientWithCustomRpc(chainId: SupportedNetworks, rpcUrl: string): 
 
   return createPublicClient({
     chain,
-    transport: createRpcTransport(chainId, rpcUrl),
+    transport: readTransport(chainId, rpcUrl),
   }) as PublicClient;
 }
 

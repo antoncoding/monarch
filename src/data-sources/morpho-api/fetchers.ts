@@ -1,4 +1,5 @@
 import { createReadQueue } from '@/utils/read-queue';
+import { z } from 'zod';
 import storage from 'local-storage-fallback';
 import { z } from 'zod';
 
@@ -25,69 +26,15 @@ const NETWORK_BACKOFF_MS = 30_000;
 let graphqlBackoffUntil = 0;
 const DEFAULT_RETRY_AFTER_MS = 10 * 60 * 1000;
 let rateLimitedUntil = 0;
-// Admit requests before starting their timeouts and recheck the shared
-// cooldown at dispatch so a 429 also stops pending reads.
 const morphoRead = createReadQueue(2, 250);
-
-// Morpho's public limit is per IP, including 834 requests in ten minutes.
-// Leave room for an OPTIONS request per read and other clients on that IP.
-const READ_WINDOW_KEY = 'monarch_morpho_starts_v1';
-const MAX_READS = 350;
-const WINDOW_MS = 10 * 60 * 1000;
-let starts: number[] = [];
-
-function reserveRead(): boolean {
-  const now = Date.now();
-  const recent = (t: number) => Number.isFinite(t) && t <= now && t > now - WINDOW_MS;
-  starts = starts.filter(recent);
-  try {
-    const stored: unknown = JSON.parse(storage.getItem(READ_WINDOW_KEY) ?? 'null');
-    if (Array.isArray(stored)) {
-      const shared = stored.filter(recent);
-      // A read-only or full store can lag behind this tab.
-      if (shared.length >= starts.length) starts = shared;
-    }
-  } catch {
-    // Keep the per-tab window when browser storage is unavailable.
-  }
-  if (starts.length >= MAX_READS) return false;
-  starts.push(now);
-  try {
-    storage.setItem(READ_WINDOW_KEY, JSON.stringify(starts));
-  } catch {
-    // The in-memory limit still applies.
-  }
-  return true;
-}
-
-// A cooldown, cancellation or visibility change may arrive while waiting for
-// another tab. Check them and start fetch synchronously on grant. Returning
-// void from the lock callback releases the lock before the network settles.
-async function queueMorphoRead<T>(read: () => Promise<T>, signal?: AbortSignal): Promise<T> {
-  const dispatch = async () => {
-    signal?.throwIfAborted();
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-    return { value: await read() };
-  };
-  const run = () => {
-    if (typeof document === 'undefined' || typeof navigator === 'undefined' || !navigator.locks) return dispatch();
-    return new Promise<{ value: T } | undefined>((resolve) => {
-      const start = () => {
-        resolve(dispatch());
-      };
-      void navigator.locks.request(READ_WINDOW_KEY, start).catch(start);
-    });
-  };
-  // Return the slot to the queue if the tab hid during lock acquisition.
-  for (;;) {
-    const result = await morphoRead(run, signal);
-    if (result) return result.value;
-  }
-}
 
 // GraphQL and REST share an IP quota. Keep the server's cooldown across routes,
 // tabs and reloads; storage is only a browser hint, never required for requests.
-async function fetchMorphoApi(url: string, init?: RequestInit): Promise<Response> {
+function fetchMorphoApi(url: string, init?: RequestInit): Promise<Response> {
+  return morphoRead(() => requestMorpho(url, init));
+}
+
+async function requestMorpho(url: string, init?: RequestInit): Promise<Response> {
   try {
     const storedUntil = Number(storage.getItem(RATE_LIMIT_STORAGE_KEY));
     if (Number.isFinite(storedUntil)) rateLimitedUntil = Math.max(rateLimitedUntil, storedUntil);
@@ -106,36 +53,8 @@ async function fetchMorphoApi(url: string, init?: RequestInit): Promise<Response
       // Expiry also works without storage.
     }
   }
-  // A rejected preflight surfaces only as a fetch TypeError. Pause that
-  // origin briefly across tabs, without declaring a 429 or disabling REST.
-  const browserGraphql = typeof document !== 'undefined' && url === MORPHO_BLUE_API_URL;
-  if (browserGraphql) {
-    try {
-      const stored = Number(storage.getItem(GRAPHQL_NETWORK_BACKOFF_KEY));
-      if (Number.isFinite(stored)) graphqlBackoffUntil = Math.max(graphqlBackoffUntil, stored);
-    } catch {
-      // Use the in-memory deadline if storage is unavailable.
-    }
-    if (Date.now() < graphqlBackoffUntil) throw new TypeError('Morpho GraphQL temporarily unreachable');
-  }
-
-  if (typeof document !== 'undefined' && !reserveRead()) {
-    throw new Error('Network response was not ok from Morpho API: browser request limit reached');
-  }
-  let response: Response;
-  try {
-    response = await fetch(url, init);
-  } catch (error) {
-    if (browserGraphql && error instanceof TypeError && !init?.signal?.aborted) {
-      graphqlBackoffUntil = Date.now() + NETWORK_BACKOFF_MS;
-      try {
-        storage.setItem(GRAPHQL_NETWORK_BACKOFF_KEY, String(graphqlBackoffUntil));
-      } catch {
-        // The in-memory deadline still applies.
-      }
-    }
-    throw error;
-  }
+  init?.signal?.throwIfAborted();
+  const response = await fetch(url, init);
   if (response.status === 429) {
     const retryAfter = response.headers.get('Retry-After');
     const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
@@ -156,11 +75,11 @@ async function fetchMorphoApi(url: string, init?: RequestInit): Promise<Response
 /** REST envelopes stay unknown until the resource caller validates its schema.
  * Empty lists are confirmed absence; HTTP, decoding and schema failures reject.
  */
-export async function morphoReadApiFetcher(path: string, params: URLSearchParams): Promise<unknown> {
-  return queueMorphoRead(async () => {
-    const response = await fetchMorphoApi(`${MORPHO_READ_API_URL}${path}?${params}`, { signal: AbortSignal.timeout(15_000) });
-    return response.json();
-  });
+export async function morphoReadApiFetcher(path: string, params = new URLSearchParams()): Promise<unknown> {
+  const url = new URL(path, MORPHO_READ_API_URL);
+  url.search = params.toString();
+  const response = await fetchMorphoApi(url.href, { signal: AbortSignal.timeout(15_000) });
+  return response.json();
 }
 
 const pageSchema = z.object({ data: z.array(z.unknown()), cursor: z.string().min(1).nullable() });

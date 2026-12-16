@@ -31,11 +31,22 @@ const ASSET_RISK_REFRESH_MS = 15 * 60 * 1000;
 
 const getAssetRiskResponseKey = (address: string, chainId: number): string => `${chainId}:${address.toLowerCase()}`;
 
+const fetchAssetRisk = async (): Promise<AssetRiskResponse> => {
+  const response = await fetch(`${DATA_API_BASE_URL}/v1/risk/assets`, {
+    headers: getMonarchApiAuthHeaders(),
+  });
+
+  if (!response.ok) {
+    throw new Error('Failed to fetch asset risk data');
+  }
+
+  return response.json();
+};
+
 export const useAssetRiskEntry = (address: string, chainId: number, enabled = true) => {
   const query = useQuery({
-    queryKey: ['asset-risk', chainId],
-    ...paginatedQueryOptions,
-    queryFn: ({ signal }) => fetchMonarchData<AssetRiskResponse>(`/v1/risk/assets?chain_id=${chainId}`, { signal, timeoutMs: 15_000 }),
+    queryKey: ['asset-risk'],
+    queryFn: fetchAssetRisk,
     staleTime: ASSET_RISK_REFRESH_MS,
     enabled: enabled && Boolean(DATA_API_BASE_URL) && canRefreshPages,
     gcTime: ASSET_RISK_REFRESH_MS,

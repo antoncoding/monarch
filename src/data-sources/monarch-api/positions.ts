@@ -97,7 +97,7 @@ export const fetchMonarchUserPositionMarketsForNetworks = async (
     );
 
     const positions = response.data?.Position;
-    if (!Array.isArray(positions)) throw new Error('Monarch position markets unavailable');
+    if (!Array.isArray(positions)) throw new Error('Monarch positions unavailable');
 
     for (const position of positions) {
       const chainId = position.chainId as SupportedNetworks;
@@ -152,7 +152,8 @@ export const fetchMonarchPortfolioPositionMarketsForNetworks = async (
       limit: MONARCH_POSITION_MARKETS_PAGE_SIZE,
       offset,
     });
-    const positions = response.data?.Position ?? [];
+    const positions = response.data?.Position;
+    if (!Array.isArray(positions)) throw new Error('Monarch positions unavailable');
 
     for (const position of positions) {
       const account = position.user?.toLowerCase();
@@ -193,7 +194,8 @@ export const fetchMonarchUserPositionStateForMarket = async (
     marketId: marketUniqueKey.toLowerCase(),
   });
 
-  const position = response.data?.Position?.[0];
+  if (!Array.isArray(response.data?.Position)) throw new Error('Monarch position unavailable');
+  const [position] = response.data.Position;
 
   if (!position) {
     return null;

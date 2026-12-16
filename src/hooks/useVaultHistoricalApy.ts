@@ -31,12 +31,15 @@ export const useVaultHistoricalApy = (vaults: UserVaultV2[], period: EarningsPer
   const uniqueChainIds = useMemo(() => [...new Set(vaults.map((v) => v.networkId))], [vaults]);
 
   // Get current blocks for each chain
-  const { data: currentBlocks } = useCurrentBlocks(uniqueChainIds);
+  const { data: currentBlocks } = useCurrentBlocks(period === 'all' ? [] : uniqueChainIds);
 
+  // Resolving vaults in stages must not move the selected boundary or trigger
+  // another block search. There is no contract state at the all-time epoch.
+  const timestamp = useMemo(() => getPeriodTimestamp(period), [period]);
   const targetTimestamps = useMemo(() => {
-    const timestamp = getPeriodTimestamp(period);
+    if (!timestamp) return {};
     return Object.fromEntries(uniqueChainIds.map((chainId) => [chainId, timestamp]));
-  }, [period, uniqueChainIds]);
+  }, [timestamp, uniqueChainIds]);
 
   const { data: actualBlockData } = useBlocksAtTimestamps(targetTimestamps, currentBlocks);
 

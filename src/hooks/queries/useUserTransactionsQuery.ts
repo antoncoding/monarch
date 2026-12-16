@@ -2,7 +2,7 @@ import { paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { useQuery } from '@tanstack/react-query';
 import { fetchAllUserTransactions, fetchUserTransactions } from './fetchUserTransactions';
 import { ALL_SUPPORTED_NETWORKS } from '@/utils/networks';
-import { compareUserTransactions, type TransactionFilters, type TransactionResponse } from '@/utils/user-transactions';
+import { type TransactionFilters, type TransactionResponse } from '@/utils/user-transactions';
 
 /**
  * Filter options for the hook.
@@ -20,7 +20,7 @@ type UseUserTransactionsQueryOptions = {
   /**
    * When true, automatically paginates to fetch ALL transactions.
    * Required when using chainIds with multiple values.
-   * For multi-chain queries, fetches all chains in parallel.
+   * For multi-chain queries, pages all chains together.
    */
   paginate?: boolean;
   /** Page size for pagination (default 1000) */
@@ -32,7 +32,7 @@ type UseUserTransactionsQueryOptions = {
  *
  * Data fetching strategy:
  * - For non-paginated queries: requires single chainId, fetches with skip/first
- * - For paginated queries: can use multiple chainIds, fetches ALL data in parallel
+ * - For paginated queries: can use multiple chainIds, pages all selected chains together
  * - Tries Monarch first when the requested filters are supported by Envio
  * - Falls back to Morpho API when Monarch is empty, unsupported, or fails
  */
@@ -51,37 +51,13 @@ export const useUserTransactionsQuery = (options: UseUserTransactionsQueryOption
       filters.skip,
       filters.first,
       filters.hash,
-      filters.assetIds,
       paginate,
       pageSize,
     ],
     queryFn: async ({ signal }) => {
       if (paginate) {
         const chainIds = filters.chainIds ?? (filters.chainId ? [filters.chainId] : ALL_SUPPORTED_NETWORKS);
-        const results = await Promise.all(
-          chainIds.map((chainId) =>
-            fetchAllUserTransactions(
-              {
-                ...filters,
-                chainId,
-              },
-              pageSize,
-              signal,
-            ),
-          ),
-        );
-        const allItems = results.flatMap((result) => result.items);
-        allItems.sort(compareUserTransactions);
-        const error = results.find((result) => result.error)?.error ?? null;
-
-        return {
-          items: allItems,
-          pageInfo: {
-            count: allItems.length,
-            countTotal: allItems.length,
-          },
-          error,
-        };
+        return fetchAllUserTransactions(filters, chainIds, pageSize);
       }
 
       // Non-paginate mode: requires single chainId

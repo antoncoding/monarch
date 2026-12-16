@@ -135,6 +135,7 @@ export const buildIndexedPositionSnapshotsAtBoundary = async ({
 
   const transactionsByMarket = new Map<string, UserTransaction[]>();
   for (const transaction of transactions) {
+    if (transaction.chainId !== undefined && transaction.chainId !== chainId) continue;
     if (!isTransactionInBoundaryWindow(transaction, boundaryTimestamp, endTimestamp)) continue;
 
     const marketKey = getTransactionMarketKey(transaction);

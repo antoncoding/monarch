@@ -156,8 +156,7 @@ export function useUsdEnrichedMarkets(markets: Market[], options?: UseUsdEnriche
     prices: tokenPrices,
     directPriceKeys,
     isLoading: isTokenPricesLoading,
-    error: priceError,
-    refetch: refetchPrices,
+    error,
   } = useTokenPrices(tokenInputs, {
     refetchOnWindowFocus: options?.refetchOnWindowFocus,
     refetchOnReconnect: options?.refetchOnReconnect,
@@ -177,8 +176,7 @@ export function useUsdEnrichedMarkets(markets: Market[], options?: UseUsdEnriche
 
   return {
     markets: enrichedMarkets,
-    priceError,
-    refetchPrices,
+    error,
     tokenInputs,
     isLoading: enabled && tokenInputs.length > 0 && isTokenPricesLoading,
   };

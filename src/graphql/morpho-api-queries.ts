@@ -184,82 +184,6 @@ export const marketsRateFieldsQuery = `
   }
 `;
 
-export const userPositionsQuery = `
-  query getUserMarketPositions($address: String!, $chainId: Int) {
-    userByAddress(address: $address, chainId: $chainId) {
-      marketPositions {
-        state {
-          supplyShares
-          supplyAssets
-          borrowShares
-          borrowAssets
-          collateral
-          collateralUsd
-        }
-        market {
-          ...MarketFields
-        }
-      }
-      
-    }
-  }
-  ${marketFragment}
-`;
-
-export const userPositionMarketsQuery = `
-  query getUserPositionMarkets($address: String!, $chainIds: [Int!], $first: Int, $skip: Int) {
-    marketPositions(
-      where: {
-        userAddress_in: [$address]
-        chainId_in: $chainIds
-      }
-      first: $first
-      skip: $skip
-    ) {
-      items {
-        state {
-          supplyShares
-          borrowShares
-          collateral
-        }
-        market {
-          uniqueKey: marketId
-          morphoBlue {
-            chain {
-              id
-            }
-          }
-        }
-      }
-      pageInfo {
-        countTotal
-        count
-        limit
-        skip
-      }
-    }
-  }
-`;
-
-export const userPositionForMarketQuery = `
-  query getUserMarketPosition($address: String!, $chainId: Int, $marketKey: String!) {
-    marketPosition(userAddress: $address, marketUniqueKey: $marketKey, chainId: $chainId){
-      state {
-        supplyShares
-        supplyAssets
-        borrowShares
-        borrowAssets
-        collateral
-        collateralUsd
-      }
-      market {
-        ...MarketFields
-      }
-    }
-  }
-  ${marketFragment}
-`;
-
 export const marketDetailQuery = `
   query getMarketDetail($uniqueKey: String!, $chainId: Int!) {
     marketByUniqueKey: marketById(marketId: $uniqueKey, chainId: $chainId) {
@@ -514,13 +438,3 @@ export const marketBorrowersQuery = `
     }
   }
 `;
-
-export const assetPricesQuery = (aliases: string[]) => {
-  const params = aliases.map((alias) => `$${alias}: AssetsFilters!`);
-  const fields = aliases.map(
-    (alias) => `${alias}: assets(first: 100, where: $${alias}) {
-    items { address chain { id } price(maxLag: 24) { usd } }
-  }`,
-  );
-  return `query getAssetPrices(${params.join(', ')}) { ${fields.join(' ')} }`;
-};
