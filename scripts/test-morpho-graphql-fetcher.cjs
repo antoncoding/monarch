@@ -3,7 +3,8 @@
 require('tsx/cjs');
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { morphoGraphqlFetcher } = require('../src/data-sources/morpho-api/fetchers');
+const { morphoGraphqlFetcher, morphoReadApiFetcher } = require('../src/data-sources/morpho-api/fetchers');
+const storage = require('local-storage-fallback').default;
 
 const query = 'query User { userByAddress(address: "0x0000000000000000000000000000000000123456", chainId: 1) { address } }';
 function respond(t, payload, status = 200) {
@@ -72,4 +73,67 @@ test('request timeout rejects instead of becoming not found', async (t) => {
       }),
   );
   await assert.rejects(morphoGraphqlFetcher(query, {}, { timeoutMs: 1 }), /timeout after 1ms/);
+});
+
+test('REST and GraphQL honor a shared persisted Retry-After deadline without sending more requests', async (t) => {
+  const disk = new Map();
+  t.mock.method(storage, 'getItem', (key) => disk.get(key) ?? null);
+  t.mock.method(storage, 'setItem', (key, value) => disk.set(key, value));
+  t.mock.method(storage, 'removeItem', (key) => disk.delete(key));
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  let response;
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    return response.clone();
+  });
+  for (const delay of [120, 604800, 'date', 'missing']) {
+    const waitSeconds = delay === 'date' ? 180 : delay === 'missing' ? 600 : delay;
+    const retryAfter = delay === 'date' ? new Date(now + waitSeconds * 1000).toUTCString() : String(delay);
+    response = Response.json(
+      { error: 'rate limited' },
+      {
+        status: 429,
+        headers: delay === 'missing' ? {} : { 'Retry-After': retryAfter },
+      },
+    );
+    const callsBefore = calls;
+    await assert.rejects(morphoReadApiFetcher('/v0/vaults-v2/users/0x1/positions', new URLSearchParams()), /429/);
+    await assert.rejects(morphoGraphqlFetcher(query, {}), /cooldown/);
+    await assert.rejects(morphoReadApiFetcher('/v0/vaults-v2', new URLSearchParams()), /cooldown/);
+    // A new module instance must reuse the persisted deadline after a reload.
+    delete require.cache[require.resolve('../src/data-sources/morpho-api/fetchers')];
+    const reloaded = require('../src/data-sources/morpho-api/fetchers');
+    await assert.rejects(reloaded.morphoGraphqlFetcher(query, {}), /cooldown/);
+    assert.equal(calls, callsBefore + 1);
+    now += waitSeconds * 1000 + 1000;
+    response = Response.json({ data: [], cursor: null });
+    await morphoReadApiFetcher('/v0/vaults-v2', new URLSearchParams());
+    await reloaded.morphoReadApiFetcher('/v0/vaults-v2', new URLSearchParams());
+    assert.equal(disk.size, 0);
+  }
+});
+
+test('rate-limit cooldown still works when browser storage is unavailable', async (t) => {
+  for (const method of ['getItem', 'setItem', 'removeItem']) {
+    t.mock.method(storage, method, () => {
+      throw new Error('Storage blocked');
+    });
+  }
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  let response = Response.json({}, { status: 429, headers: { 'Retry-After': '120' } });
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    return response.clone();
+  });
+  await assert.rejects(morphoGraphqlFetcher(query, {}), /429/);
+  await assert.rejects(morphoReadApiFetcher('/v0/vaults-v2', new URLSearchParams()), /cooldown/);
+  assert.equal(calls, 1);
+  now += 121000;
+  response = Response.json({ data: { userByAddress: null } });
+  await morphoGraphqlFetcher(query, {});
+  assert.equal(calls, 2);
 });

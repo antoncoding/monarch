@@ -1,6 +1,6 @@
 import { Market as BlueMarket, MarketParams as BlueMarketParams } from '@morpho-org/blue-sdk';
 import { formatUnits, type Address, zeroAddress } from 'viem';
-import { buildEnvioMarketsPageQuery, envioMarketByIdQuery } from '@/graphql/envio-queries';
+import { buildEnvioMarketsPageQuery, envioMarketByIdQuery, envioMarketsByIdsQuery } from '@/graphql/envio-queries';
 import type { CustomRpcUrls } from '@/stores/useCustomRpc';
 import { getMarketIdentityKey } from '@/utils/market-identity';
 import { isMarketRegistryEntryAllowed, normalizeMarketUniqueKey } from '@/utils/markets';
@@ -220,7 +220,9 @@ const fetchMonarchMarketsPage = async (query: string, variables: Record<string, 
       signal: controller.signal,
     });
 
-    return response.data?.Market ?? [];
+    const rows = response.data?.Market;
+    if (!Array.isArray(rows)) throw new Error('Monarch market data unavailable');
+    return rows;
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') {
       throw new Error(`Monarch markets request timed out after ${MONARCH_MARKETS_TIMEOUT_MS}ms`);
@@ -363,4 +365,23 @@ export const fetchMonarchMarket = async (
     resolveUnknownTokens: true,
   });
   return market ?? null;
+};
+
+/** Target only discovered position markets, sharing token metadata across the batch. */
+export const fetchMonarchMarketsByIds = async (
+  markets: { chainId: number; marketUniqueKey: string }[],
+  customRpcUrls: CustomRpcUrls = {},
+): Promise<Market[]> => {
+  const ids = [...new Set(markets.map(({ chainId, marketUniqueKey }) => `${chainId}_${marketUniqueKey.toLowerCase()}`))];
+  const rows: MonarchMarketRow[] = [];
+  for (let offset = 0; offset < ids.length; offset += MONARCH_MARKETS_PAGE_SIZE) {
+    rows.push(
+      ...(await fetchMonarchMarketsPage(envioMarketsByIdsQuery, {
+        ids: ids.slice(offset, offset + MONARCH_MARKETS_PAGE_SIZE),
+        limit: MONARCH_MARKETS_PAGE_SIZE,
+        zeroAddress: MONARCH_MARKETS_ZERO_ADDRESS,
+      })),
+    );
+  }
+  return (await mapMonarchMarketRows(rows, customRpcUrls, { resolveUnknownTokens: true })).markets;
 };

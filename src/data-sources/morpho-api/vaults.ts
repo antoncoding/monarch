@@ -1,6 +1,7 @@
 import { MORPHO_API_SUPPORTED_NETWORKS, supportsMorphoApiChainId } from '@/config/dataSources';
 import { allVaultsQuery, vaultApysQuery, vaultV2MetadataQuery } from '@/graphql/vault-queries';
-import { morphoGraphqlFetcher } from './fetchers';
+import { z } from 'zod';
+import { morphoGraphqlFetcher, morphoReadApiFetcher } from './fetchers';
 
 export type VaultAddressByNetwork = {
   address: string;
@@ -367,31 +368,51 @@ export const fetchMorphoVaultApys = async (vaults: VaultAddressByNetwork[]): Pro
 
 export type VaultV2PositionReference = { address: string; chainId: number };
 
-/** Discover share holders, including unlisted vaults and transferred shares. */
+const vaultPositionPageSchema = z.object({
+  cursor: z.string().min(1).nullable(),
+  data: z.array(z.unknown()),
+});
+const vaultPositionReferenceSchema = z.object({
+  vault_address: z.string().regex(/^0x[0-9a-fA-F]{40}$/),
+  chain_id: z.number().int().positive(),
+});
+
+/** Discover all tracked holders, including unlisted, transferred and exited shares.
+ * The REST endpoint spans supported chains in one page instead of one call per chain.
+ * Live balances are still confirmed onchain by the positions query.
+ */
 export const fetchUserVaultV2PositionReferences = async (userAddress: string): Promise<VaultV2PositionReference[]> => {
-  const positionsByChain = await Promise.all(
-    MORPHO_API_SUPPORTED_NETWORKS.map(async (chainId) => {
-      const response = await morphoGraphqlFetcher<{
-        data?: { userByAddress?: { vaultV2Positions: { vault: { address: string } }[] } | null };
-      }>(
-        `query UserVaultV2Positions($address: String!, $chainId: Int!) {
-          userByAddress(address: $address, chainId: $chainId) {
-            vaultV2Positions { vault { address } }
-          }
-        }`,
-        { address: userAddress.toLowerCase(), chainId },
-      );
-      const user = response?.data?.userByAddress;
-      if (response === null || user === null) {
-        return [];
+  const params = new URLSearchParams({
+    chain_ids: MORPHO_API_SUPPORTED_NETWORKS.join(','),
+    active_only: 'false',
+    limit: '100',
+  });
+  const positions = new Map<string, VaultV2PositionReference>();
+  const cursors = new Set<string>();
+  let hasMalformedPositions = false;
+  for (;;) {
+    const parsedPage = vaultPositionPageSchema.safeParse(
+      await morphoReadApiFetcher(`/v0/vaults-v2/users/${userAddress.toLowerCase()}/positions`, params),
+    );
+    if (!parsedPage.success) throw new Error('Morpho vault positions unavailable');
+    const page = parsedPage.data;
+    for (const item of page.data) {
+      const parsed = vaultPositionReferenceSchema.safeParse(item);
+      if (!parsed.success) {
+        hasMalformedPositions = true;
+        continue;
       }
-      const positions = user?.vaultV2Positions;
-      if (!Array.isArray(positions)) {
-        throw new Error(`Vault positions unavailable on chain ${chainId}`);
-      }
-      // Keep even indexed zero balances: current holdings are confirmed onchain.
-      return positions.map(({ vault }) => ({ address: vault.address.toLowerCase(), chainId }));
-    }),
-  );
-  return positionsByChain.flat();
+      if (!supportsMorphoApiChainId(parsed.data.chain_id)) continue;
+      const { vault_address, chain_id } = parsed.data;
+      const address = vault_address.toLowerCase();
+      positions.set(`${chain_id}:${address}`, { address, chainId: chain_id });
+    }
+    if (page.cursor === null) {
+      if (hasMalformedPositions && positions.size === 0) throw new Error('Morpho vault positions unavailable');
+      return Array.from(positions.values());
+    }
+    if (cursors.has(page.cursor)) throw new Error('Morpho vault positions pagination did not advance');
+    cursors.add(page.cursor);
+    params.set('cursor', page.cursor);
+  }
 };

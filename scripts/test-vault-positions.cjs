@@ -49,9 +49,12 @@ const vault = {
 };
 const config = createConfig({ chains: [mainnet], transports: { 1: http() }, ssr: true });
 function mockApi(t, handler) {
-  t.mock.method(globalThis, 'fetch', async (_, request) => ({
+  t.mock.method(globalThis, 'fetch', async (url, request) => ({
     ok: true,
-    json: async () => ({ data: await handler(JSON.parse(request.body)) }),
+    json: async () =>
+      request?.body
+        ? { data: await handler(JSON.parse(request.body)) }
+        : handler({ query: 'UserVaultV2Positions', variables: {}, url: new URL(url) }),
   }));
 }
 function queryFor(client, options) {
@@ -73,47 +76,80 @@ function createClient(t) {
   return client;
 }
 
-test('Morpho discovery includes unlisted and transferred-in candidates, scoped to supported chains', async (t) => {
+test('REST holder discovery uses one cross-chain GET, including unlisted and exited positions', async (t) => {
   const requests = [];
-  mockApi(t, ({ query, variables }) => {
-    requests.push(variables);
-    assert.equal(variables.address, user);
-    assert.ok(!query.includes('listed'));
-    // No Deposit event or ownership relationship is required by this holder endpoint.
-    return { userByAddress: { vaultV2Positions: variables.chainId === 1 || variables.chainId === 8453 ? [{ vault: { address } }] : [] } };
+  t.mock.method(globalThis, 'fetch', async (input, options) => {
+    const url = new URL(input);
+    requests.push(url);
+    assert.equal(options, undefined); // Simple GET: no CORS preflight.
+    assert.equal(url.origin, 'https://api.morpho.org');
+    assert.equal(url.pathname, `/v0/vaults-v2/users/${user}/positions`);
+    assert.equal(url.searchParams.get('chain_ids'), MORPHO_API_SUPPORTED_NETWORKS.join(','));
+    assert.equal(url.searchParams.get('active_only'), 'false');
+    assert.equal(url.searchParams.get('limit'), '100');
+    assert.equal(url.searchParams.has('listed'), false);
+    return Response.json({
+      data: [
+        { vault_address: address.toUpperCase().replace('0X', '0x'), chain_id: 1, shares: '0' },
+        { vault_address: address, chain_id: 8453, shares: '100' },
+      ],
+      cursor: null,
+    });
   });
   assert.deepEqual(await fetchUserVaultV2PositionReferences(user.toUpperCase()), [
     { address, chainId: 1 },
     { address, chainId: 8453 },
   ]);
-  assert.deepEqual(
-    requests.map((request) => request.chainId),
-    MORPHO_API_SUPPORTED_NETWORKS,
-  );
+  assert.equal(requests.length, 1);
 });
 
-test('missing users on other chains do not discard a held vault', async (t) => {
-  t.mock.method(globalThis, 'fetch', async (_, request) => {
-    const { variables } = JSON.parse(request.body);
-    if (variables.chainId === 1) return Response.json({ data: { userByAddress: { vaultV2Positions: [{ vault: { address } }] } } });
-    if (variables.chainId === 8453) return Response.json({ data: { userByAddress: null } });
-    return Response.json({ data: null, errors: [{ status: 'NOT_FOUND', message: 'User not found' }] });
+test('REST holder pagination preserves opaque cursors, dedupes chain/address, and isolates malformed rows', async (t) => {
+  const cursors = [];
+  t.mock.method(globalThis, 'fetch', async (input) => {
+    const cursor = new URL(input).searchParams.get('cursor');
+    cursors.push(cursor);
+    return Response.json(
+      cursor === null
+        ? { data: [null, { vault_address: address, chain_id: 1 }], cursor: 'opaque/+=' }
+        : {
+            data: [
+              { vault_address: address, chain_id: 1 },
+              { vault_address: address, chain_id: 8453 },
+              { vault_address: address, chain_id: 31337 },
+            ],
+            cursor: null,
+          },
+    );
   });
-  assert.deepEqual(await fetchUserVaultV2PositionReferences(user), [{ address, chainId: 1 }]);
+  assert.deepEqual(await fetchUserVaultV2PositionReferences(user), [
+    { address, chainId: 1 },
+    { address, chainId: 8453 },
+  ]);
+  assert.deepEqual(cursors, [null, 'opaque/+=']);
 });
 
-test('all users absent resolves successfully with no holdings', async (t) => {
-  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: null, errors: [{ status: 'NOT_FOUND' }] }));
+test('REST holder discovery stops a repeated cursor instead of recursively requesting pages', async (t) => {
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    return Response.json({ data: [{ vault_address: address, chain_id: 1 }], cursor: 'same' });
+  });
+  await assert.rejects(fetchUserVaultV2PositionReferences(user), /pagination did not advance/);
+  assert.equal(calls, 2);
+});
+
+test('REST empty holdings succeed; malformed envelopes, transport and decoding failures reject', async (t) => {
+  let response = Response.json({ data: [], cursor: null });
+  t.mock.method(globalThis, 'fetch', async () => response.clone());
   assert.deepEqual(await fetchUserVaultV2PositionReferences(user), []);
-});
-
-test('a present user with a missing, null, or malformed positions field remains an error', async (t) => {
-  let payload = {};
-  mockApi(t, () => ({ userByAddress: payload }));
-  for (const malformed of [{}, { vaultV2Positions: null }, { vaultV2Positions: {} }]) {
-    payload = malformed;
+  for (const payload of [null, {}, { data: null, cursor: null }, { data: [], cursor: 3 }, { data: [] }, { data: [null], cursor: null }]) {
+    response = Response.json(payload);
     await assert.rejects(fetchUserVaultV2PositionReferences(user), /unavailable/);
   }
+  response = Response.json({ error: 'unavailable' }, { status: 503 });
+  await assert.rejects(fetchUserVaultV2PositionReferences(user), /503/);
+  response = new Response('invalid json');
+  await assert.rejects(fetchUserVaultV2PositionReferences(user), SyntaxError);
 });
 
 test('management discovery stays owner-only', async (t) => {
@@ -165,7 +201,11 @@ test('positions show non-owner holdings, confirm indexed candidates onchain, and
   mockApi(t, ({ query, variables }) => {
     if (query.includes('UserVaultV2Positions'))
       return {
-        userByAddress: { vaultV2Positions: variables.chainId === 1 ? [{ vault: { address } }, { vault: { address: exitedAddress } }] : [] },
+        data: [
+          { vault_address: address, chain_id: 1 },
+          { vault_address: exitedAddress, chain_id: 1 },
+        ],
+        cursor: null,
       };
     if (query.includes('UserVaultDeposits')) return { VaultV2_Deposit: [] };
     return { Vault: [vault, { ...vault, id: `1_${exitedAddress}`, vaultAddress: exitedAddress }] };

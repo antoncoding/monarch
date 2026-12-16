@@ -1,3 +1,5 @@
+import storage from 'local-storage-fallback';
+
 type MorphoGraphqlFetcherOptions = {
   timeoutMs?: number;
 };
@@ -13,6 +15,57 @@ type MorphoGraphqlResponse<T> = T & {
 };
 
 const MORPHO_BLUE_API_URL = 'https://blue-api.morpho.org/graphql';
+const MORPHO_READ_API_URL = 'https://api.morpho.org';
+const RATE_LIMIT_STORAGE_KEY = 'monarch_morpho_rate_limit_until';
+const DEFAULT_RETRY_AFTER_MS = 10 * 60 * 1000;
+let rateLimitedUntil = 0;
+
+// GraphQL and REST share an IP quota. Keep the server's cooldown across routes,
+// tabs and reloads; storage is only a browser hint, never required for requests.
+async function fetchMorphoApi(url: string, init?: RequestInit): Promise<Response> {
+  try {
+    const storedUntil = Number(storage.getItem(RATE_LIMIT_STORAGE_KEY));
+    if (Number.isFinite(storedUntil)) rateLimitedUntil = Math.max(rateLimitedUntil, storedUntil);
+  } catch {
+    // The in-memory deadline still applies when browser storage is unavailable.
+  }
+  if (Date.now() < rateLimitedUntil) {
+    throw new Error('Network response was not ok from Morpho API: 429 rate limit cooldown');
+  }
+
+  if (rateLimitedUntil > 0) {
+    rateLimitedUntil = 0;
+    try {
+      storage.removeItem(RATE_LIMIT_STORAGE_KEY);
+    } catch {
+      // Expiry also works without storage.
+    }
+  }
+  const response = await fetch(url, init);
+  if (response.status === 429) {
+    const retryAfter = response.headers.get('Retry-After');
+    const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
+    const deadline = Number.isFinite(seconds) && seconds >= 0 ? Date.now() + seconds * 1000 : Date.parse(retryAfter ?? '');
+    rateLimitedUntil = Math.max(rateLimitedUntil, deadline > Date.now() ? deadline : Date.now() + DEFAULT_RETRY_AFTER_MS);
+    try {
+      storage.setItem(RATE_LIMIT_STORAGE_KEY, String(rateLimitedUntil));
+    } catch {
+      // Requests remain paused in this tab if storage is blocked or full.
+    }
+  }
+  if (!response.ok) {
+    throw new Error(`Network response was not ok from Morpho API: ${response.status} ${response.statusText}`);
+  }
+  return response;
+}
+
+/** REST envelopes stay unknown until the resource caller validates its schema.
+ * Empty lists are confirmed absence; HTTP, decoding and schema failures reject.
+ */
+export async function morphoReadApiFetcher(path: string, params: URLSearchParams): Promise<unknown> {
+  const response = await fetchMorphoApi(`${MORPHO_READ_API_URL}${path}?${params}`);
+  return response.json();
+}
 
 const formatGraphqlError = (error: MorphoGraphqlError): string => {
   const parts = [error.message ?? 'Unknown GraphQL error'];
@@ -48,17 +101,13 @@ export const morphoGraphqlFetcher = async <T extends Record<string, unknown>>(
     : null;
 
   try {
-    const response = await fetch(MORPHO_BLUE_API_URL, {
+    const response = await fetchMorphoApi(MORPHO_BLUE_API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query, variables }),
       cache: 'no-store', // Disable browser caching to ensure fresh data
       signal: abortController?.signal,
     });
-
-    if (!response.ok) {
-      throw new Error(`Network response was not ok from Morpho API: ${response.status} ${response.statusText}`);
-    }
 
     const result = (await response.json()) as MorphoGraphqlResponse<T> | null;
     if (!result || typeof result !== 'object' || Array.isArray(result)) {

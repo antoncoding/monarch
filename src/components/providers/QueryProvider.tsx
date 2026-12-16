@@ -18,7 +18,8 @@ const queryClient = new QueryClient({
 
       retry: (failureCount, error) => {
         // Don't retry on GraphQL errors, network errors, or client errors
-        if (error?.message?.includes('GraphQL') || error?.message?.includes('Network response was not ok')) {
+        // A rate-limited CORS preflight surfaces as TypeError, without an HTTP status.
+        if (error instanceof TypeError || error?.message?.includes('GraphQL') || error?.message?.includes('Network response was not ok')) {
           return false;
         }
         // Retry up to 2 times for other errors
