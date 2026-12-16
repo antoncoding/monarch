@@ -100,6 +100,7 @@ function PortfolioAccountLoader({
     summary.holdingsError?.message,
     summary.earningsError?.message,
     vaultsQuery.error?.message,
+    vaultApyQuery.error?.message,
     vaultApyQuery.isLoading,
     vaultsQuery.isLoading,
     ...positionsWithAccount.map(
@@ -120,9 +121,9 @@ function PortfolioAccountLoader({
     if (previousResultSignature.current === resultSignature) return;
     previousResultSignature.current = resultSignature;
     onChange(account, {
-      error: summary.error ?? vaultsQuery.error,
+      error: summary.error ?? vaultsQuery.error ?? vaultApyQuery.error,
       holdingsError: summary.holdingsError ?? (vaultsQuery.data ? null : vaultsQuery.error),
-      earningsError: summary.earningsError,
+      earningsError: summary.earningsError ?? vaultApyQuery.error,
       positions: positionsWithAccount,
       vaults: vaultsWithAccount,
       loading: summary.isPositionsLoading,
@@ -236,6 +237,8 @@ export default function PortfolioView() {
       queryClient.invalidateQueries({ queryKey: ['enhanced-positions'] }),
       queryClient.invalidateQueries({ queryKey: ['user-vaults-v2'] }),
       queryClient.invalidateQueries({ queryKey: ['user-transactions'] }),
+      queryClient.invalidateQueries({ queryKey: ['blocks-at-timestamps'] }),
+      queryClient.invalidateQueries({ queryKey: ['all-position-snapshots'] }),
     ]);
     onSuccess?.();
   };

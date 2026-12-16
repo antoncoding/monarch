@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { fetchPriceCatalog, fetchMissingPrices, getTokenPriceKey, type TokenPriceInput } from '@/data-sources/morpho-api/prices';
 import { supportsMorphoApiChainId } from '@/config/dataSources';
 import { fetchMajorPrices, type MajorPrices } from '@/utils/majorPrices';
@@ -18,10 +18,7 @@ export const tokenPriceKeys = {
   all: ['tokenPrices'] as const,
   catalog: ['tokenPrices', 'catalog'] as const,
   batch: (tokens: TokenPriceInput[]) => {
-    const sortedTokens = [...tokens]
-      .map((token) => getTokenPriceKey(token.address, token.chainId))
-      .sort()
-      .join(',');
+    const sortedTokens = tokens.map((token) => getTokenPriceKey(token.address, token.chainId)).sort();
     return [...tokenPriceKeys.all, 'batch', sortedTokens] as const;
   },
 };
@@ -127,10 +124,8 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
     return Array.from(uniqueTokens.values());
   }, [stableTokens]);
 
-  const catalog = usePriceCatalog(
-    tokensWithPegRefs.some(({ chainId }) => supportsMorphoApiChainId(chainId)),
-    options,
-  );
+  const catalogEnabled = tokensWithPegRefs.some(({ chainId }) => supportsMorphoApiChainId(chainId));
+  const catalog = usePriceCatalog(catalogEnabled, options);
   const missing = useMemo(() => {
     if (catalog.isPending) return [];
     return tokensWithPegRefs.filter(
@@ -138,9 +133,36 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
     );
   }, [catalog.isPending, catalog.data, tokensWithPegRefs]);
 
+  const client = useQueryClient();
   const fallback = useQuery({
     queryKey: tokenPriceKeys.batch(missing),
     queryFn: () => fetchMissingPrices(missing),
+    // When the catalog gains a token, the backfill key changes. Seed only
+    // overlapping chain/address quotes, and still refresh the new batch.
+    initialData: () => {
+      if (!missing.length) return undefined;
+      const prior = client
+        .getQueryCache()
+        .findAll({ queryKey: [...tokenPriceKeys.all, 'batch'] })
+        .filter((q) => q.state.dataUpdatedAt > Date.now() - TOKEN_PRICE_GC_TIME)
+        .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt);
+      const quotes = new Map<string, number>();
+      const pending = new Set(missing.map(({ address, chainId }) => getTokenPriceKey(address, chainId)));
+      for (const q of prior) {
+        const scope = q.queryKey[2];
+        if (!pending.size) break;
+        if (!Array.isArray(scope)) continue;
+        const batch = client.getQueryData<Map<string, number>>(q.queryKey);
+        for (const key of scope) {
+          // A newer confirmed absence supersedes older quotes for this pair.
+          if (!pending.delete(key)) continue;
+          const price = batch?.get(key);
+          if (isFinitePositive(price)) quotes.set(key, price);
+        }
+      }
+      return quotes.size ? quotes : undefined;
+    },
+    initialDataUpdatedAt: 0,
     enabled: missing.length > 0,
     staleTime: TOKEN_PRICE_STALE_TIME,
     gcTime: TOKEN_PRICE_GC_TIME,
@@ -247,10 +269,11 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
     return keys;
   }, [priceEntries]);
 
+  const unresolved = fallback.isSuccess && missing.some(({ address, chainId }) => !directPriceKeys.has(getTokenPriceKey(address, chainId)));
   return {
     prices: pricesWithFallback,
     directPriceKeys,
     isLoading: catalog.isLoading || fallback.isLoading,
-    error: fallback.error ?? (catalog.isRefetchError && tokensWithPegRefs.length ? catalog.error : null),
+    error: fallback.error ?? (catalogEnabled && (catalog.isRefetchError || unresolved) ? catalog.error : null),
   };
 };

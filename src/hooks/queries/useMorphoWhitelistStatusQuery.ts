@@ -89,7 +89,7 @@ export const useMorphoWhitelistStatusQuery = (options?: UseMorphoWhitelistStatus
 
   const { data: vaults, error: vaultError, refetch: refetchVaults } = useAllMorphoVaultsQuery({ enabled });
   const supplyingVaultsLookup = useMemo(() => {
-    if (!vaults) return EMPTY_SUPPLYING_VAULTS_LOOKUP;
+    if (!vaults) return undefined;
     const lookup = new Map<string, { address: string }[]>();
     // A configured allocation still counts when its current balance is zero.
     for (const vault of vaults) {

@@ -121,9 +121,12 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
     const withMergedMorphoMetadata = rawMarketsFromQuery.map((market) => {
       const marketIdentityKey = getMarketIdentityKey(market.morphoBlue.chain.id, market.uniqueKey);
       const cachedWhitelisted = whitelistLookup.get(marketIdentityKey);
-      const cachedSupplyingVaults = supplyingVaultsLookup.get(marketIdentityKey);
       const nextWhitelisted = availableWhitelistChainIds.has(market.morphoBlue.chain.id) ? cachedWhitelisted === true : market.whitelisted;
-      const nextSupplyingVaults = cachedSupplyingVaults ?? market.supplyingVaults;
+      // Only a loaded directory can confirm that the last allocation was removed.
+      const nextSupplyingVaults =
+        supplyingVaultsLookup && supportsMorphoApiChainId(market.morphoBlue.chain.id)
+          ? (supplyingVaultsLookup.get(marketIdentityKey) ?? [])
+          : market.supplyingVaults;
 
       if (nextWhitelisted === market.whitelisted && hasSameSupplyingVaults(market.supplyingVaults, nextSupplyingVaults)) {
         return market;

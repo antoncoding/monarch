@@ -29,7 +29,7 @@ export const useVaultHistoricalApy = (vaults: UserVaultV2[], timestamp: number) 
     return Object.fromEntries(vaults.filter((v) => supportsHistoricalStateRead(v.networkId)).map((v) => [v.networkId, timestamp]));
   }, [timestamp, vaults]);
 
-  const { data: actualBlockData, isLoading: isBoundaryLoading } = useBlocksAtTimestamps(targetTimestamps);
+  const { data: actualBlockData, isLoading: isBoundaryLoading, error: boundaryError } = useBlocksAtTimestamps(targetTimestamps);
 
   // Create a stable key for the query
   const vaultAddresses = useMemo(
@@ -145,5 +145,5 @@ export const useVaultHistoricalApy = (vaults: UserVaultV2[], timestamp: number) 
     refetchOnWindowFocus: false,
     retry: false,
   });
-  return { ...query, isLoading: isBoundaryLoading || query.isLoading };
+  return { ...query, error: boundaryError ?? query.error, isLoading: isBoundaryLoading || query.isLoading };
 };

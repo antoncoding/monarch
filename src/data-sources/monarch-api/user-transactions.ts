@@ -177,7 +177,9 @@ export const fetchMonarchUserTransactions = async (
 
   const allTransactions: UserTransaction[] = [];
 
-  const pageCount = boundedResultSize === undefined ? MAX_PAGES : 1;
+  // Each chain used to have its own history budget. Keep that allowance
+  // without querying networks in parallel or replaying earlier pages.
+  let pageCount = boundedResultSize === undefined ? MAX_PAGES : 1;
   for (let page = 0; page < pageCount; page++) {
     variables.offset = page * MONARCH_USER_TRANSACTIONS_BATCH_SIZE;
 
@@ -215,7 +217,10 @@ export const fetchMonarchUserTransactions = async (
     }
 
     if (page === pageCount - 1) {
-      return emptyTransactionResponse('Monarch user transaction history exceeded the safe pagination limit');
+      // Only networks that actually contributed activity earn extra pages.
+      const activeChains = new Set(allTransactions.map((tx) => tx.chainId));
+      pageCount = MAX_PAGES * Math.min(activeChains.size, chainIds.length);
+      if (page + 1 >= pageCount) return emptyTransactionResponse('Monarch user transaction history exceeded the safe pagination limit');
     }
   }
 

@@ -363,8 +363,11 @@ export function HistoryTab({
                 const market = marketMap.get(getChainScopedMarketKey(chainId, tx.data.market.uniqueKey));
                 if (!market) return null;
 
-                const isSupply = tx.type === UserTxTypes.MarketSupply;
-                const isWithdraw = tx.type === UserTxTypes.MarketWithdraw;
+                const isCollateral = tx.type === UserTxTypes.MarketSupplyCollateral || tx.type === UserTxTypes.MarketWithdrawCollateral;
+                const asset = isCollateral ? market.collateralAsset : market.loanAsset;
+                const decimals = isCollateral ? asset.decimals : getPositionLoanDecimals(market);
+                const isSupply = tx.type === UserTxTypes.MarketSupply || tx.type === UserTxTypes.MarketSupplyCollateral;
+                const isWithdraw = tx.type === UserTxTypes.MarketWithdraw || tx.type === UserTxTypes.MarketWithdrawCollateral;
                 const actionLabel = actionTypeToText(tx.type);
                 const sign = isSupply ? '+' : '-';
                 const actionClass = isSupply ? 'text-green-500' : isWithdraw ? 'text-red-500' : 'text-secondary';
@@ -406,12 +409,12 @@ export function HistoryTab({
                       <div className="flex items-center justify-end gap-1.5 text-sm">
                         <span>
                           {sign}
-                          {formatReadable(Number(formatUnits(BigInt(tx.data.assets), getPositionLoanDecimals(market))))}
+                          {formatReadable(Number(formatUnits(BigInt(tx.data.assets), decimals)))}
                         </span>
                         <TokenIcon
-                          address={market.loanAsset.address}
+                          address={asset.address}
                           chainId={market.morphoBlue.chain.id}
-                          symbol={market.loanAsset.symbol}
+                          symbol={asset.symbol}
                           width={16}
                           height={16}
                         />

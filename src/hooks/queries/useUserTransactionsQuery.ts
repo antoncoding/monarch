@@ -60,7 +60,8 @@ export const useUserTransactionsQuery = (options: UseUserTransactionsQueryOption
         const result = await fetchAllUserTransactions(filters, chainIds, pageSize);
         // Keep the previous complete page on a failed refresh. On first load
         // still let healthy chains calculate earnings independently.
-        if (result.error && (client.getQueryData(queryKey) || result.failedChainIds?.length === chainIds.length)) {
+        const previous = client.getQueryData<TransactionResponse>(queryKey);
+        if (result.error && ((previous && !previous.error) || result.failedChainIds?.length === chainIds.length)) {
           throw new Error(result.error);
         }
         return result;

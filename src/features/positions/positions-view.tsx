@@ -65,7 +65,7 @@ export default function Positions() {
   } = useUserVaultsV2Query({ userAddress: account as Address, enabled: shouldFetchNativeAccountData, includePositions: true });
 
   // Fetch historical APY for vaults
-  const { data: vaultApyData, isLoading: isVaultApyLoading } = useVaultHistoricalApy(vaults, periodStart);
+  const { data: vaultApyData, isLoading: isVaultApyLoading, error: vaultApyError } = useVaultHistoricalApy(vaults, periodStart);
 
   // Merge APY data into vaults
   const vaultsWithApy = useMemo(() => {
@@ -145,7 +145,7 @@ export default function Positions() {
             portfolioAnalytics={portfolioAnalytics}
             isValueLoading={isPricesLoading || isVaultsLoading}
             isEarningsLoading={isEarningsLoading || isVaultApyLoading}
-            earningsError={earningsError}
+            earningsError={earningsError ?? vaultApyError}
             pricesError={pricesError}
             valueError={holdingsError ?? (hasVaults ? null : vaultsError)}
             showPortfolioStats={showHeaderPortfolio}
@@ -172,10 +172,10 @@ export default function Positions() {
           )}
 
           {/* Morpho Blue Positions Section */}
-          {showNativeAccountSections && positionsError && (
+          {showNativeAccountSections && (positionsError || vaultApyError) && (
             <PositionsLoadError
               message={
-                earningsError && marketPositions.length
+                vaultApyError || (earningsError && marketPositions.length)
                   ? 'Some earnings may be unavailable or out of date.'
                   : marketPositions.length > 0
                     ? 'Some market positions may be missing or out of date.'
