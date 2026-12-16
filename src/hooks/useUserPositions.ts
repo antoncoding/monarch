@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Address } from 'viem';
 import { supportsMorphoApi } from '@/config/dataSources';
 import { fetchMonarchMarketsByIds, fetchMonarchUserPositionMarketsForNetworks } from '@/data-sources/monarch-api';
-import { fetchMorphoMarket } from '@/data-sources/morpho-api/market';
+import { fetchMorphoMarketsByIds } from '@/data-sources/morpho-api/market';
 import { fetchMorphoUserPositionMarkets, fetchMorphoUserPositionMarketsForNetworks } from '@/data-sources/morpho-api/positions';
 import { getMarketIdentityKey } from '@/utils/market-identity';
 import { getMarketDetailCacheKey } from '@/utils/marketDetailCacheKey';
@@ -260,16 +260,11 @@ const fetchPositionMarketShells = async (
   }
 
   const foundKeys = new Set(markets.map((market) => getMarketIdentityKey(market.morphoBlue.chain.id, market.uniqueKey)));
-  // Only missing shells need Morpho. Sequential fallback lets a 429 stop further requests.
-  for (const marketInfo of marketInfos) {
-    const chainId = marketInfo.chainId as SupportedNetworks;
-    if (foundKeys.has(getMarketIdentityKey(chainId, marketInfo.marketUniqueKey)) || !supportsMorphoApi(chainId)) continue;
-    try {
-      const market = await fetchMorphoMarket(marketInfo.marketUniqueKey, chainId);
-      if (market) markets.push(market);
-    } catch (error) {
-      console.warn(`[Positions] Failed to fetch Morpho market shell for ${marketInfo.marketUniqueKey} on ${chainId}:`, error);
-    }
+  const missing = marketInfos.filter((market) => !foundKeys.has(getMarketIdentityKey(market.chainId, market.marketUniqueKey)));
+  try {
+    markets.push(...(await fetchMorphoMarketsByIds(missing)));
+  } catch (error) {
+    console.warn('[Positions] Failed to fetch fallback market shells:', error);
   }
   return markets;
 };

@@ -19,6 +19,7 @@ const {
 } = require('../src/data-sources/monarch-api/markets');
 const { fetchRobinhoodStockTokens } = require('../src/data-sources/robinhood-api/assets');
 const { findToken } = require('../src/utils/tokens');
+const { fetchMorphoMarketsByIds } = require('../src/data-sources/morpho-api/market');
 const {
   clearPersistedApiResponses,
   readPersistedApiResponse,
@@ -484,4 +485,42 @@ test('malformed Monarch market envelopes are unavailable rather than empty batch
   await assert.rejects(fetchMonarchMarketsByIds([{ chainId: 1, marketUniqueKey: '0x123' }]), /unavailable/);
   fetch.mock.mockImplementation(() => Response.json({ data: { Market: [] } }));
   assert.deepEqual(await fetchMonarchMarketsByIds([{ chainId: 1, marketUniqueKey: '0x123' }]), []);
+});
+
+test('missing position shells share one Morpho request with paired supported-chain selectors', async () => {
+  const key = marketRow(mainnet).marketId;
+  let calls = 0;
+  mock.method(globalThis, 'fetch', (url, init) => {
+    calls++;
+    assert.equal(url, 'https://blue-api.morpho.org/graphql');
+    const { variables } = JSON.parse(init.body);
+    assert.deepEqual(variables.where.selector_in, [
+      { chainId: 1, marketId: key },
+      { chainId: 8453, marketId: key },
+    ]);
+    assert.equal(variables.first, 2);
+    return Response.json({ data: { markets: { items: [] } } });
+  });
+  assert.deepEqual(
+    await fetchMorphoMarketsByIds([
+      { chainId: 1, marketUniqueKey: key.toUpperCase() },
+      { chainId: 8453, marketUniqueKey: key },
+      { chainId: 1, marketUniqueKey: key },
+      { chainId: 31337, marketUniqueKey: key },
+    ]),
+    [],
+  );
+  assert.equal(calls, 1);
+});
+
+test('targeted Morpho fallback distinguishes absent, malformed and mixed-error responses', async () => {
+  const keys = [{ chainId: 1, marketUniqueKey: marketRow(mainnet).marketId }];
+  const fetch = mock.method(globalThis, 'fetch', () => Response.json({ data: null, errors: [{ status: 'NOT_FOUND' }] }));
+  assert.deepEqual(await fetchMorphoMarketsByIds(keys), []);
+  fetch.mock.mockImplementation(() => Response.json({ data: { markets: { items: null } } }));
+  await assert.rejects(fetchMorphoMarketsByIds(keys), /unavailable/);
+  fetch.mock.mockImplementation(() =>
+    Response.json({ data: { markets: { items: [] } }, errors: [{ status: 'NOT_FOUND' }, { status: 'INTERNAL_SERVER_ERROR' }] }),
+  );
+  await assert.rejects(fetchMorphoMarketsByIds(keys), /GraphQL/);
 });

@@ -1,5 +1,5 @@
 import { Market as BlueMarket, MarketParams as BlueMarketParams } from '@morpho-org/blue-sdk';
-import { supportsMorphoApi } from '@/config/dataSources';
+import { supportsMorphoApi, supportsMorphoApiChainId } from '@/config/dataSources';
 import { marketDetailQuery, marketsQuery } from '@/graphql/morpho-api-queries';
 import { isMarketRegistryEntryAllowed } from '@/utils/markets';
 import type { SupportedNetworks } from '@/utils/networks';
@@ -239,4 +239,36 @@ export const fetchMorphoMarkets = async (network: SupportedNetworks): Promise<Ma
   }
 
   return filterRegistryMarkets(allMarkets);
+};
+
+/** Batch only shells missing from Monarch; selectors keep chain and market paired. */
+export const fetchMorphoMarketsByIds = async (marketKeys: { chainId: number; marketUniqueKey: string }[]): Promise<Market[]> => {
+  const selectors = new Map<string, { chainId: number; marketId: string }>();
+  for (const { chainId, marketUniqueKey } of marketKeys) {
+    if (!supportsMorphoApiChainId(chainId)) continue;
+    const marketId = marketUniqueKey.toLowerCase();
+    selectors.set(`${chainId}:${marketId}`, { chainId, marketId });
+  }
+  const requested = Array.from(selectors.values());
+  const markets: Market[] = [];
+  for (let offset = 0; offset < requested.length; offset += MORPHO_MARKETS_PAGE_SIZE) {
+    const batch = requested.slice(offset, offset + MORPHO_MARKETS_PAGE_SIZE);
+    const response = await morphoGraphqlFetcher<MarketsGraphQLResponse>(
+      marketsQuery,
+      {
+        first: batch.length,
+        skip: 0,
+        where: { selector_in: batch },
+      },
+      { timeoutMs: MORPHO_MARKETS_TIMEOUT_MS },
+    );
+    if (response === null) continue;
+    const items = response.data?.markets?.items;
+    if (!Array.isArray(items)) throw new Error('Morpho market details unavailable');
+    for (const item of items) {
+      const market = processMarketData(item);
+      if (market) markets.push(market);
+    }
+  }
+  return filterRegistryMarkets(markets);
 };
