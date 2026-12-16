@@ -252,6 +252,21 @@ export const buildEnvioMarketsPageQuery = ({ useChainIdFilter }: { useChainIdFil
   `;
 };
 
+export const envioMarketsByIdsQuery = `
+  query EnvioMarketsByIds($ids: [String!]!, $limit: Int!, $zeroAddress: String!) {
+    Market(
+      where: {
+        id: { _in: $ids }
+        collateralToken: { _neq: $zeroAddress }
+        irm: { _neq: $zeroAddress }
+      }
+      limit: $limit
+    ) {
+      ${envioMarketSelection}
+    }
+  }
+`;
+
 export const envioMarketByIdQuery = `
   query EnvioMarketById($chainId: Int!, $marketId: String!, $zeroAddress: String!) {
     Market(

@@ -1,5 +1,5 @@
 export { monarchGraphqlFetcher } from './fetchers';
-export { fetchMonarchMarket, fetchMonarchMarkets } from './markets';
+export { fetchMonarchMarket, fetchMonarchMarkets, fetchMonarchMarketsByIds } from './markets';
 export {
   fetchMonarchPortfolioPositionMarketsForNetworks,
   fetchMonarchUserPositionMarketsForNetworks,

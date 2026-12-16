@@ -2,7 +2,7 @@ import { useCallback, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Address } from 'viem';
 import { supportsMorphoApi } from '@/config/dataSources';
-import { fetchMonarchMarket, fetchMonarchUserPositionMarketsForNetworks } from '@/data-sources/monarch-api';
+import { fetchMonarchMarketsByIds, fetchMonarchUserPositionMarketsForNetworks } from '@/data-sources/monarch-api';
 import { fetchMorphoMarket } from '@/data-sources/morpho-api/market';
 import { fetchMorphoUserPositionMarkets, fetchMorphoUserPositionMarketsForNetworks } from '@/data-sources/morpho-api/positions';
 import { getMarketIdentityKey } from '@/utils/market-identity';
@@ -248,33 +248,30 @@ const fetchSupplyTransactionMarketKeys = async (user: string, chainIds?: Support
   return markets;
 };
 
-const fetchPositionMarketShell = async (
-  marketInfo: PositionMarket,
+const fetchPositionMarketShells = async (
+  marketInfos: PositionMarket[],
   customRpcUrls: Partial<Record<SupportedNetworks, string>>,
-): Promise<Market | null> => {
-  const chainId = marketInfo.chainId as SupportedNetworks;
-
+): Promise<Market[]> => {
+  let markets: Market[] = [];
   try {
-    const monarchMarket = await fetchMonarchMarket(marketInfo.marketUniqueKey, chainId, customRpcUrls);
-    if (monarchMarket) {
-      return monarchMarket;
-    }
+    markets = await fetchMonarchMarketsByIds(marketInfos, customRpcUrls);
   } catch (error) {
-    console.warn(`[Positions] Failed to fetch Monarch market shell for ${marketInfo.marketUniqueKey} on ${chainId}:`, error);
+    console.warn('[Positions] Failed to fetch Monarch market shells:', error);
   }
 
-  if (supportsMorphoApi(chainId)) {
+  const foundKeys = new Set(markets.map((market) => getMarketIdentityKey(market.morphoBlue.chain.id, market.uniqueKey)));
+  // Only missing shells need Morpho. Sequential fallback lets a 429 stop further requests.
+  for (const marketInfo of marketInfos) {
+    const chainId = marketInfo.chainId as SupportedNetworks;
+    if (foundKeys.has(getMarketIdentityKey(chainId, marketInfo.marketUniqueKey)) || !supportsMorphoApi(chainId)) continue;
     try {
-      const morphoMarket = await fetchMorphoMarket(marketInfo.marketUniqueKey, chainId);
-      if (morphoMarket) {
-        return morphoMarket;
-      }
+      const market = await fetchMorphoMarket(marketInfo.marketUniqueKey, chainId);
+      if (market) markets.push(market);
     } catch (error) {
       console.warn(`[Positions] Failed to fetch Morpho market shell for ${marketInfo.marketUniqueKey} on ${chainId}:`, error);
     }
   }
-
-  return null;
+  return markets;
 };
 
 // --- Main Hook --- //
@@ -449,17 +446,10 @@ const useUserPositions = (
       );
 
       if (missingMarketKeys.length > 0) {
-        const fetchedMarkets = await Promise.allSettled(
-          missingMarketKeys.map((marketInfo) => fetchPositionMarketShell(marketInfo, customRpcUrls)),
-        );
-
-        for (const result of fetchedMarkets) {
-          if (result.status !== 'fulfilled' || !result.value) {
-            continue;
-          }
-
-          marketDataMap.set(getMarketIdentityKey(result.value.morphoBlue.chain.id, result.value.uniqueKey), result.value);
-          setCachedMarketDetail(getMarketDetailCacheKey(result.value.morphoBlue.chain.id, result.value.uniqueKey), result.value);
+        const fetchedMarkets = await fetchPositionMarketShells(missingMarketKeys, customRpcUrls);
+        for (const market of fetchedMarkets) {
+          marketDataMap.set(getMarketIdentityKey(market.morphoBlue.chain.id, market.uniqueKey), market);
+          setCachedMarketDetail(getMarketDetailCacheKey(market.morphoBlue.chain.id, market.uniqueKey), market);
         }
       }
 

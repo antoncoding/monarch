@@ -11,7 +11,12 @@ process.env.NEXT_PUBLIC_MONARCH_API_NEW = 'https://monarch.example';
 
 const assert = require('node:assert/strict');
 const { afterEach, beforeEach, mock, test } = require('node:test');
-const { fetchMonarchMarket, fetchMonarchMarkets, mapNewlyRecognizedMarkets } = require('../src/data-sources/monarch-api/markets');
+const {
+  fetchMonarchMarket,
+  fetchMonarchMarkets,
+  fetchMonarchMarketsByIds,
+  mapNewlyRecognizedMarkets,
+} = require('../src/data-sources/monarch-api/markets');
 const { fetchRobinhoodStockTokens } = require('../src/data-sources/robinhood-api/assets');
 const { findToken } = require('../src/utils/tokens');
 const {
@@ -430,4 +435,53 @@ test('a listed catalog survives reload and upstream failure, then a successful d
   } finally {
     reloaded.client.clear();
   }
+});
+
+test('position market batches use exact chain/address IDs and resolve shared tokens together', async () => {
+  const first = marketRow(mainnet);
+  const second = { ...marketRow(base), marketId: first.marketId };
+  let marketCalls = 0;
+  let tokenCalls = 0;
+  mock.method(globalThis, 'fetch', (url, init) => {
+    if (url === 'https://monarch.example') {
+      marketCalls++;
+      const { query, variables } = JSON.parse(init.body);
+      assert.ok(query.includes('EnvioMarketsByIds'));
+      assert.deepEqual(variables.ids, [`1_${first.marketId}`, `8453_${first.marketId}`]);
+      return Response.json({ data: { Market: [first, second] } });
+    }
+    tokenCalls++;
+    return tokensResponse([mainnet, base]);
+  });
+  const markets = await fetchMonarchMarketsByIds([
+    { chainId: 1, marketUniqueKey: first.marketId.toUpperCase() },
+    { chainId: 8453, marketUniqueKey: second.marketId },
+    { chainId: 1, marketUniqueKey: first.marketId },
+  ]);
+  assert.deepEqual(
+    markets.map((m) => m.morphoBlue.chain.id),
+    [1, 8453],
+  );
+  assert.equal(marketCalls, 1);
+  assert.equal(tokenCalls, 1);
+});
+
+test('position market batching respects the observed indexer cap of 1000 rows', async () => {
+  const sizes = [];
+  mock.method(globalThis, 'fetch', (_, init) => {
+    const { variables } = JSON.parse(init.body);
+    sizes.push(variables.ids.length);
+    assert.equal(variables.limit, 1000);
+    return Response.json({ data: { Market: [] } });
+  });
+  const keys = Array.from({ length: 1001 }, (_, i) => ({ chainId: 1, marketUniqueKey: `0x${i.toString(16).padStart(64, '0')}` }));
+  assert.deepEqual(await fetchMonarchMarketsByIds(keys), []);
+  assert.deepEqual(sizes, [1000, 1]);
+});
+
+test('malformed Monarch market envelopes are unavailable rather than empty batches', async () => {
+  const fetch = mock.method(globalThis, 'fetch', () => Response.json({ data: {} }));
+  await assert.rejects(fetchMonarchMarketsByIds([{ chainId: 1, marketUniqueKey: '0x123' }]), /unavailable/);
+  fetch.mock.mockImplementation(() => Response.json({ data: { Market: [] } }));
+  assert.deepEqual(await fetchMonarchMarketsByIds([{ chainId: 1, marketUniqueKey: '0x123' }]), []);
 });
