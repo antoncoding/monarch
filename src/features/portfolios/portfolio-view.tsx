@@ -20,6 +20,7 @@ import { fetchMonarchPortfolioPositionMarketsForNetworks } from '@/data-sources/
 import type { UserVaultV2 } from '@/data-sources/monarch-api/vaults';
 import { PositionBreadcrumbs } from '@/features/position-detail/components/position-breadcrumbs';
 import { BorrowedMorphoBlueTable } from '@/features/positions/components/borrowed-morpho-blue-table';
+import { PositionsLoadError } from '@/features/positions/components/positions-load-error';
 import { PortfolioAnalyticsBanner } from '@/features/positions/components/portfolio-analytics-banner';
 import { SuppliedMorphoBlueGroupedTable } from '@/features/positions/components/supplied-morpho-blue-grouped-table';
 import { UserVaultsTable } from '@/features/positions/components/user-vaults-table';
@@ -42,6 +43,9 @@ type AccountPosition = MarketPositionWithEarnings & { account: Address };
 type AccountVault = UserVaultV2 & { account: Address };
 
 type AccountResult = {
+  error: Error | null;
+  holdingsError: Error | null;
+  earningsError: Error | null;
   positions: AccountPosition[];
   vaults: AccountVault[];
   loading: boolean;
@@ -92,6 +96,10 @@ function PortfolioAccountLoader({
   const resultSignature = [
     summary.isPositionsLoading,
     summary.isEarningsLoading,
+    summary.error?.message,
+    summary.holdingsError?.message,
+    summary.earningsError?.message,
+    vaultsQuery.error?.message,
     vaultApyQuery.isLoading,
     vaultsQuery.isLoading,
     ...positionsWithAccount.map(
@@ -112,6 +120,9 @@ function PortfolioAccountLoader({
     if (previousResultSignature.current === resultSignature) return;
     previousResultSignature.current = resultSignature;
     onChange(account, {
+      error: summary.error ?? vaultsQuery.error,
+      holdingsError: summary.holdingsError ?? (vaultsQuery.data ? null : vaultsQuery.error),
+      earningsError: summary.earningsError,
       positions: positionsWithAccount,
       vaults: vaultsWithAccount,
       loading: summary.isPositionsLoading,
@@ -213,7 +224,10 @@ export default function PortfolioView() {
     (position) => BigInt(position.state.borrowShares) > 0n || BigInt(position.state.collateral) > 0n,
   );
   const hasVaults = vaults.some((vault) => vault.balance && vault.balance > 0n);
-  const showEmpty = !loading && !isVaultsLoading && !hasSuppliedMarkets && !hasBorrowPositions && !hasVaults;
+  const accountError = accountResults.find((result) => result.error)?.error;
+  const holdingsError = accountResults.find((result) => result.holdingsError)?.holdingsError;
+  const earningsError = accountResults.find((result) => result.earningsError)?.earningsError;
+  const showEmpty = !accountError && !loading && !isVaultsLoading && !hasSuppliedMarkets && !hasBorrowPositions && !hasVaults;
 
   const handleRefetch = async (onSuccess?: () => void) => {
     await Promise.all([
@@ -326,7 +340,8 @@ export default function PortfolioView() {
                 portfolioAnalytics={portfolioAnalytics}
                 isValueLoading={isPricesLoading}
                 isEarningsLoading={isEarningsLoading}
-                valueError={pricesError}
+                valueError={pricesError ?? holdingsError ?? null}
+                earningsError={earningsError}
                 showPortfolioStats={!loading}
               />
             </div>
@@ -336,6 +351,13 @@ export default function PortfolioView() {
                 <LoadingScreen
                   message="Loading portfolio positions..."
                   className="mt-10"
+                />
+              )}
+              {accountError && (
+                <PositionsLoadError
+                  message="Some portfolio data may be missing or out of date."
+                  isRetrying={loading || isEarningsLoading}
+                  onRetry={() => void handleRefetch()}
                 />
               )}
               {!loading && hasSuppliedMarkets && (

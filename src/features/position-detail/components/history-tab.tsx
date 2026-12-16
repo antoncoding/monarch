@@ -79,6 +79,7 @@ export function HistoryTab({
   const {
     data,
     isLoading: loadingHistory,
+    error: historyError,
     refetch,
   } = useUserTransactionsQuery({
     filters: {
@@ -334,6 +335,16 @@ export function HistoryTab({
             </TableRow>
           </TableHeader>
           <TableBody className="text-sm">
+            {historyError && history.length > 0 && (
+              <TableRow>
+                <TableCell
+                  colSpan={5}
+                  role="alert"
+                >
+                  Could not refresh transactions. Showing the last results.
+                </TableCell>
+              </TableRow>
+            )}
             {loading ? (
               renderSkeletonRows(8)
             ) : history.length === 0 ? (
@@ -342,7 +353,7 @@ export function HistoryTab({
                   colSpan={5}
                   className="px-4 py-3 text-center text-gray-400"
                 >
-                  No transactions found
+                  {historyError ? 'Transaction history is temporarily unavailable.' : 'No transactions found'}
                 </TableCell>
               </TableRow>
             ) : (

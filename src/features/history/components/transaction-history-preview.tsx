@@ -64,7 +64,11 @@ export function TransactionHistoryPreview({
   const canLoadTransactions =
     transactionAccounts.length > 0 && (scopedMarketUniqueKeys ? scopedMarketUniqueKeys.length > 0 : allMarkets.length > 0);
 
-  const { data, isLoading: loading } = useUserTransactionsQuery({
+  const {
+    data,
+    error,
+    isLoading: loading,
+  } = useUserTransactionsQuery({
     filters: {
       userAddress: transactionAccounts,
       marketUniqueKeys: scopedMarketUniqueKeys,
@@ -142,7 +146,7 @@ export function TransactionHistoryPreview({
                 colSpan={4}
                 className="text-center text-secondary text-sm py-8"
               >
-                {emptyMessage ?? 'No transactions found'}
+                {error ? 'Recent activity is temporarily unavailable.' : (emptyMessage ?? 'No transactions found')}
               </TableCell>
             </TableRow>
           ) : (

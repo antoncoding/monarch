@@ -32,6 +32,7 @@ interface PortfolioAnalyticsBannerProps {
   isValueLoading: boolean;
   isEarningsLoading: boolean;
   valueError: Error | null;
+  earningsError?: Error | null;
   showPortfolioStats: boolean;
   portfolioName?: string;
   portfolioAccounts?: Address[];
@@ -220,6 +221,7 @@ export function PortfolioAnalyticsBanner({
   isValueLoading,
   isEarningsLoading,
   valueError,
+  earningsError,
   showPortfolioStats,
   portfolioName,
   portfolioAccounts = [],
@@ -314,7 +316,7 @@ export function PortfolioAnalyticsBanner({
               />
             }
             isLoading={analyticsLoading}
-            error={valueError}
+            error={valueError ?? earningsError}
           />
           <PortfolioMetricBox
             label="TOTAL DEBT"

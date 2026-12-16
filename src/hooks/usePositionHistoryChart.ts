@@ -1,3 +1,4 @@
+import { scaleReportingAmount } from '@/utils/markets';
 import { useMemo } from 'react';
 import type { UserTransaction } from '@/utils/types';
 import type { PositionSnapshot } from '@/utils/positions';
@@ -46,6 +47,7 @@ type UsePositionHistoryChartOptions = {
     collateralSymbol: string;
     collateralAddress: string;
     currentSupplyAssets: string;
+    decimals?: number;
   }[];
   loanAssetDecimals: number;
   chainId: SupportedNetworks;
@@ -88,7 +90,8 @@ export function usePositionHistoryChart({
       collateralAddress: m.collateralAddress,
     }));
 
-    const marketKeys = marketInfoList.map((m) => m.uniqueKey);
+    const scales = new Map(markets.map((m) => [m.uniqueKey.toLowerCase(), m.decimals ?? decimals]));
+    const toGroupAmount = (key: string, amount: string) => scaleReportingAmount(BigInt(amount), scales.get(key) ?? decimals, decimals);
 
     // Debug counters
     let filteredByMarket = 0;
@@ -98,7 +101,7 @@ export function usePositionHistoryChart({
     // Filter transactions step by step for debugging
     const txsWithMarket = transactions.filter((tx) => {
       const txMarketKey = tx.data?.market?.uniqueKey?.toLowerCase();
-      const matches = txMarketKey && marketKeys.includes(txMarketKey);
+      const matches = (tx.chainId === undefined || tx.chainId === chainId) && txMarketKey && scales.has(txMarketKey);
       if (!matches) filteredByMarket++;
       return matches;
     });
@@ -125,7 +128,7 @@ export function usePositionHistoryChart({
       const key = market.uniqueKey.toLowerCase();
       const snapshot = snapshots?.get(key);
       if (snapshot) snapshotFound = true;
-      marketPositions[key] = snapshot ? BigInt(snapshot.supplyAssets) : 0n;
+      marketPositions[key] = snapshot ? toGroupAmount(key, snapshot.supplyAssets) : 0n;
     }
 
     // Helper to calculate total and create data point
@@ -179,7 +182,7 @@ export function usePositionHistoryChart({
     // Helper to apply transaction to positions
     const applyTransaction = (tx: UserTransaction) => {
       const key = tx.data.market.uniqueKey.toLowerCase();
-      const assets = BigInt(tx.data?.assets ?? '0');
+      const assets = toGroupAmount(key, tx.data.assets);
 
       if (tx.type === UserTxTypes.MarketSupply) {
         marketPositions[key] = (marketPositions[key] ?? 0n) + assets;
@@ -188,6 +191,7 @@ export function usePositionHistoryChart({
         // Never allow negative positions - clamp to 0
         marketPositions[key] = newValue < 0n ? 0n : newValue;
       }
+      return assets;
     };
 
     if (needsBatching) {
@@ -204,8 +208,7 @@ export function usePositionHistoryChart({
         let totalWithdrawn = 0n;
 
         for (const tx of batchTxs) {
-          applyTransaction(tx);
-          const assets = BigInt(tx.data?.assets ?? '0');
+          const assets = applyTransaction(tx);
           if (tx.type === UserTxTypes.MarketSupply) {
             totalSupplied += assets;
           } else {
@@ -246,8 +249,7 @@ export function usePositionHistoryChart({
         let lastMarketKey: string | undefined;
 
         for (const tx of txsAtTimestamp) {
-          applyTransaction(tx);
-          const assets = BigInt(tx.data?.assets ?? '0');
+          const assets = applyTransaction(tx);
           lastMarketKey = tx.data.market.uniqueKey.toLowerCase();
           if (tx.type === UserTxTypes.MarketSupply) {
             totalSupplied += assets;
@@ -260,7 +262,7 @@ export function usePositionHistoryChart({
         if (txsAtTimestamp.length === 1) {
           const tx = txsAtTimestamp[0];
           const eventType = tx.type === UserTxTypes.MarketSupply ? 'supply' : 'withdraw';
-          const eventAmount = Number(formatBalance(BigInt(tx.data?.assets ?? '0'), decimals));
+          const eventAmount = Number(formatBalance(toGroupAmount(tx.data.market.uniqueKey.toLowerCase(), tx.data.assets), decimals));
           dataPoints.push(createDataPoint(ts, eventType, eventAmount, lastMarketKey));
         } else {
           // Multiple txs at same timestamp - treat as batch
@@ -275,7 +277,7 @@ export function usePositionHistoryChart({
     // Reset to current values
     for (const market of markets) {
       const key = market.uniqueKey.toLowerCase();
-      marketPositions[key] = BigInt(market.currentSupplyAssets);
+      marketPositions[key] = toGroupAmount(key, market.currentSupplyAssets);
     }
     dataPoints.push(createDataPoint(endTimestamp));
 
@@ -304,5 +306,5 @@ export function usePositionHistoryChart({
     }
 
     return { dataPoints, markets: marketInfoList, debugInfo };
-  }, [markets, loanAssetDecimals, startTimestamp, endTimestamp, transactions, snapshots, debug]);
+  }, [markets, loanAssetDecimals, chainId, startTimestamp, endTimestamp, transactions, snapshots, debug]);
 }

@@ -286,7 +286,7 @@ export function VaultHistoryCharts({ vaultAddress, chainId, assetDecimals, asset
   const selectedTimeframe = useMarketDetailChartState((state) => state.selectedTimeframe);
   const selectedTimeRange = useMarketDetailChartState((state) => state.selectedTimeRange);
   const { isAprDisplay } = useAppSettings();
-  const { data, isFetching, isLoading } = useVaultHistoryQuery({
+  const { data, isFetching, isLoading, currentApy } = useVaultHistoryQuery({
     assetDecimals,
     vaultAddress,
     chainId,
@@ -332,7 +332,7 @@ export function VaultHistoryCharts({ vaultAddress, chainId, assetDecimals, asset
   const rateLabel = isAprDisplay ? 'APR' : 'APY';
   const periodLabel = TIMEFRAME_CONFIG[selectedTimeframe].label;
   const impliedRate = impliedApy === null ? Number.NaN : toDisplayRateFromApy(impliedApy, isAprDisplay);
-  const currentRate = nativeRate.at(-1)?.value ?? Number.NaN;
+  const currentRate = currentApy == null ? (nativeRate.at(-1)?.value ?? Number.NaN) : toDisplayRateFromApy(currentApy, isAprDisplay);
   const nativeRateLookback = formatRateLookback(data?.nativeApyLookbackSeconds);
 
   if (mode === 'share-price') {
@@ -380,7 +380,7 @@ export function VaultHistoryCharts({ vaultAddress, chainId, assetDecimals, asset
             <MetricSummary
               items={[
                 { label: `${periodLabel} realized ${rateLabel}`, value: formatPercent(impliedRate) },
-                { label: `Current ${rateLabel}${nativeRateLookback}`, value: formatPercent(currentRate) },
+                { label: `Current ${rateLabel}${currentApy == null ? nativeRateLookback : ' (6h)'}`, value: formatPercent(currentRate) },
               ]}
             />
           }

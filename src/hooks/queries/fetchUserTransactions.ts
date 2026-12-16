@@ -103,6 +103,7 @@ export async function fetchAllUserTransactions(
   const items = indexed?.error ? [] : (indexed?.items ?? []);
   const populated = new Set(items.map((item) => item.chainId));
   let error: string | null = null;
+  const failedChainIds: number[] = [];
   const fallbackChains =
     indexed && !indexed.error
       ? await getAdapterChains(
@@ -112,11 +113,15 @@ export async function fetchAllUserTransactions(
       : networks;
   for (const chainId of fallbackChains) {
     const fallback = await fetchAllMorphoTransactions({ ...frozen, chainId }, pageSize);
-    error ??= fallback.error;
-    items.push(...fallback.items);
+    if (fallback.error) {
+      failedChainIds.push(chainId);
+      error ??= fallback.error;
+    } else {
+      items.push(...fallback.items);
+    }
   }
   items.sort(compareUserTransactions);
-  return { items, pageInfo: { count: items.length, countTotal: items.length }, error };
+  return { items, pageInfo: { count: items.length, countTotal: items.length }, error, failedChainIds };
 }
 
 async function fetchAllMorphoTransactions(frozenFilters: TransactionFilters, pageSize: number): Promise<TransactionResponse> {

@@ -1,4 +1,5 @@
 import { formatUnits } from 'viem';
+import { computeAnnualizedApyFromValueGrowth } from '@/utils/rateMath';
 import { z } from 'zod';
 import { supportsMorphoApi } from '@/config/dataSources';
 import type { SupportedNetworks } from '@/utils/networks';
@@ -6,6 +7,7 @@ import type { ChartTimeframe } from '@/stores/useMarketDetailChartState';
 import { morphoReadApiFetcher } from './fetchers';
 
 const DAY = 86_400;
+export const VAULT_APY_WINDOW = 6 * 3600;
 // The REST lookback determines both the range and the trailing APY window.
 const windows = {
   '1d': ['one_day', DAY],
@@ -22,7 +24,19 @@ const statePoint = z.object({ timestamp, total_assets: amount, share_price_ray: 
 const apyPoint = z.object({ timestamp, apy: z.number().finite() });
 
 type Point = { timestamp: number; value: number };
-const byTime = (left: Point, right: Point) => left.timestamp - right.timestamp;
+const byTime = (left: { timestamp: number }, right: { timestamp: number }) => left.timestamp - right.timestamp;
+
+export async function fetchCurrentVaultApy(chainId: SupportedNetworks, address: string): Promise<number | null> {
+  const path = `/v0/vaults-v2/${chainId}:${address.toLowerCase()}/apy/history`;
+  const response = await morphoReadApiFetcher(path, new URLSearchParams({ lookback: 'six_hours' }));
+  const { data } = history.parse(response);
+  const points = data.flatMap((item) => {
+    const point = apyPoint.safeParse(item);
+    return point.success ? [point.data] : [];
+  });
+  if (data.length && !points.length) throw new Error('Invalid current vault APY');
+  return points.sort(byTime).at(-1)?.apy ?? null;
+}
 
 export async function fetchMorphoVaultV2History({
   vaultAddress,
@@ -41,32 +55,55 @@ export async function fetchMorphoVaultV2History({
 }) {
   if (!supportsMorphoApi(chainId)) return null;
   const [lookback, nativeApyLookbackSeconds] = windows[timeframe];
+  const hourly = timeframe === '1d' || timeframe === '7d';
   const path = `/v0/vaults-v2/${chainId}:${vaultAddress.toLowerCase()}`;
   const read = async (metric: 'state' | 'apy') => {
-    const payload = await morphoReadApiFetcher(`${path}/${metric}/history`, new URLSearchParams({ lookback }));
+    const payload = await morphoReadApiFetcher(
+      `${path}/${metric}/history`,
+      new URLSearchParams({ lookback: hourly && metric === 'state' ? 'seven_days' : lookback }),
+    );
     return history.parse(payload).data;
   };
-  const [state, apy] = await Promise.allSettled([read('state'), read('apy')]);
-  if (state.status === 'rejected' && apy.status === 'rejected') throw state.reason;
+  // Hourly prices already contain the full six-hour return inputs. Only
+  // request a second series if those inputs cannot supply the chart.
+  const state = await read('state').catch(() => []);
   const nativeApy: Point[] = [];
+  const hourlyPrices = new Map<number, number>();
   const sharePrice: Point[] = [];
   const totalAssets: Point[] = [];
-  for (const item of state.status === 'fulfilled' ? state.value : []) {
+  for (const item of state) {
     const row = statePoint.safeParse(item);
     if (!row.success) continue;
     const point = row.data;
+    const price = Number(formatUnits(BigInt(point.share_price_ray), 27));
+    if (hourly) hourlyPrices.set(point.timestamp, price);
     if (point.timestamp < startTimestamp || point.timestamp > endTimestamp) continue;
     totalAssets.push({ timestamp: point.timestamp, value: Number(formatUnits(BigInt(point.total_assets), assetDecimals)) });
-    sharePrice.push({ timestamp: point.timestamp, value: Number(formatUnits(BigInt(point.share_price_ray), 27)) });
+    sharePrice.push({ timestamp: point.timestamp, value: price });
   }
-  for (const item of apy.status === 'fulfilled' ? apy.value : []) {
-    const row = apyPoint.safeParse(item);
-    if (!row.success || row.data.timestamp < startTimestamp || row.data.timestamp > endTimestamp) continue;
-    nativeApy.push({ timestamp: row.data.timestamp, value: row.data.apy });
+  // The old chart used a trailing six-hour return. Only hourly state
+  // history has pairs that can reproduce that window exactly.
+  const sixHourRates: Point[] = [];
+  for (const point of sharePrice) {
+    const pastValue = hourlyPrices.get(point.timestamp - VAULT_APY_WINDOW);
+    if (!pastValue) continue;
+    const value = computeAnnualizedApyFromValueGrowth({ pastValue, currentValue: point.value, periodSeconds: VAULT_APY_WINDOW });
+    if (value !== null) sixHourRates.push({ timestamp: point.timestamp, value });
+  }
+  if (sixHourRates.length < 2) {
+    const apy = await read('apy').catch((error: unknown) => {
+      if (sharePrice.length < 2) throw error;
+      return [];
+    });
+    for (const item of apy) {
+      const row = apyPoint.safeParse(item);
+      if (!row.success || row.data.timestamp < startTimestamp || row.data.timestamp > endTimestamp) continue;
+      nativeApy.push({ timestamp: row.data.timestamp, value: row.data.apy });
+    }
   }
   return {
-    nativeApy: nativeApy.sort(byTime),
-    nativeApyLookbackSeconds,
+    nativeApy: (sixHourRates.length >= 2 ? sixHourRates : nativeApy).sort(byTime),
+    nativeApyLookbackSeconds: sixHourRates.length >= 2 ? VAULT_APY_WINDOW : nativeApyLookbackSeconds,
     sharePrice: sharePrice.sort(byTime),
     totalAssets: totalAssets.sort(byTime),
   };

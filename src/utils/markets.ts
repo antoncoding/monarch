@@ -1,6 +1,6 @@
 import { isAddress, zeroAddress } from 'viem';
 import { blacklistTokens } from '@/utils/tokens';
-import type { GroupedPosition, Market } from '@/utils/types';
+import type { Market, MarketPosition } from '@/utils/types';
 
 const ZERO_ADDRESS = zeroAddress.toLowerCase();
 
@@ -89,9 +89,14 @@ export function getPositionLoanDecimals(market: Pick<Market, 'uniqueKey' | 'morp
     : market.loanAsset.decimals;
 }
 
-export function getGroupReportingDecimals(group: GroupedPosition): number {
-  const first = group.markets[0];
-  return first ? getPositionLoanDecimals(first.market) : group.loanAssetDecimals;
+// Different generations of a market may use different scales for the same
+// asset. Sum in the highest precision present, independent of row order.
+export function getGroupReportingDecimals({ markets }: { markets: readonly Pick<MarketPosition, 'market'>[] }): number {
+  return markets.reduce((max, { market }) => Math.max(max, getPositionLoanDecimals(market)), 0);
+}
+
+export function scaleReportingAmount(amount: bigint, decimals: number, groupDecimals: number): bigint {
+  return decimals === groupDecimals ? amount : amount * 10n ** BigInt(groupDecimals - decimals);
 }
 
 const explicitlyBlacklistedMarkets = [

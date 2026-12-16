@@ -1,4 +1,4 @@
-import { getPositionLoanDecimals, getGroupReportingDecimals } from '@/utils/markets';
+import { getPositionLoanDecimals, getGroupReportingDecimals, scaleReportingAmount } from '@/utils/markets';
 import { SharesMath } from '@morpho-org/blue-sdk';
 import { type Address, formatUnits, type PublicClient } from 'viem';
 import { abi as chainlinkOracleAbi } from '@/abis/chainlinkOraclev2';
@@ -472,11 +472,12 @@ export async function fetchMarketsSnapshots(
  */
 export function getGroupedEarnings(groupedPosition: GroupedPosition): bigint {
   let total = 0n;
+  const decimals = getGroupReportingDecimals(groupedPosition);
 
   for (const position of groupedPosition.markets) {
     const earnings = position.earned;
     if (earnings) {
-      total += BigInt(earnings);
+      total += scaleReportingAmount(BigInt(earnings), getPositionLoanDecimals(position.market), decimals);
     }
   }
 
@@ -503,6 +504,7 @@ export function getGroupedActualApy(
   const fullWindowSeconds = endTimestamp - startTimestamp;
   let totalEarned = 0n;
   let totalCapitalTime = 0n;
+  const decimals = getGroupReportingDecimals(groupedPosition);
 
   for (const position of groupedPosition.markets) {
     const avgCapital = BigInt(position.avgCapital ?? '0');
@@ -510,8 +512,9 @@ export function getGroupedActualApy(
     const capitalTime = avgCapital * effectiveTime;
     if (capitalTime <= 0n) continue;
 
-    totalEarned += BigInt(position.earned ?? '0');
-    totalCapitalTime += capitalTime;
+    const scale = getPositionLoanDecimals(position.market);
+    totalEarned += scaleReportingAmount(BigInt(position.earned ?? '0'), scale, decimals);
+    totalCapitalTime += scaleReportingAmount(capitalTime, scale, decimals);
   }
 
   if (totalCapitalTime <= 0n || totalEarned <= 0n) return 0;
@@ -519,8 +522,8 @@ export function getGroupedActualApy(
   const averageCapital = totalCapitalTime / BigInt(fullWindowSeconds);
   if (averageCapital <= 0n) return 0;
 
-  const earnedAsNumber = Number(formatUnits(totalEarned, getGroupReportingDecimals(groupedPosition)));
-  const averageCapitalAsNumber = Number(formatUnits(averageCapital, getGroupReportingDecimals(groupedPosition)));
+  const earnedAsNumber = Number(formatUnits(totalEarned, decimals));
+  const averageCapitalAsNumber = Number(formatUnits(averageCapital, decimals));
   if (!Number.isFinite(earnedAsNumber) || !Number.isFinite(averageCapitalAsNumber) || averageCapitalAsNumber <= 0) return 0;
 
   const periods = ONE_YEAR_IN_SECONDS / fullWindowSeconds;

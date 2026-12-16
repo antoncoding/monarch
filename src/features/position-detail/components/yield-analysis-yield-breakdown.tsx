@@ -1,6 +1,6 @@
 'use client';
 
-import { getPositionLoanDecimals } from '@/utils/markets';
+import { getGroupReportingDecimals, getPositionLoanDecimals, scaleReportingAmount } from '@/utils/markets';
 import { useMemo } from 'react';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip } from 'recharts';
 import { PulseLoader } from 'react-spinners';
@@ -31,6 +31,7 @@ export function YieldAnalysisYieldBreakdown({ markets, periodLabel, isLoading = 
   const chartColors = useChartColors();
 
   const pieData = useMemo((): PieEntry[] => {
+    const decimals = getGroupReportingDecimals({ markets });
     const symbolCounts: Record<string, number> = {};
     markets.forEach((position) => {
       const symbol = position.market.collateralAsset?.symbol ?? 'Unknown';
@@ -50,7 +51,7 @@ export function YieldAnalysisYieldBreakdown({ markets, periodLabel, isLoading = 
 
     const entries = markets
       .map((position) => {
-        const earned = position.earned ? BigInt(position.earned) : 0n;
+        const earned = scaleReportingAmount(BigInt(position.earned ?? '0'), getPositionLoanDecimals(position.market), decimals);
         return { position, earned };
       })
       .filter((entry) => entry.earned > 0n);
@@ -64,7 +65,6 @@ export function YieldAnalysisYieldBreakdown({ markets, periodLabel, isLoading = 
 
     const formattedEntries: PieEntry[] = entries
       .map(({ position, earned }) => {
-        const decimals = getPositionLoanDecimals(position.market);
         const earnedAmount = formatReadable(Number(formatBalance(earned, decimals)));
         return {
           key: position.market.uniqueKey,

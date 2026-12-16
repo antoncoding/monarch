@@ -12,7 +12,7 @@ const readTransport =
   (network: SupportedNetworks, url: string): Transport =>
   (config) => {
     const transport = createRpcTransport(network, url)(config);
-    return { ...transport, request: (args, options) => rpcRead(() => transport.request(args, options)) };
+    return { ...transport, request: (args, options) => rpcRead(() => transport.request(args, { ...options, retryCount: 0 })) };
   };
 
 // Default clients (cached)

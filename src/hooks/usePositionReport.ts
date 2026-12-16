@@ -1,3 +1,4 @@
+import { getGroupReportingDecimals, getPositionLoanDecimals, scaleReportingAmount } from '@/utils/markets';
 import type { Address } from 'viem';
 import { calculateEarningsFromSnapshot, type EarningsCalculation, filterTransactionsInPeriod } from '@/utils/interest';
 import type { SupportedNetworks } from '@/utils/networks';
@@ -23,6 +24,7 @@ export type PositionReport = {
 };
 
 export type ReportSummary = {
+  reportingDecimals: number;
   totalInterestEarned: bigint;
   totalDeposits: bigint;
   totalWithdraws: bigint;
@@ -139,28 +141,27 @@ export const usePositionReport = (
       })
       .filter((report): report is PositionReport => report !== null);
 
-    const totalInterestEarned = marketReports.reduce((sum, report) => sum + BigInt(report.interestEarned), 0n);
+    const reportingDecimals = getGroupReportingDecimals({ markets: relevantPositions });
+    let startBalance = 0n;
+    let endBalance = 0n;
+    const transactions: UserTransaction[] = [];
+    for (const report of marketReports) {
+      const decimals = getPositionLoanDecimals(report.market);
+      const normalize = (amount: bigint) => scaleReportingAmount(amount, decimals, reportingDecimals);
+      startBalance += normalize(report.startBalance);
+      endBalance += normalize(report.endBalance);
+      for (const tx of report.transactions) {
+        transactions.push({ ...tx, data: { ...tx.data, assets: normalize(BigInt(tx.data.assets)).toString() } });
+      }
+    }
 
-    const totalDeposits = marketReports.reduce((sum, report) => sum + BigInt(report.totalDeposits), 0n);
-
-    const totalWithdraws = marketReports.reduce((sum, report) => sum + BigInt(report.totalWithdraws), 0n);
-
-    const startBalance = marketReports.reduce((sum, report) => sum + BigInt(report.startBalance), 0n);
-
-    const endBalance = marketReports.reduce((sum, report) => sum + BigInt(report.endBalance), 0n);
-
-    const groupedEarnings = calculateEarningsFromSnapshot(
-      endBalance,
-      startBalance,
-      allTransactions,
-      actualStartTimestamp,
-      actualEndTimestamp,
-    );
+    const groupedEarnings = calculateEarningsFromSnapshot(endBalance, startBalance, transactions, actualStartTimestamp, actualEndTimestamp);
 
     return {
-      totalInterestEarned,
-      totalDeposits,
-      totalWithdraws,
+      reportingDecimals,
+      totalInterestEarned: groupedEarnings.earned,
+      totalDeposits: groupedEarnings.totalDeposits,
+      totalWithdraws: groupedEarnings.totalWithdraws,
       period,
       marketReports,
       groupedEarnings,

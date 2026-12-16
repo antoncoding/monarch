@@ -15,9 +15,17 @@ type UsePositionSnapshotsOptions = {
   snapshotBlocks: Record<number, number>;
   boundaryBlockData: Record<number, { block: number; timestamp: number }>;
   transactions: UserTransaction[];
+  historyReady: boolean;
 };
 
-export const usePositionSnapshots = ({ positions, user, snapshotBlocks, boundaryBlockData, transactions }: UsePositionSnapshotsOptions) => {
+export const usePositionSnapshots = ({
+  positions,
+  user,
+  snapshotBlocks,
+  boundaryBlockData,
+  transactions,
+  historyReady,
+}: UsePositionSnapshotsOptions) => {
   const { customRpcUrls } = useCustomRpcContext();
   const chainIds = Object.keys(snapshotBlocks).map(Number);
   const requiresIndexedTransactionHistory = chainIds.some((chainId) => !supportsHistoricalStateRead(chainId));
@@ -47,7 +55,8 @@ export const usePositionSnapshots = ({ positions, user, snapshotBlocks, boundary
       snapshotBlocks,
       boundaryBlockData,
       user,
-      positions?.map((p) => p.market.uniqueKey),
+      positions?.map((p) => [p.market.morphoBlue.chain.id, p.market.uniqueKey]),
+      customRpcUrls,
       transactionSignature,
     ],
     queryFn: async ({ signal }) => {
@@ -90,7 +99,12 @@ export const usePositionSnapshots = ({ positions, user, snapshotBlocks, boundary
 
       return snapshotsByChain;
     },
-    enabled: !!positions && !!user && Object.keys(snapshotBlocks).length > 0 && hasBoundaryDataForIndexedChains,
+    enabled:
+      !!positions &&
+      !!user &&
+      Object.keys(snapshotBlocks).length > 0 &&
+      hasBoundaryDataForIndexedChains &&
+      (!requiresIndexedTransactionHistory || historyReady),
     staleTime: 0,
     gcTime: 10 * 60 * 1000,
     refetchOnWindowFocus: false,

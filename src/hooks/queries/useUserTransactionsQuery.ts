@@ -54,10 +54,16 @@ export const useUserTransactionsQuery = (options: UseUserTransactionsQueryOption
       paginate,
       pageSize,
     ],
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ client, queryKey }) => {
       if (paginate) {
         const chainIds = filters.chainIds ?? (filters.chainId ? [filters.chainId] : ALL_SUPPORTED_NETWORKS);
-        return fetchAllUserTransactions(filters, chainIds, pageSize);
+        const result = await fetchAllUserTransactions(filters, chainIds, pageSize);
+        // Keep the previous complete page on a failed refresh. On first load
+        // still let healthy chains calculate earnings independently.
+        if (result.error && (client.getQueryData(queryKey) || result.failedChainIds?.length === chainIds.length)) {
+          throw new Error(result.error);
+        }
+        return result;
       }
 
       // Non-paginate mode: requires single chainId
@@ -66,18 +72,18 @@ export const useUserTransactionsQuery = (options: UseUserTransactionsQueryOption
       }
 
       // Simple case: fetch once with limit
-      return fetchUserTransactions(
-        {
-          ...filters,
-          chainId: filters.chainId,
-          first: filters.first ?? pageSize,
-        },
-        signal,
-      );
+      const result = await fetchUserTransactions({
+        ...filters,
+        chainId: filters.chainId,
+        first: filters.first ?? pageSize,
+      });
+      if (result.error) throw new Error(result.error);
+      return result;
     },
     ...(paginate && paginatedQueryOptions),
     enabled: enabled && filters.userAddress.length > 0,
     staleTime: 60 * 1000,
+    retry: false,
     refetchOnWindowFocus: false,
   });
 };

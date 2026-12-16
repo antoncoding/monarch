@@ -40,4 +40,5 @@ export function createReadQueue(concurrency: number, spacingMs: number) {
 // All client reads of Monarch's data API share a small budget, including
 // metadata batches and metrics pages started by different components.
 const dataRead = createReadQueue(2, 250);
-export const fetchMonarchData = (url: string, init?: RequestInit) => dataRead(() => fetch(url, init));
+export const fetchMonarchData = (url: string, init?: RequestInit, timeoutMs = 20_000) =>
+  dataRead(() => fetch(url, { ...init, signal: init?.signal ?? AbortSignal.timeout(timeoutMs) }));

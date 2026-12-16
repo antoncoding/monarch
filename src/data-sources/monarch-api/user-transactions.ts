@@ -108,6 +108,15 @@ const shouldContinuePaging = (response: MonarchUserTransactionsPageResponse, lim
   );
 };
 
+const fetchMonarchUserTransactionsPage = async (
+  query: string,
+  variables: Record<string, unknown>,
+): Promise<MonarchUserTransactionsPageResponse> => {
+  return await monarchGraphqlFetcher<MonarchUserTransactionsPageResponse>(query, variables, {
+    timeoutMs: MONARCH_USER_TRANSACTIONS_TIMEOUT_MS,
+  });
+};
+
 const getUserAddressVariants = (userAddresses: string[]): string[] => {
   const variants = new Set<string>();
 

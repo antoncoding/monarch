@@ -30,8 +30,22 @@ const morphoRead = createReadQueue(2, 250);
 
 // GraphQL and REST share an IP quota. Keep the server's cooldown across routes,
 // tabs and reloads; storage is only a browser hint, never required for requests.
-function fetchMorphoApi(url: string, init?: RequestInit): Promise<Response> {
-  return morphoRead(() => requestMorpho(url, init));
+// Start the timeout only after admission. Keep the queue slot until the
+// response body has been read, including when the server stalls after headers.
+function fetchMorphoApi(url: string, init?: RequestInit, timeoutMs = 15_000): Promise<unknown> {
+  return morphoRead(async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await requestMorpho(url, { ...init, signal: controller.signal });
+      return await response.json();
+    } catch (error) {
+      if (controller.signal.aborted) throw new Error(`Network response was not ok from Morpho API: timeout after ${timeoutMs}ms`);
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  });
 }
 
 async function requestMorpho(url: string, init?: RequestInit): Promise<Response> {
@@ -53,7 +67,6 @@ async function requestMorpho(url: string, init?: RequestInit): Promise<Response>
       // Expiry also works without storage.
     }
   }
-  init?.signal?.throwIfAborted();
   const response = await fetch(url, init);
   if (response.status === 429) {
     const retryAfter = response.headers.get('Retry-After');
@@ -78,8 +91,7 @@ async function requestMorpho(url: string, init?: RequestInit): Promise<Response>
 export async function morphoReadApiFetcher(path: string, params = new URLSearchParams()): Promise<unknown> {
   const url = new URL(path, MORPHO_READ_API_URL);
   url.search = params.toString();
-  const response = await fetchMorphoApi(url.href, { signal: AbortSignal.timeout(15_000) });
-  return response.json();
+  return fetchMorphoApi(url.href);
 }
 
 const pageSchema = z.object({ data: z.array(z.unknown()), cursor: z.string().min(1).nullable() });
@@ -125,58 +137,35 @@ export const morphoGraphqlFetcher = <T extends Record<string, unknown>>(
   query: string,
   variables: Record<string, unknown>,
   options: MorphoGraphqlFetcherOptions = {},
-): Promise<T | null> => queueMorphoRead(() => requestGraphql<T>(query, variables, options.timeoutMs), options.signal);
-
-async function requestGraphql<T extends Record<string, unknown>>(
-  query: string,
-  variables: Record<string, unknown>,
-  timeoutMs = 15_000,
-): Promise<T | null> {
-  const abortController = timeoutMs ? new AbortController() : undefined;
-  const timeoutId = timeoutMs
-    ? globalThis.setTimeout(() => {
-        abortController?.abort();
-      }, timeoutMs)
-    : null;
-
-  try {
-    const response = await fetchMorphoApi(MORPHO_BLUE_API_URL, {
+): Promise<T | null> => {
+  const result = (await fetchMorphoApi(
+    MORPHO_BLUE_API_URL,
+    {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query, variables }),
-      cache: 'no-store', // Disable browser caching to ensure fresh data
-      signal: abortController?.signal,
-    });
+      cache: 'no-store',
+    },
+    options.timeoutMs,
+  )) as MorphoGraphqlResponse<T> | null;
+  if (!result || typeof result !== 'object' || Array.isArray(result)) {
+    throw new Error('Invalid GraphQL response from Morpho API');
+  }
 
-    const result = (await response.json()) as MorphoGraphqlResponse<T> | null;
-    if (!result || typeof result !== 'object' || Array.isArray(result)) {
-      throw new Error('Invalid GraphQL response from Morpho API');
+  if (Array.isArray(result.errors) && result.errors.length > 0) {
+    // One missing entity must not mask a simultaneous service/auth/schema failure.
+    const onlyNotFoundErrors = result.errors.every((error) => error.status?.includes('NOT_FOUND'));
+    if (!onlyNotFoundErrors) {
+      throw new Error(`GraphQL error from Morpho API: ${result.errors.map(formatGraphqlError).join('; ')}`);
     }
-
-    if (Array.isArray(result.errors) && result.errors.length > 0) {
-      // One missing entity must not mask a simultaneous service/auth/schema failure.
-      const onlyNotFoundErrors = result.errors.every((error) => error.status?.includes('NOT_FOUND'));
-      if (!onlyNotFoundErrors) {
-        throw new Error(`GraphQL error from Morpho API: ${result.errors.map(formatGraphqlError).join('; ')}`);
-      }
-      if (result.data === null || result.data === undefined) {
-        return null;
-      }
-    }
-
-    if (!result.data || typeof result.data !== 'object' || Array.isArray(result.data)) {
-      throw new Error('Invalid GraphQL data from Morpho API');
-    }
-
-    return result;
-  } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError' && timeoutMs) {
-      throw new Error(`Network response was not ok from Morpho API: timeout after ${timeoutMs}ms`);
-    }
-    throw error;
-  } finally {
-    if (timeoutId) {
-      globalThis.clearTimeout(timeoutId);
+    if (result.data === null || result.data === undefined) {
+      return null;
     }
   }
-}
+
+  if (!result.data || typeof result.data !== 'object' || Array.isArray(result.data)) {
+    throw new Error('Invalid GraphQL data from Morpho API');
+  }
+
+  return result;
+};

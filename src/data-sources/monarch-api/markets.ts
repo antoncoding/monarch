@@ -218,14 +218,9 @@ const mapMonarchMarketToMarket = (
   };
 };
 
-const fetchMonarchMarketsPage = async (
-  query: string,
-  variables: Record<string, unknown>,
-  signal?: AbortSignal,
-): Promise<MonarchMarketRow[]> => {
+const fetchMonarchMarketsPage = async (query: string, variables: Record<string, unknown>): Promise<MonarchMarketRow[]> => {
   const response = await monarchGraphqlFetcher<MonarchMarketsPageResponse>(query, variables, {
     timeoutMs: MONARCH_MARKETS_TIMEOUT_MS,
-    signal,
   });
 
   const rows = response.data?.Market;

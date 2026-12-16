@@ -8,7 +8,6 @@ type GraphQLError = {
 };
 
 type MonarchGraphqlFetcherOptions = {
-  signal?: AbortSignal;
   timeoutMs?: number;
 };
 
@@ -30,8 +29,9 @@ export const monarchGraphqlFetcher = async <T extends Record<string, unknown>>(
     ...getMonarchApiAuthHeaders(),
   };
 
-  const response = await indexerRead(() =>
-    fetch(MONARCH_GRAPHQL_API_ENDPOINT, {
+  // The deadline covers the request and body, never another read's queue time.
+  return indexerRead(async () => {
+    const response = await fetch(MONARCH_GRAPHQL_API_ENDPOINT, {
       method: 'POST',
       headers,
       body: JSON.stringify({
@@ -39,9 +39,8 @@ export const monarchGraphqlFetcher = async <T extends Record<string, unknown>>(
         variables,
       }),
       cache: 'no-store',
-      signal: options.signal,
-    }),
-  );
+      signal: AbortSignal.timeout(options.timeoutMs ?? 20_000),
+    });
 
     if (!response.ok) {
       throw new Error(`Monarch API request failed: ${response.status} ${response.statusText}`);
@@ -59,5 +58,5 @@ export const monarchGraphqlFetcher = async <T extends Record<string, unknown>>(
     }
 
     return result;
-  }, options.signal);
+  });
 };

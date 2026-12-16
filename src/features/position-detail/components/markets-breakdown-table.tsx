@@ -1,6 +1,6 @@
 'use client';
 
-import { getPositionLoanDecimals } from '@/utils/markets';
+import { getGroupReportingDecimals, getPositionLoanDecimals, scaleReportingAmount } from '@/utils/markets';
 import { useMemo } from 'react';
 import { formatUnits } from 'viem';
 import { PulseLoader } from 'react-spinners';
@@ -44,6 +44,7 @@ type MarketRowProps = {
   isAprDisplay: boolean;
   isOwner: boolean;
   totalWeightedCapital: bigint;
+  reportingDecimals: number;
 };
 
 function MarketRow({
@@ -55,6 +56,7 @@ function MarketRow({
   isAprDisplay,
   isOwner,
   totalWeightedCapital,
+  reportingDecimals,
 }: MarketRowProps) {
   const market = position.market;
   const loanDecimals = getPositionLoanDecimals(market);
@@ -63,7 +65,10 @@ function MarketRow({
   const totalDeposits = position.totalDeposits ? BigInt(position.totalDeposits) : 0n;
   const totalWithdraws = position.totalWithdraws ? BigInt(position.totalWithdraws) : 0n;
   const avgCapital = position.avgCapital ? BigInt(position.avgCapital) : 0n;
-  const weightedCapital = avgCapital > 0n && position.effectiveTime > 0 ? avgCapital * BigInt(position.effectiveTime) : 0n;
+  const weightedCapital =
+    avgCapital > 0n && position.effectiveTime > 0
+      ? scaleReportingAmount(avgCapital, loanDecimals, reportingDecimals) * BigInt(position.effectiveTime)
+      : 0n;
   const weightBps = totalWeightedCapital > 0n ? (weightedCapital * 10_000n) / totalWeightedCapital : 0n;
   const weightPct = Number(weightBps) / 100;
 
@@ -295,21 +300,25 @@ export function MarketsBreakdownTable({
   const timeZone = useResolvedTimeZone();
   const { short: rateLabel } = useRateLabel();
 
+  const reportingDecimals = getGroupReportingDecimals({ markets });
   const sortedMarkets = useMemo(() => {
     return [...markets].sort((a, b) => {
-      const aSupply = BigInt(a.state.supplyAssets);
-      const bSupply = BigInt(b.state.supplyAssets);
+      const aSupply = scaleReportingAmount(BigInt(a.state.supplyAssets), getPositionLoanDecimals(a.market), reportingDecimals);
+      const bSupply = scaleReportingAmount(BigInt(b.state.supplyAssets), getPositionLoanDecimals(b.market), reportingDecimals);
       return bSupply > aSupply ? 1 : bSupply < aSupply ? -1 : 0;
     });
-  }, [markets]);
+  }, [markets, reportingDecimals]);
 
   const totalWeightedCapital = useMemo(() => {
     return sortedMarkets.reduce((total, position) => {
       const avgCapital = position.avgCapital ? BigInt(position.avgCapital) : 0n;
       if (avgCapital === 0n || position.effectiveTime <= 0) return total;
-      return total + avgCapital * BigInt(position.effectiveTime);
+      return (
+        total +
+        scaleReportingAmount(avgCapital, getPositionLoanDecimals(position.market), reportingDecimals) * BigInt(position.effectiveTime)
+      );
     }, 0n);
-  }, [sortedMarkets]);
+  }, [sortedMarkets, reportingDecimals]);
 
   const reportStartTimestamp = reportRange?.startTimestamp ?? actualBlockData[chainId]?.timestamp;
   const reportEndTimestamp = reportRange?.endTimestamp ?? Math.floor(Date.now() / 1000);
@@ -461,6 +470,7 @@ export function MarketsBreakdownTable({
               isAprDisplay={isAprDisplay}
               isOwner={isOwner}
               totalWeightedCapital={totalWeightedCapital}
+              reportingDecimals={reportingDecimals}
             />
           ))}
         </TableBody>

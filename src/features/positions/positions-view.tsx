@@ -45,6 +45,8 @@ export default function Positions() {
     positions: marketPositions,
     periodStart,
     error: positionsError,
+    holdingsError,
+    earningsError,
     refetch: refetchPositions,
     isRefetching: isPositionsRefetching,
     isEarningsLoading,
@@ -143,7 +145,8 @@ export default function Positions() {
             portfolioAnalytics={portfolioAnalytics}
             isValueLoading={isPricesLoading || isVaultsLoading}
             isEarningsLoading={isEarningsLoading || isVaultApyLoading}
-            valueError={pricesError ?? (marketPositions.length === 0 ? positionsError : null) ?? (hasVaults ? null : vaultsError)}
+            earningsError={earningsError}
+            valueError={pricesError ?? holdingsError ?? (hasVaults ? null : vaultsError)}
             showPortfolioStats={showHeaderPortfolio}
           />
         </div>
@@ -171,7 +174,11 @@ export default function Positions() {
           {showNativeAccountSections && positionsError && (
             <PositionsLoadError
               message={
-                marketPositions.length > 0 ? 'Some market positions may be missing or out of date.' : 'Could not load market positions.'
+                earningsError && marketPositions.length
+                  ? 'Some earnings may be unavailable or out of date.'
+                  : marketPositions.length > 0
+                    ? 'Some market positions may be missing or out of date.'
+                    : 'Could not load market positions.'
               }
               isRetrying={isPositionsRefetching}
               onRetry={() => void refetchPositions()}

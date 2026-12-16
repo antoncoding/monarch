@@ -40,6 +40,7 @@ const useUserPositionsSummaryData = (
     loading: positionsLoading,
     isRefetching,
     positionsError,
+    incomplete,
   } = useUserPositions(activeUser, options.showEmpty ?? true, chainIds, {
     marketHints: options.marketHints,
     sourceMarketKeysProvided: options.sourceMarketKeysProvided,
@@ -103,12 +104,14 @@ const useUserPositionsSummaryData = (
 
   const {
     data: actualBlockData,
+    error: startError,
     isLoading: isLoadingBlockTimestamps,
     isFetching: isFetchingBlockTimestamps,
   } = useBlocksAtTimestamps(startTargetTimestamps);
 
   const {
     data: endBlockData,
+    error: endError,
     isLoading: isLoadingEndBlockTimestamps,
     isFetching: isFetchingEndBlockTimestamps,
   } = useBlocksAtTimestamps(endTargetTimestamps);
@@ -138,6 +141,7 @@ const useUserPositionsSummaryData = (
   const waitingForHistoryStart = !isAllTime && (isLoadingCurrentBlocks || isLoadingBlockTimestamps);
   const {
     data: txData,
+    error: historyError,
     isLoading: isLoadingTransactions,
     isFetching: isFetchingTransactions,
   } = useUserTransactionsQuery({
@@ -186,6 +190,7 @@ const useUserPositionsSummaryData = (
 
   const {
     data: allSnapshots,
+    error: snapshotsError,
     isLoading: isLoadingSnapshots,
     isFetching: isFetchingSnapshots,
   } = usePositionSnapshots({
@@ -194,13 +199,23 @@ const useUserPositionsSummaryData = (
     snapshotBlocks,
     boundaryBlockData: actualBlockData ?? {},
     transactions: mergedTransactions,
+    historyReady: !!txData && !historyError,
   });
 
+  // An unavailable history cannot be interpreted as zero deposits. Preserve
+  // balances but withhold earnings for any chain without a complete history.
   const startBlockData = allTimeBoundary?.blockData ?? actualBlockData ?? {};
+  const earningsBlockData = useMemo(() => {
+    if (!txData || historyError) return {};
+    const data = { ...startBlockData };
+    for (const id of txData.failedChainIds ?? []) delete data[id];
+    return data;
+  }, [txData, historyError, startBlockData]);
   const startSnapshotsByChain = allTimeBoundary?.snapshotsByChain ?? allSnapshots ?? {};
 
   const {
     data: endSnapshots,
+    error: endSnapshotsError,
     isLoading: isLoadingEndSnapshots,
     isFetching: isFetchingEndSnapshots,
   } = usePositionSnapshots({
@@ -209,9 +224,10 @@ const useUserPositionsSummaryData = (
     snapshotBlocks: endSnapshotBlocks,
     boundaryBlockData: endBlockData ?? {},
     transactions: mergedTransactions,
+    historyReady: !!txData && !historyError,
   });
 
-  const positionsWithEarnings = usePositionsWithEarnings(positions ?? [], mergedTransactions, startSnapshotsByChain, startBlockData, {
+  const positionsWithEarnings = usePositionsWithEarnings(positions ?? [], mergedTransactions, startSnapshotsByChain, earningsBlockData, {
     endSnapshotsByChain: endSnapshots ?? {},
     endBlockData: endBlockData ?? {},
     fallbackEndTimestamp: selectedRange.endTimestamp,
@@ -267,6 +283,8 @@ const useUserPositionsSummaryData = (
     }
   };
 
+  const earningsError =
+    historyError ?? startError ?? endError ?? snapshotsError ?? endSnapshotsError ?? (txData?.error ? new Error(txData.error) : null);
   const isEarningsLoading =
     enabled &&
     (isLoadingSnapshots ||
@@ -291,8 +309,10 @@ const useUserPositionsSummaryData = (
     periodStart: selectedRange.startTimestamp,
     isPositionsLoading: positionsLoading,
     isEarningsLoading,
-    isRefetching,
-    error: positionsError,
+    isRefetching: isRefetching || isFetchingTransactions,
+    error: positionsError ?? earningsError,
+    holdingsError: incomplete || !positions.length ? positionsError : null,
+    earningsError,
     refetch,
     loadingStates,
     actualBlockData: startBlockData,

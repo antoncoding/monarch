@@ -173,6 +173,8 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     refetchVaults,
     isUsdEnrichmentLoading,
     priceError,
+    vaultError,
+    refetchVaults,
     refetch,
   } = useProcessedMarkets({
     includeUnknownTokens: preferences.includeUnknownTokens,
@@ -188,6 +190,25 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
   const showRobinhoodNotice =
     robinhoodTokensFailed &&
     (persistedFilters.selectedNetwork === null || persistedFilters.selectedNetwork === SupportedNetworks.Robinhood);
+  const showVaultNotice = Boolean(preferences.columnVisibility.trustedBy && vaultError);
+  const refreshMarkets = useCallback(async () => {
+    setIsManuallyRefreshing(true);
+    try {
+      const [marketsResult, robinhoodResult, vaultResult] = await Promise.all([
+        refetch(),
+        robinhoodTokensFailed ? refetchRobinhoodTokens() : undefined,
+        showVaultNotice ? refetchVaults() : undefined,
+      ]);
+      return (
+        (vaultResult?.isSuccess ?? true) &&
+        marketsResult.isSuccess &&
+        !marketsResult.data.tokenMetadataUnavailable &&
+        (robinhoodResult?.isSuccess ?? true)
+      );
+    } finally {
+      setIsManuallyRefreshing(false);
+    }
+  }, [refetch, refetchRobinhoodTokens, robinhoodTokensFailed, showVaultNotice, refetchVaults]);
   const officialTrendingKeys = useOfficialTrendingMarketKeys({ enabled: filters.trendingMode, defer: true });
   const customTagKeys = useCustomTagMarketKeys({ enabled: filters.customTagMode, defer: true });
   const discoveryPriorityMap = useMarketDiscoveryPriorityMap({
@@ -391,10 +412,13 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
 
   const marketDataNotices = useMemo<MarketDataNotice[]>(() => {
     const notices =
-      tokenMetadataUnavailable || showRobinhoodNotice || priceError
+      tokenMetadataUnavailable || showRobinhoodNotice || priceError || showVaultNotice
         ? [
             ...(tokenMetadataUnavailable ? [TOKEN_METADATA_NOTICE] : []),
             ...(showRobinhoodNotice ? [ROBINHOOD_TOKEN_NOTICE] : []),
+            ...(showVaultNotice
+              ? [{ id: 'trusted-vaults', impact: 'Vault allocations could not be refreshed. Trusted By may be incomplete or out of date.' }]
+              : []),
             ...(priceError
               ? [{ id: 'market-prices', impact: 'Some token prices could not be refreshed. USD values and sorting may be incomplete.' }]
               : []),
@@ -413,7 +437,15 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
         )}. ${rateNoticeSubject} may be missing for those markets; current Supply APY and Borrow APY still use live market data.`,
       }));
     return [...notices, ...rateNotices];
-  }, [priceError, morphoRateFailedChainIds, rateNoticeSubject, shouldEnableRateEnrichment, showRobinhoodNotice, tokenMetadataUnavailable]);
+  }, [
+    showVaultNotice,
+    priceError,
+    morphoRateFailedChainIds,
+    rateNoticeSubject,
+    shouldEnableRateEnrichment,
+    showRobinhoodNotice,
+    tokenMetadataUnavailable,
+  ]);
 
   const markets = useMemo(() => {
     if (!shouldEnableRateEnrichment || marketRateEnrichments.size === 0) {

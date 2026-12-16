@@ -84,7 +84,7 @@ const useUserPosition = (user: string | undefined, market: MarketPosition['marke
 
   // refetch with onsuccess callback
   const refetch = (onSuccess?: () => void) => {
-    refetchQuery()
+    refetchQuery({ throwOnError: true })
       .then(() => {
         // Call onSuccess callback if provided after successful refetch
         onSuccess?.();

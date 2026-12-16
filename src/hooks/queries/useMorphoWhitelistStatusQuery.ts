@@ -1,4 +1,3 @@
-import { canRefreshPages, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { MORPHO_API_SUPPORTED_NETWORKS } from '@/config/dataSources';
 import { useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -88,7 +87,7 @@ export const useMorphoWhitelistStatusQuery = (options?: UseMorphoWhitelistStatus
     return new Set(Object.keys(flagsByNetwork).map((network) => Number(network)));
   }, [flagsByNetwork]);
 
-  const { data: vaults } = useAllMorphoVaultsQuery({ enabled });
+  const { data: vaults, error: vaultError, refetch: refetchVaults } = useAllMorphoVaultsQuery({ enabled });
   const supplyingVaultsLookup = useMemo(() => {
     if (!vaults) return EMPTY_SUPPLYING_VAULTS_LOOKUP;
     const lookup = new Map<string, { address: string }[]>();
@@ -107,7 +106,7 @@ export const useMorphoWhitelistStatusQuery = (options?: UseMorphoWhitelistStatus
   return {
     whitelistLookup,
     supplyingVaultsLookup,
-    vaultError: vaultError ?? allocationsIncomplete,
+    vaultError,
     refetchVaults,
     availableWhitelistChainIds,
     isLoading: enabled && (!isPersistedCacheReady || (query.isLoading && whitelistLookup.size === 0)),

@@ -1,4 +1,4 @@
-import { getPositionLoanDecimals } from '@/utils/markets';
+import { getPositionLoanDecimals, scaleReportingAmount } from '@/utils/markets';
 import { formatUnits } from 'viem';
 import { getTokenPriceKey, type TokenPriceInput } from '@/data-sources/morpho-api/prices';
 import type { MarketPositionWithEarnings } from './types';
@@ -41,6 +41,12 @@ type AssetBreakdownAggregate = AssetBreakdownSourceCounts & {
   balance: bigint;
   decimals: number;
 };
+
+function addBalance(total: AssetBreakdownAggregate, balance: bigint, decimals: number) {
+  const precision = Math.max(total.decimals, decimals);
+  total.balance = scaleReportingAmount(total.balance, total.decimals, precision) + scaleReportingAmount(balance, decimals, precision);
+  total.decimals = precision;
+}
 
 // Per-asset breakdown item for tooltip display
 export type AssetBreakdownItem = AssetBreakdownSourceCounts & {
@@ -343,7 +349,7 @@ export const calculateAssetBreakdown = (
     const existing = aggregated.get(key);
 
     if (existing) {
-      existing.balance += supplyAssets;
+      addBalance(existing, supplyAssets, decimals);
       existing.supplyMarketCount += 1;
     } else {
       aggregated.set(key, {
@@ -371,7 +377,7 @@ export const calculateAssetBreakdown = (
       const symbol = token?.symbol ?? 'Unknown';
 
       if (existing) {
-        existing.balance += vault.balance;
+        addBalance(existing, vault.balance, decimals);
         existing.vaultCount += 1;
       } else {
         aggregated.set(key, {
@@ -434,7 +440,7 @@ export const calculateDebtBreakdown = (positions: MarketPositionWithEarnings[], 
     const existing = aggregated.get(key);
 
     if (existing) {
-      existing.balance += borrowAssets;
+      addBalance(existing, borrowAssets, decimals);
       existing.borrowMarketCount += 1;
     } else {
       aggregated.set(key, {

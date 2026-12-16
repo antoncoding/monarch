@@ -1,7 +1,8 @@
+import { supportsMorphoApi } from '@/config/dataSources';
 import { useQuery } from '@tanstack/react-query';
 import type { Address } from 'viem';
 import { useCustomRpcContext } from '@/components/providers/CustomRpcProvider';
-import { fetchMorphoVaultV2History } from '@/data-sources/morpho-api/vault-history';
+import { fetchMorphoVaultV2History, fetchCurrentVaultApy, VAULT_APY_WINDOW } from '@/data-sources/morpho-api/vault-history';
 import { fetchRpcVaultHistory } from '@/data-sources/rpc/vault-history';
 import { TIMEFRAME_CONFIG, type ChartTimeframe } from '@/stores/useMarketDetailChartState';
 import { supportsHistoricalStateRead, type SupportedNetworks } from '@/utils/networks';
@@ -39,7 +40,7 @@ export function useVaultHistoryQuery({
   const { customRpcUrls } = useCustomRpcContext();
   const customRpcUrl = chainId ? customRpcUrls[chainId] : undefined;
 
-  return useQuery<VaultHistory | null>({
+  const history = useQuery<VaultHistory | null>({
     queryKey: [
       'vault-history',
       vaultAddress?.toLowerCase() ?? null,
@@ -136,4 +137,15 @@ export function useVaultHistoryQuery({
     refetchOnWindowFocus: false,
     retry: false,
   });
+
+  // A time-range change should not change the meaning of "Current APY".
+  const hasSixHourRates = history.data?.nativeApyLookbackSeconds === VAULT_APY_WINDOW;
+  const current = useQuery({
+    queryKey: ['vault-current-apy', chainId, vaultAddress?.toLowerCase()],
+    queryFn: () => (chainId && vaultAddress ? fetchCurrentVaultApy(chainId, vaultAddress) : null),
+    enabled: Boolean(chainId && supportsMorphoApi(chainId) && vaultAddress && history.data && !hasSixHourRates),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  return { ...history, currentApy: hasSixHourRates ? history.data?.nativeApy.at(-1)?.value : current.data };
 }

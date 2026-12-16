@@ -54,7 +54,7 @@ type PositionMarketSourceResult = {
 };
 
 // Type for the final processed position data
-type EnhancedMarketPosition = MarketPosition;
+type EnhancedPositions = { positions: MarketPosition[]; incomplete: boolean };
 
 export const positionKeys = {
   all: ['positions'] as const,
@@ -204,7 +204,7 @@ const useUserPositions = (
     [showBlacklistedPositions, blacklistedPositionMarketKeys],
   );
   const filterBlacklistedEnhancedPositions = useCallback(
-    (positions: EnhancedMarketPosition[] | undefined) => {
+    (positions: MarketPosition[] | undefined) => {
       return positions?.filter(
         ({ market }) =>
           isMarketRegistryEntryAllowed({
@@ -294,13 +294,13 @@ const useUserPositions = (
 
   // 2. Query for enhanced position data (snapshots), dependent on initialData
   const {
-    data: enhancedPositions,
+    data: enhanced,
     error: enhancedError,
     isLoading: isLoadingEnhanced,
     isRefetching: isRefetchingEnhanced,
-  } = useQuery<EnhancedMarketPosition[]>({
-    queryKey: positionKeys.enhanced(user, initialData, showEmpty),
-    queryFn: async ({ signal }) => {
+  } = useQuery<EnhancedPositions>({
+    queryKey: [...positionKeys.enhanced(user, initialData, showEmpty), customRpcUrls],
+    queryFn: async ({ client, queryKey }) => {
       if (!initialData || !user) throw new Error('Assertion failed: initialData/user should be defined here.');
 
       const { finalMarketKeys } = initialData;
@@ -381,7 +381,7 @@ const useUserPositions = (
 
       signal.throwIfAborted();
       // Combine market data with snapshots
-      const validPositions: EnhancedMarketPosition[] = [];
+      const validPositions: MarketPosition[] = [];
       let hasUnavailablePositions = false;
       for (const marketInfo of finalMarketKeys) {
         const marketKey = getMarketIdentityKey(marketInfo.chainId, marketInfo.marketUniqueKey);
@@ -408,7 +408,10 @@ const useUserPositions = (
         }
       }
 
-      if (hasUnavailablePositions && validPositions.length === 0) {
+      // A missing snapshot is not an exit. Keep a complete cached portfolio on
+      // a failed refresh. On first load show confirmed rows with a warning.
+      const prior = client.getQueryData<EnhancedPositions>(queryKey);
+      if (hasUnavailablePositions && (!validPositions.length || (prior && !prior.incomplete))) {
         throw new Error('Could not load position balances and market details');
       }
 
@@ -424,20 +427,21 @@ const useUserPositions = (
         batchAddUserMarkets(marketsToCache);
       }
 
-      return validPositions;
+      return { positions: validPositions, incomplete: hasUnavailablePositions };
     },
     ...paginatedQueryOptions,
     enabled: !!initialData && !!user,
+    retry: false,
     placeholderData: (previousData, previousQuery) => {
       // Keep mounted rows during same-account market-key refreshes, but never across account changes.
       const previousUser = typeof previousQuery?.queryKey[1] === 'string' ? previousQuery.queryKey[1].toLowerCase() : undefined;
       const currentUser = user?.toLowerCase();
 
-      if (!currentUser || previousUser !== currentUser || !previousData || previousData.length === 0) {
+      if (!currentUser || previousUser !== currentUser || !previousData?.positions.length) {
         return undefined;
       }
 
-      return filterBlacklistedEnhancedPositions(previousData);
+      return previousData;
     },
     staleTime: 30_000,
     gcTime: 5 * 60 * 1000,
@@ -461,6 +465,7 @@ const useUserPositions = (
     [queryClient, user],
   );
 
+  const enhancedPositions = enhanced?.positions;
   const visiblePositions = useMemo(
     () => filterBlacklistedEnhancedPositions(enhancedPositions) ?? [],
     [filterBlacklistedEnhancedPositions, enhancedPositions],
@@ -475,7 +480,12 @@ const useUserPositions = (
     data: visiblePositions,
     loading,
     isRefetching,
-    positionsError: initialError ?? enhancedError ?? initialData?.sourceError ?? null,
+    incomplete: Boolean(enhanced?.incomplete),
+    positionsError:
+      initialError ??
+      enhancedError ??
+      initialData?.sourceError ??
+      (enhanced?.incomplete ? new Error('Some market positions are unavailable') : null),
     refetch,
   };
 };
