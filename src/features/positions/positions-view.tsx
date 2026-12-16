@@ -146,7 +146,8 @@ export default function Positions() {
             isValueLoading={isPricesLoading || isVaultsLoading}
             isEarningsLoading={isEarningsLoading || isVaultApyLoading}
             earningsError={earningsError}
-            valueError={pricesError ?? holdingsError ?? (hasVaults ? null : vaultsError)}
+            pricesError={pricesError}
+            valueError={holdingsError ?? (hasVaults ? null : vaultsError)}
             showPortfolioStats={showHeaderPortfolio}
           />
         </div>

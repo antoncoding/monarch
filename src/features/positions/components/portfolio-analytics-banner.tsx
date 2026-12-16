@@ -32,6 +32,7 @@ interface PortfolioAnalyticsBannerProps {
   isValueLoading: boolean;
   isEarningsLoading: boolean;
   valueError: Error | null;
+  pricesError: Error | null;
   earningsError?: Error | null;
   showPortfolioStats: boolean;
   portfolioName?: string;
@@ -86,8 +87,20 @@ function formatDebtSourceCaption(items: AssetBreakdownItem[]): string {
   return formatSourceCount(borrowMarketCount, 'borrow market') ?? '';
 }
 
+// Distinguish zero holdings from holdings with no USD quote.
+function formatPricedTotal(total: number, items: AssetBreakdownItem[]): string {
+  return items.length && items.every((item) => item.usdValue === null) ? '—' : formatUsdValue(total);
+}
+
+function priceCaption(items: AssetBreakdownItem[], caption: string, error: Error | null): string {
+  if (!items.length) return caption;
+  if (items.every((item) => item.usdValue === null)) return `${caption} · No prices`;
+  const coverage = items.some((item) => item.usdValue === null) ? `${caption} · Priced only` : caption;
+  return error ? `${coverage} · Cached prices` : coverage;
+}
+
 function BreakdownContent({ title, items, vaultsUsd }: { title: string; items: AssetBreakdownItem[]; vaultsUsd?: number }) {
-  const totalUsd = items.reduce((sum, item) => sum + item.usdValue, 0);
+  const totalUsd = items.reduce((sum, item) => sum + (item.usdValue ?? 0), 0);
 
   return (
     <div className="space-y-3">
@@ -97,11 +110,21 @@ function BreakdownContent({ title, items, vaultsUsd }: { title: string; items: A
           <div className="space-y-1.5 text-xs">
             <div className="flex justify-between gap-4">
               <span className="text-secondary">Market deposits</span>
-              <span className="tabular-nums">{formatUsdValue(totalUsd - vaultsUsd)}</span>
+              <span className="tabular-nums">
+                {formatPricedTotal(
+                  totalUsd - vaultsUsd,
+                  items.filter((item) => item.supplyMarketCount > 0),
+                )}
+              </span>
             </div>
             <div className="flex justify-between gap-4">
               <span className="text-secondary">Vault deposits</span>
-              <span className="tabular-nums">{formatUsdValue(vaultsUsd)}</span>
+              <span className="tabular-nums">
+                {formatPricedTotal(
+                  vaultsUsd,
+                  items.filter((item) => item.vaultCount > 0),
+                )}
+              </span>
             </div>
           </div>
           <div className={cn(BREAKDOWN_HEADING_CLASS, 'pt-1')}>Breakdown</div>
@@ -110,7 +133,7 @@ function BreakdownContent({ title, items, vaultsUsd }: { title: string; items: A
       {items.map((item) => (
         <div
           key={`${item.tokenAddress}-${item.chainId}`}
-          className="flex items-center justify-between gap-4 text-xs"
+          className={cn('flex items-center justify-between gap-4 text-xs', item.usdValue === null && 'text-secondary')}
         >
           <div className="flex min-w-0 items-center gap-2">
             <TokenIcon
@@ -125,7 +148,9 @@ function BreakdownContent({ title, items, vaultsUsd }: { title: string; items: A
               {formatReadableTokenAmount(item.balance, { precision: 2, minDisplayDecimals: 2 })} {item.symbol}
             </span>
           </div>
-          <span className="shrink-0 tabular-nums text-secondary">{formatUsdValue(item.usdValue)}</span>
+          <span className="shrink-0 tabular-nums text-secondary">
+            {item.usdValue === null ? 'No price' : formatUsdValue(item.usdValue)}
+          </span>
         </div>
       ))}
     </div>
@@ -193,7 +218,7 @@ function PortfolioMetricBox({
           <span className={cn(METRIC_VALUE_CLASS, muted && 'text-secondary')}>{value}</span>
         )}
       </div>
-      {caption ? (
+      {caption && !isLoading ? (
         <span className="mt-1 break-words text-xs leading-4 text-secondary">{caption}</span>
       ) : (
         <span
@@ -221,6 +246,7 @@ export function PortfolioAnalyticsBanner({
   isValueLoading,
   isEarningsLoading,
   valueError,
+  pricesError,
   earningsError,
   showPortfolioStats,
   portfolioName,
@@ -291,8 +317,8 @@ export function PortfolioAnalyticsBanner({
         <div className="grid w-full min-w-0 grid-cols-1 items-stretch gap-2 sm:grid-cols-3">
           <PortfolioMetricBox
             label="TOTAL DEPOSIT"
-            value={formatUsdValue(totalUsd)}
-            caption={formatDepositSourceCaption(assetBreakdown)}
+            value={formatPricedTotal(totalUsd, assetBreakdown)}
+            caption={priceCaption(assetBreakdown, formatDepositSourceCaption(assetBreakdown), pricesError)}
             isLoading={isValueLoading}
             error={valueError}
             breakdown={
@@ -308,7 +334,11 @@ export function PortfolioAnalyticsBanner({
           <PortfolioMetricBox
             label={averageRateLabel}
             value={formatRate(displayRate)}
-            caption=""
+            caption={
+              displayRate !== null && !analyticsLoading && !valueError && !earningsError && portfolioAnalytics.unpricedSourceCount > 0
+                ? `${portfolioAnalytics.pricedSourceCount} of ${portfolioAnalytics.totalSourceCount} positions included`
+                : ''
+            }
             action={
               <PositionsPeriodSettingsButton
                 period={period}
@@ -320,8 +350,8 @@ export function PortfolioAnalyticsBanner({
           />
           <PortfolioMetricBox
             label="TOTAL DEBT"
-            value={formatUsdValue(totalDebtUsd)}
-            caption={formatDebtSourceCaption(debtBreakdown)}
+            value={formatPricedTotal(totalDebtUsd, debtBreakdown)}
+            caption={priceCaption(debtBreakdown, formatDebtSourceCaption(debtBreakdown), pricesError)}
             isLoading={isValueLoading}
             error={valueError}
             muted={totalDebtUsd <= 0}

@@ -39,7 +39,7 @@ import {
   processCollaterals,
 } from '@/utils/positions';
 import { convertApyToApr } from '@/utils/rateMath';
-import { useTokenPrices } from '@/hooks/useTokenPrices';
+import { usePortfolioPrices } from '@/hooks/usePortfolioValue';
 import { useMerklCampaignsQuery } from '@/hooks/queries/useMerklCampaignsQuery';
 import { isCampaignForMarket } from '@/hooks/useMarketCampaigns';
 import { getTokenPriceKey } from '@/data-sources/morpho-api/prices';
@@ -535,19 +535,7 @@ export function SuppliedMorphoBlueGroupedTable({
     [visiblePositions],
   );
 
-  const tokens = useMemo(() => {
-    const tokenMap = new Map<string, { address: string; chainId: number }>();
-
-    for (const position of visiblePositions) {
-      const loanAssetAddress = position.market.loanAsset.address;
-      const chainId = position.market.morphoBlue.chain.id;
-      tokenMap.set(`${chainId}-${loanAssetAddress.toLowerCase()}`, { address: loanAssetAddress, chainId });
-    }
-
-    return Array.from(tokenMap.values());
-  }, [visiblePositions]);
-
-  const { prices } = useTokenPrices(tokens);
+  const { prices } = usePortfolioPrices(showEarningsInUsd ? visiblePositions : []);
 
   const toggleRow = (rowKey: string) => {
     setExpandedRows((prev) => {

@@ -1,6 +1,6 @@
 import { getPositionLoanDecimals, scaleReportingAmount } from '@/utils/markets';
 import { formatUnits } from 'viem';
-import { getTokenPriceKey, type TokenPriceInput } from '@/data-sources/morpho-api/prices';
+import { getTokenPriceKey } from '@/data-sources/morpho-api/prices';
 import type { MarketPositionWithEarnings } from './types';
 import type { UserVaultV2 } from '@/data-sources/monarch-api/vaults';
 import type { ERC20Token } from './tokens';
@@ -54,8 +54,7 @@ export type AssetBreakdownItem = AssetBreakdownSourceCounts & {
   tokenAddress: string;
   chainId: number;
   balance: number;
-  price: number;
-  usdValue: number;
+  usdValue: number | null;
 };
 
 /** Combine known representations of an asset after each chain has been priced. */
@@ -68,14 +67,17 @@ export function groupAssetBreakdown(
   for (const item of items) {
     const token = findToken(item.tokenAddress, item.chainId);
     // Registry membership identifies the same asset across chains; a ticker alone does not.
+    // Keep an unquoted representation separate from a priced balance on another chain.
     const canonicalNetwork = token?.networks[0];
-    const key = getTokenPriceKey(canonicalNetwork?.address ?? item.tokenAddress, canonicalNetwork?.chain.id ?? item.chainId);
+    const key =
+      item.usdValue === null
+        ? `unpriced:${getTokenPriceKey(item.tokenAddress, item.chainId)}`
+        : getTokenPriceKey(canonicalNetwork?.address ?? item.tokenAddress, canonicalNetwork?.chain.id ?? item.chainId);
     const group = groups.get(key);
 
     if (group) {
       group.balance += item.balance;
-      group.usdValue += item.usdValue;
-      group.price = group.balance > 0 ? group.usdValue / group.balance : 0;
+      if (group.usdValue !== null && item.usdValue !== null) group.usdValue += item.usdValue;
       group.supplyMarketCount += item.supplyMarketCount;
       group.vaultCount += item.vaultCount;
       group.borrowMarketCount += item.borrowMarketCount;
@@ -84,7 +86,7 @@ export function groupAssetBreakdown(
     }
   }
 
-  return [...groups.values()].sort((a, b) => b.usdValue - a.usdValue);
+  return [...groups.values()].sort(byUsdValue);
 }
 
 export type PortfolioAnalyticsRange = {
@@ -164,52 +166,6 @@ const getPositionWindowSeconds = (
 };
 
 /**
- * Extract unique tokens from native Morpho Blue positions
- * @param positions - Array of market positions with earnings
- * @returns Array of token price inputs for fetching
- */
-export const extractTokensFromPositions = (positions: MarketPositionWithEarnings[]): TokenPriceInput[] => {
-  const uniqueTokens = new Set<string>();
-  const tokens: TokenPriceInput[] = [];
-
-  positions.forEach((position) => {
-    const tokenAddress = position.market.loanAsset.address;
-    const chainId = position.market.morphoBlue.chain.id;
-    const key = getTokenPriceKey(tokenAddress, chainId);
-
-    if (!uniqueTokens.has(key)) {
-      uniqueTokens.add(key);
-      tokens.push({ address: tokenAddress, chainId });
-    }
-  });
-
-  return tokens;
-};
-
-/**
- * Extract unique tokens from vault positions
- * @param vaults - Array of user vaults
- * @returns Array of token price inputs for fetching
- */
-export const extractTokensFromVaults = (vaults: UserVaultV2[]): TokenPriceInput[] => {
-  const uniqueTokens = new Set<string>();
-  const tokens: TokenPriceInput[] = [];
-
-  vaults.forEach((vault) => {
-    const tokenAddress = vault.asset;
-    const chainId = vault.networkId;
-    const key = getTokenPriceKey(tokenAddress, chainId);
-
-    if (!uniqueTokens.has(key)) {
-      uniqueTokens.add(key);
-      tokens.push({ address: tokenAddress, chainId });
-    }
-  });
-
-  return tokens;
-};
-
-/**
  * Calculate total USD value from token balances and prices
  * @param balances - Array of token balances
  * @param prices - Map of token prices keyed by address-chainId
@@ -222,7 +178,7 @@ export const calculateUsdValue = (balances: TokenBalance[], prices: Map<string, 
     const priceKey = getTokenPriceKey(balance.tokenAddress, balance.chainId);
     const price = prices.get(priceKey);
 
-    if (price !== undefined && balance.balance > 0n) {
+    if (price !== undefined && Number.isFinite(price) && price > 0 && balance.balance > 0n) {
       // Convert balance to decimal using token decimals
       const balanceDecimal = Number.parseFloat(formatUnits(balance.balance, balance.decimals));
       // Calculate USD value
@@ -394,32 +350,7 @@ export const calculateAssetBreakdown = (
     }
   }
 
-  // Convert to breakdown items with USD values
-  const items: AssetBreakdownItem[] = [];
-  for (const [key, data] of aggregated) {
-    if (data.balance <= 0n) continue;
-
-    const price = prices.get(key) ?? 0;
-    const balance = Number.parseFloat(formatUnits(data.balance, data.decimals));
-    const usdValue = balance * price;
-
-    if (!Number.isFinite(balance) || balance <= 0) continue;
-
-    items.push({
-      symbol: data.symbol,
-      tokenAddress: data.tokenAddress,
-      chainId: data.chainId,
-      balance,
-      price,
-      usdValue,
-      supplyMarketCount: data.supplyMarketCount,
-      vaultCount: data.vaultCount,
-      borrowMarketCount: data.borrowMarketCount,
-    });
-  }
-
-  // Sort by USD value descending
-  return items.sort((a, b) => b.usdValue - a.usdValue);
+  return toBreakdownItems(aggregated, prices);
 };
 
 /**
@@ -456,27 +387,23 @@ export const calculateDebtBreakdown = (positions: MarketPositionWithEarnings[], 
     }
   }
 
-  const items: AssetBreakdownItem[] = [];
-  for (const [key, data] of aggregated) {
-    const price = prices.get(key) ?? 0;
-    const balance = Number.parseFloat(formatUnits(data.balance, data.decimals));
-    const usdValue = balance * price;
-
-    items.push({
-      symbol: data.symbol,
-      tokenAddress: data.tokenAddress,
-      chainId: data.chainId,
-      balance,
-      price,
-      usdValue,
-      supplyMarketCount: data.supplyMarketCount,
-      vaultCount: data.vaultCount,
-      borrowMarketCount: data.borrowMarketCount,
-    });
-  }
-
-  return items.sort((a, b) => b.usdValue - a.usdValue);
+  return toBreakdownItems(aggregated, prices);
 };
+
+function byUsdValue(a: AssetBreakdownItem, b: AssetBreakdownItem) {
+  return (b.usdValue ?? -1) - (a.usdValue ?? -1);
+}
+
+function toBreakdownItems(aggregated: Map<string, AssetBreakdownAggregate>, prices: Map<string, number>): AssetBreakdownItem[] {
+  const items: AssetBreakdownItem[] = [];
+  for (const [key, { balance: rawBalance, decimals, ...asset }] of aggregated) {
+    const balance = Number(formatUnits(rawBalance, decimals));
+    if (!Number.isFinite(balance) || balance <= 0) continue;
+    const price = prices.get(key);
+    items.push({ ...asset, balance, usdValue: price && Number.isFinite(price) && price > 0 ? balance * price : null });
+  }
+  return items.sort(byUsdValue);
+}
 
 /**
  * Current-price portfolio yield: native-token earnings stay pure until this

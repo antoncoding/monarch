@@ -67,6 +67,17 @@ const normalizeTokens = (tokens: TokenPriceInput[]): TokenPriceInput[] => {
   return Array.from(uniqueTokens.values());
 };
 
+export const usePriceCatalog = (enabled: boolean, options?: UseTokenPricesOptions) =>
+  useQuery({
+    queryKey: tokenPriceKeys.catalog,
+    queryFn: fetchPriceCatalog,
+    enabled,
+    staleTime: TOKEN_PRICE_STALE_TIME,
+    gcTime: TOKEN_PRICE_GC_TIME,
+    retry: false,
+    ...options,
+  });
+
 /**
  * Hook to fetch and cache token prices from Morpho API.
  *
@@ -116,15 +127,10 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
     return Array.from(uniqueTokens.values());
   }, [stableTokens]);
 
-  const catalog = useQuery({
-    queryKey: tokenPriceKeys.catalog,
-    queryFn: fetchPriceCatalog,
-    enabled: tokensWithPegRefs.some(({ chainId }) => supportsMorphoApiChainId(chainId)),
-    staleTime: TOKEN_PRICE_STALE_TIME,
-    gcTime: TOKEN_PRICE_GC_TIME,
-    retry: false,
-    ...options,
-  });
+  const catalog = usePriceCatalog(
+    tokensWithPegRefs.some(({ chainId }) => supportsMorphoApiChainId(chainId)),
+    options,
+  );
   const missing = useMemo(() => {
     if (catalog.isPending) return [];
     return tokensWithPegRefs.filter(

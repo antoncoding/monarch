@@ -340,7 +340,8 @@ export default function PortfolioView() {
                 portfolioAnalytics={portfolioAnalytics}
                 isValueLoading={isPricesLoading}
                 isEarningsLoading={isEarningsLoading}
-                valueError={pricesError ?? holdingsError ?? null}
+                pricesError={pricesError}
+                valueError={holdingsError ?? null}
                 earningsError={earningsError}
                 showPortfolioStats={!loading}
               />
