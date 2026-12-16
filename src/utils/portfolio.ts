@@ -1,3 +1,4 @@
+import { getPositionLoanDecimals } from '@/utils/markets';
 import { formatUnits } from 'viem';
 import { getTokenPriceKey, type TokenPriceInput } from '@/data-sources/morpho-api/prices';
 import type { MarketPositionWithEarnings } from './types';
@@ -237,7 +238,7 @@ export const positionsToBalances = (positions: MarketPositionWithEarnings[]): To
     tokenAddress: position.market.loanAsset.address,
     chainId: position.market.morphoBlue.chain.id,
     balance: BigInt(position.state.supplyAssets),
-    decimals: position.market.loanAsset.decimals,
+    decimals: getPositionLoanDecimals(position.market),
   }));
 };
 
@@ -251,7 +252,7 @@ export const positionsToBorrowBalances = (positions: MarketPositionWithEarnings[
     tokenAddress: position.market.loanAsset.address,
     chainId: position.market.morphoBlue.chain.id,
     balance: BigInt(position.state.borrowAssets),
-    decimals: position.market.loanAsset.decimals,
+    decimals: getPositionLoanDecimals(position.market),
   }));
 };
 
@@ -335,7 +336,8 @@ export const calculateAssetBreakdown = (
     const supplyAssets = BigInt(position.state.supplyAssets);
     if (supplyAssets <= 0n) continue;
 
-    const { address, symbol, decimals } = position.market.loanAsset;
+    const { address, symbol } = position.market.loanAsset;
+    const decimals = getPositionLoanDecimals(position.market);
     const chainId = position.market.morphoBlue.chain.id;
     const key = getTokenPriceKey(address, chainId);
     const existing = aggregated.get(key);
@@ -425,7 +427,8 @@ export const calculateDebtBreakdown = (positions: MarketPositionWithEarnings[], 
     const borrowAssets = BigInt(position.state.borrowAssets);
     if (borrowAssets <= 0n) continue;
 
-    const { address, symbol, decimals } = position.market.loanAsset;
+    const { address, symbol } = position.market.loanAsset;
+    const decimals = getPositionLoanDecimals(position.market);
     const chainId = position.market.morphoBlue.chain.id;
     const key = getTokenPriceKey(address, chainId);
     const existing = aggregated.get(key);
@@ -510,7 +513,7 @@ export const calculatePortfolioAnalytics = (
 
     pricedSourceCount += 1;
 
-    const decimals = position.market.loanAsset.decimals;
+    const decimals = getPositionLoanDecimals(position.market);
     const earned = formatSignedUnits(toAmount(position.earned), decimals);
     /*
      * `avgCapital` is averaged only over seconds when this market had supply.

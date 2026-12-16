@@ -1,5 +1,6 @@
 'use client';
 
+import { getPositionLoanDecimals } from '@/utils/markets';
 import { useMemo } from 'react';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip } from 'recharts';
 import { PulseLoader } from 'react-spinners';
@@ -70,7 +71,7 @@ export function YieldAnalysisDistribution({ markets, periodLabel, isLoading = fa
     const toPercent = (value: bigint) => Number((value * 10_000n) / totalWeighted) / 100;
 
     const entries: PieEntry[] = weighted.map(({ position, avgCapital, weightedCapital }, i) => {
-      const decimals = position.market.loanAsset.decimals;
+      const decimals = getPositionLoanDecimals(position.market);
       const avgBalance = formatReadable(Number(formatBalance(avgCapital, decimals)));
       return {
         key: position.market.uniqueKey,

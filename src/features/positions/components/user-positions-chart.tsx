@@ -1,5 +1,6 @@
 'use client';
 
+import { getGroupReportingDecimals } from '@/utils/markets';
 import { useState, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import type { Address } from 'viem';
@@ -421,7 +422,7 @@ function useChartParams(props: UserPositionsChartProps) {
 
       return {
         markets,
-        loanAssetDecimals: groupedPosition.loanAssetDecimals,
+        loanAssetDecimals: getGroupReportingDecimals(groupedPosition),
         loanAssetSymbol: groupedPosition.loanAssetSymbol,
         chainId: chainId as SupportedNetworks,
         startTimestamp,

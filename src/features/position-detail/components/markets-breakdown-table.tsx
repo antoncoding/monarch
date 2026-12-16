@@ -1,5 +1,6 @@
 'use client';
 
+import { getPositionLoanDecimals } from '@/utils/markets';
 import { useMemo } from 'react';
 import { formatUnits } from 'viem';
 import { PulseLoader } from 'react-spinners';
@@ -56,7 +57,7 @@ function MarketRow({
   totalWeightedCapital,
 }: MarketRowProps) {
   const market = position.market;
-  const loanDecimals = market.loanAsset.decimals;
+  const loanDecimals = getPositionLoanDecimals(market);
   const supplyAmount = Number(formatUnits(BigInt(position.state.supplyAssets), loanDecimals));
   const earned = position.earned ? BigInt(position.earned) : 0n;
   const totalDeposits = position.totalDeposits ? BigInt(position.totalDeposits) : 0n;

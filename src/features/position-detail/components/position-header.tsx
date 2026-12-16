@@ -1,5 +1,6 @@
 'use client';
 
+import { getGroupReportingDecimals } from '@/utils/markets';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { ChevronDownIcon } from '@radix-ui/react-icons';
@@ -93,7 +94,9 @@ export function PositionHeader({
   // Calculate total earnings
   const totalEarnings = groupedPosition ? getGroupedEarnings(groupedPosition) : 0n;
   const earningsFormatted =
-    groupedPosition && totalEarnings > 0n ? formatReadable(Number(formatBalance(totalEarnings, groupedPosition.loanAssetDecimals))) : null;
+    groupedPosition && totalEarnings > 0n
+      ? formatReadable(Number(formatBalance(totalEarnings, getGroupReportingDecimals(groupedPosition))))
+      : null;
 
   return (
     <div className="mt-3 mb-6 space-y-4">

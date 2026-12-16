@@ -1,3 +1,4 @@
+import { getPositionLoanDecimals, getGroupReportingDecimals } from '@/utils/markets';
 import { Fragment, useMemo, useState } from 'react';
 import { Tooltip } from '@/components/ui/tooltip';
 import { IconSwitch } from '@/components/ui/icon-switch';
@@ -214,7 +215,7 @@ function GroupedSupplyRateCell({
     const weightedCampaigns: SimplifiedCampaign[] = [];
 
     for (const position of groupedPosition.markets) {
-      const suppliedAmount = Number(position.state.supplyAssets) / 10 ** position.market.loanAsset.decimals;
+      const suppliedAmount = Number(position.state.supplyAssets) / 10 ** getPositionLoanDecimals(position.market);
       if (suppliedAmount <= 0) continue;
 
       const market = position.market;
@@ -325,7 +326,7 @@ function SuppliedMarketPositionsTable({
           const chainId = position.market.morphoBlue.chain.id;
           const rowKey = `${rowAccount}-${position.market.uniqueKey}-${chainId}`;
           const hasActiveSupply = hasActiveSupplyPosition(position);
-          const suppliedAmount = Number(position.state.supplyAssets) / 10 ** position.market.loanAsset.decimals;
+          const suppliedAmount = Number(position.state.supplyAssets) / 10 ** getPositionLoanDecimals(position.market);
           const earned = BigInt(position.earned ?? '0');
 
           return (
@@ -414,7 +415,7 @@ function SuppliedMarketPositionsTable({
                 <div className="flex items-center justify-center gap-2">
                   <InterestAccruedDisplay
                     earnings={earned}
-                    assetDecimals={position.market.loanAsset.decimals}
+                    assetDecimals={getPositionLoanDecimals(position.market)}
                     assetSymbol={position.market.loanAsset.symbol}
                     assetAddress={position.market.loanAsset.address}
                     chainId={chainId}
@@ -523,8 +524,8 @@ export function SuppliedMorphoBlueGroupedTable({
           return bActive ? 1 : -1;
         }
 
-        const aSupply = Number(a.state.supplyAssets) / 10 ** a.market.loanAsset.decimals;
-        const bSupply = Number(b.state.supplyAssets) / 10 ** b.market.loanAsset.decimals;
+        const aSupply = Number(a.state.supplyAssets) / 10 ** getPositionLoanDecimals(a.market);
+        const bSupply = Number(b.state.supplyAssets) / 10 ** getPositionLoanDecimals(b.market);
         if (aSupply !== bSupply) {
           return bSupply - aSupply;
         }
@@ -771,7 +772,7 @@ export function SuppliedMorphoBlueGroupedTable({
                         <div className="flex items-center justify-center gap-2">
                           <InterestAccruedDisplay
                             earnings={earnings}
-                            assetDecimals={groupedPosition.loanAssetDecimals}
+                            assetDecimals={getGroupReportingDecimals(groupedPosition)}
                             assetSymbol={groupedPosition.loanAsset}
                             assetAddress={groupedPosition.loanAssetAddress}
                             chainId={groupedPosition.chainId}

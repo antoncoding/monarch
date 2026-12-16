@@ -1,5 +1,6 @@
 'use client';
 
+import { getPositionLoanDecimals } from '@/utils/markets';
 import { useMemo, useState } from 'react';
 import { now, getLocalTimeZone, type ZonedDateTime } from '@internationalized/date';
 import moment from 'moment';
@@ -394,7 +395,7 @@ export function HistoryTab({
                       <div className="flex items-center justify-end gap-1.5 text-sm">
                         <span>
                           {sign}
-                          {formatReadable(Number(formatUnits(BigInt(tx.data.assets), market.loanAsset.decimals)))}
+                          {formatReadable(Number(formatUnits(BigInt(tx.data.assets), getPositionLoanDecimals(market))))}
                         </span>
                         <TokenIcon
                           address={market.loanAsset.address}
