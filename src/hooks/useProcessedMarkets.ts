@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { supportsMorphoApiChainId } from '@/config/dataSources';
 import { useMorphoWhitelistStatusQuery } from '@/hooks/queries/useMorphoWhitelistStatusQuery';
 import { useMarketsQuery } from '@/hooks/queries/useMarketsQuery';
 import { useUsdEnrichedMarkets } from '@/hooks/useUsdEnrichedMarkets';
@@ -83,7 +84,15 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
     refetchOnWindowFocus: options?.marketsRefetchOnWindowFocus,
     includeUnknownTokens: options?.includeUnknownTokens,
   });
-  const { whitelistLookup, supplyingVaultsLookup, availableWhitelistChainIds } = useMorphoWhitelistStatusQuery({
+  const {
+    whitelistLookup,
+    supplyingVaultsLookup,
+    availableWhitelistChainIds,
+    vaultError,
+    refetchVaults,
+    isError: listingsFailed,
+    refetch: refetchListings,
+  } = useMorphoWhitelistStatusQuery({
     enabled: enabled && enableMorphoMetadata,
   });
   const customBlacklistedMarkets = useBlacklistedMarkets((state) => state.customBlacklistedMarkets);
@@ -115,9 +124,12 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
     const withMergedMorphoMetadata = rawMarketsFromQuery.map((market) => {
       const marketIdentityKey = getMarketIdentityKey(market.morphoBlue.chain.id, market.uniqueKey);
       const cachedWhitelisted = whitelistLookup.get(marketIdentityKey);
-      const cachedSupplyingVaults = supplyingVaultsLookup.get(marketIdentityKey);
-      const nextWhitelisted = cachedWhitelisted ?? market.whitelisted;
-      const nextSupplyingVaults = cachedSupplyingVaults ?? market.supplyingVaults;
+      const nextWhitelisted = availableWhitelistChainIds.has(market.morphoBlue.chain.id) ? cachedWhitelisted === true : market.whitelisted;
+      // Only a loaded directory can confirm that the last allocation was removed.
+      const nextSupplyingVaults =
+        supplyingVaultsLookup && supportsMorphoApiChainId(market.morphoBlue.chain.id)
+          ? (supplyingVaultsLookup.get(marketIdentityKey) ?? [])
+          : market.supplyingVaults;
 
       if (nextWhitelisted === market.whitelisted && hasSameSupplyingVaults(market.supplyingVaults, nextSupplyingVaults)) {
         return market;
@@ -158,9 +170,21 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
       rawMarketsUnfiltered,
       allMarkets: enriched,
     };
-  }, [rawMarketsFromQuery, allBlacklistedMarketKeys, allBlacklistedAssetKeys, whitelistLookup, supplyingVaultsLookup]);
+  }, [
+    rawMarketsFromQuery,
+    allBlacklistedMarketKeys,
+    allBlacklistedAssetKeys,
+    whitelistLookup,
+    supplyingVaultsLookup,
+    availableWhitelistChainIds,
+  ]);
 
-  const { markets: allMarketsWithUsd, isLoading: isUsdEnrichmentLoading } = useUsdEnrichedMarkets(processedData.allMarkets, {
+  const {
+    markets: allMarketsWithUsd,
+    isLoading: isUsdEnrichmentLoading,
+    priceError,
+    refetchPrices,
+  } = useUsdEnrichedMarkets(processedData.allMarkets, {
     enabled: enabled && enableUsdEnrichment,
   });
 
@@ -182,6 +206,12 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
     markets, // Computed from setting (backward compatible with old context)
     dataUpdatedAt,
     isUsdEnrichmentLoading,
+    priceError,
+    refetchPrices,
+    listingsFailed,
+    refetchListings,
+    vaultError,
+    refetchVaults,
     loading: isLoading,
     isRefetching,
     error,

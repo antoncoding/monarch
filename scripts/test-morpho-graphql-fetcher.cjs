@@ -137,3 +137,115 @@ test('rate-limit cooldown still works when browser storage is unavailable', asyn
   await morphoGraphqlFetcher(query, {});
   assert.equal(calls, 2);
 });
+
+test('opaque preflight errors pause queued GraphQL across tabs while REST stays available', async (t) => {
+  const original = globalThis.document;
+  globalThis.document = { visibilityState: 'visible' };
+  t.after(() => {
+    globalThis.document = original;
+  });
+  const disk = new Map();
+  t.mock.method(storage, 'getItem', (key) => disk.get(key) ?? null);
+  t.mock.method(storage, 'setItem', (key, v) => disk.set(key, v));
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const get = t.mock.method(globalThis, 'fetch', async () => {
+    throw new TypeError('Failed to fetch');
+  });
+  const failed = await Promise.allSettled([1, 2, 3].map((i) => morphoGraphqlFetcher(query, { i })));
+  assert.ok(failed.every((r) => r.status === 'rejected' && r.reason instanceof TypeError));
+  delete require.cache[require.resolve('../src/data-sources/morpho-api/fetchers')];
+  const reloaded = require('../src/data-sources/morpho-api/fetchers');
+  await assert.rejects(reloaded.morphoGraphqlFetcher(query, {}), /temporarily unreachable/);
+  assert.equal(get.mock.callCount(), 1);
+  get.mock.mockImplementation(async () => Response.json({ data: { value: 1 } }));
+  await reloaded.morphoReadApiFetcher('/v0/blue/markets', new URLSearchParams());
+  now += 31000;
+  await reloaded.morphoGraphqlFetcher(query, {});
+  assert.equal(get.mock.callCount(), 3);
+});
+
+test('the browser read budget spans tabs, both endpoints and reloads, and expires on a rolling window', async (t) => {
+  const original = globalThis.document;
+  globalThis.document = { visibilityState: 'visible' };
+  t.after(() => {
+    globalThis.document = original;
+  });
+  let now = Date.now() + 60000;
+  t.mock.method(Date, 'now', () => now);
+  const disk = new Map([['monarch_morpho_starts_v1', JSON.stringify([now - 599999, ...new Array(348).fill(now)])]]);
+  t.mock.method(storage, 'getItem', (key) => disk.get(key) ?? null);
+  t.mock.method(storage, 'setItem', (key, value) => disk.set(key, value));
+  const get = t.mock.method(globalThis, 'fetch', async () => Response.json({ data: { value: 1 } }));
+  await morphoGraphqlFetcher(query, {});
+  delete require.cache[require.resolve('../src/data-sources/morpho-api/fetchers')];
+  const tab = require('../src/data-sources/morpho-api/fetchers');
+  await assert.rejects(tab.morphoReadApiFetcher('/v0/blue/markets', new URLSearchParams()), /browser request limit/);
+  assert.equal(get.mock.callCount(), 1);
+  now += 2;
+  await tab.morphoReadApiFetcher('/v0/blue/markets', new URLSearchParams());
+  assert.equal(get.mock.callCount(), 2);
+});
+
+function browserWithLock(t, beforeGrant) {
+  const previous = globalThis.document;
+  const page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  globalThis.document = page;
+  const disk = new Map();
+  t.mock.method(storage, 'getItem', (key) => disk.get(key) ?? null);
+  t.mock.method(storage, 'setItem', (key, value) => disk.set(key, value));
+  const get = t.mock.method(globalThis, 'fetch', async () => Response.json({ data: { value: 1 } }));
+  const navigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const locks = {
+    async request(_, grant) {
+      await beforeGrant(disk, page);
+      return grant();
+    },
+  };
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { locks } });
+  t.after(() => {
+    globalThis.document = previous;
+    if (navigator) Object.defineProperty(globalThis, 'navigator', navigator);
+    else Reflect.deleteProperty(globalThis, 'navigator');
+  });
+  delete require.cache[require.resolve('../src/data-sources/morpho-api/fetchers')];
+  const tab = require('../src/data-sources/morpho-api/fetchers');
+  return { tab, get, disk, page };
+}
+
+test('a shared 429 during lock contention prevents REST dispatch and budget consumption', async (t) => {
+  const { tab, get, disk } = browserWithLock(t, (store) => store.set('monarch_morpho_rate_limit_until', String(Date.now() + 30000)));
+  await assert.rejects(tab.morphoReadApiFetcher('/v0/blue/markets', new URLSearchParams()), /429 rate limit cooldown/);
+  assert.equal(get.mock.callCount(), 0);
+  assert.ok(!disk.has('monarch_morpho_starts_v1'));
+});
+
+test('an opaque preflight failure in another tab during lock contention blocks GraphQL', async (t) => {
+  const { tab, get } = browserWithLock(t, (store) => store.set('monarch_morpho_graphql_network_backoff_until', String(Date.now() + 30000)));
+  await assert.rejects(tab.morphoGraphqlFetcher(query, {}), /temporarily unreachable/);
+  assert.equal(get.mock.callCount(), 0);
+});
+
+test('a GraphQL read superseded while waiting for the lock never sends', async (t) => {
+  const controller = new AbortController();
+  const { tab, get } = browserWithLock(t, () => controller.abort());
+  await assert.rejects(tab.morphoGraphqlFetcher(query, {}, { signal: controller.signal }), { name: 'AbortError' });
+  assert.equal(get.mock.callCount(), 0);
+});
+
+test('a tab hidden while waiting for the lock waits for visibility and reserves once', async (t) => {
+  let first = true;
+  const { tab, get, disk, page } = browserWithLock(t, () => {
+    if (first) page.visibilityState = 'hidden';
+    first = false;
+  });
+  const read = tab.morphoGraphqlFetcher(query, {});
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(get.mock.callCount(), 0);
+  assert.ok(!disk.has('monarch_morpho_starts_v1'));
+  page.visibilityState = 'visible';
+  page.dispatchEvent(new Event('visibilitychange'));
+  await read;
+  assert.equal(get.mock.callCount(), 1);
+  assert.equal(JSON.parse(disk.get('monarch_morpho_starts_v1')).length, 1);
+});

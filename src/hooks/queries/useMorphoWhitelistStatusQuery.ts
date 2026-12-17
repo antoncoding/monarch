@@ -1,19 +1,17 @@
+import { canRefreshPages, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
+import { MORPHO_API_SUPPORTED_NETWORKS } from '@/config/dataSources';
 import { useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import {
-  fetchAllMorphoMarketMetadata,
-  type MorphoMarketMetadataRefresh,
-  type MorphoWhitelistStatusRefresh,
-} from '@/data-sources/morpho-api/market-whitelist-status';
+import { fetchListedMarkets, type MorphoWhitelistStatusRefresh } from '@/data-sources/morpho-api/market-whitelist-status';
+import { useAllMorphoVaultsQuery } from './useAllMorphoVaultsQuery';
 import { usePersistedApiResponse } from '@/hooks/usePersistedApiResponse';
 import { getMarketIdentityKey } from '@/utils/market-identity';
 import { createPersistedApiResponseKey } from '@/utils/persistedApiResponseCache';
 import { useMarketWhitelistFlags } from '@/stores/useMarketWhitelistFlags';
 
 const EMPTY_LOOKUP = new Map<string, boolean>();
-const EMPTY_SUPPLYING_VAULTS_LOOKUP = new Map<string, { address: string }[]>();
 const MORPHO_MARKET_METADATA_STALE_TIME = 5 * 60 * 1000;
-const MORPHO_MARKET_METADATA_CACHE_KEY = createPersistedApiResponseKey('morpho-market-metadata:v1', []);
+const MORPHO_MARKET_METADATA_CACHE_KEY = createPersistedApiResponseKey('morpho-market-listings:v2', []);
 export const MORPHO_MARKET_METADATA_QUERY_KEY = ['morpho-market-metadata'] as const;
 
 type UseMorphoWhitelistStatusQueryOptions = {
@@ -21,16 +19,6 @@ type UseMorphoWhitelistStatusQueryOptions = {
   refetchInterval?: number | false;
   refetchOnWindowFocus?: boolean;
 };
-
-const toWhitelistRefreshes = (refreshes: MorphoMarketMetadataRefresh[]): MorphoWhitelistStatusRefresh[] =>
-  refreshes.map(({ network, metadata }) => ({
-    network,
-    statuses: metadata.map(({ chainId, uniqueKey, listed }) => ({
-      chainId,
-      uniqueKey,
-      listed,
-    })),
-  }));
 
 export const useMorphoWhitelistStatusQuery = (options?: UseMorphoWhitelistStatusQueryOptions) => {
   const enabled = options?.enabled ?? true;
@@ -40,16 +28,18 @@ export const useMorphoWhitelistStatusQuery = (options?: UseMorphoWhitelistStatus
     entry: cachedMetadata,
     isReady: isPersistedCacheReady,
     write: writeCachedMetadata,
-  } = usePersistedApiResponse<MorphoMarketMetadataRefresh[]>(MORPHO_MARKET_METADATA_CACHE_KEY);
+  } = usePersistedApiResponse<MorphoWhitelistStatusRefresh[]>(MORPHO_MARKET_METADATA_CACHE_KEY);
 
   const query = useQuery({
     queryKey: isPersistedCacheReady ? MORPHO_MARKET_METADATA_QUERY_KEY : [...MORPHO_MARKET_METADATA_QUERY_KEY, 'persisted-cache-loading'],
-    queryFn: fetchAllMorphoMarketMetadata,
-    enabled: enabled && isPersistedCacheReady,
+    queryFn: fetchListedMarkets,
+    ...paginatedQueryOptions,
+    // A second observer can finish cache hydration after a first-load error.
+    // That disabled-to-enabled transition bypasses React Query's mount policy.
+    enabled: enabled && isPersistedCacheReady && canRefreshPages,
     staleTime: MORPHO_MARKET_METADATA_STALE_TIME,
     refetchInterval: enabled ? (options?.refetchInterval ?? MORPHO_MARKET_METADATA_STALE_TIME) : false,
-    refetchOnMount: true,
-    refetchOnWindowFocus: enabled ? (options?.refetchOnWindowFocus ?? true) : false,
+    refetchOnWindowFocus: enabled && options?.refetchOnWindowFocus !== false ? canRefreshPages : false,
     initialData: enabled ? cachedMetadata?.data : undefined,
     initialDataUpdatedAt: enabled ? cachedMetadata?.updatedAt : undefined,
   });
@@ -72,7 +62,7 @@ export const useMorphoWhitelistStatusQuery = (options?: UseMorphoWhitelistStatus
       return;
     }
 
-    replaceNetworks(toWhitelistRefreshes(query.data));
+    replaceNetworks(query.data);
   }, [query.data, replaceNetworks]);
 
   const whitelistLookup = useMemo(() => {
@@ -100,33 +90,42 @@ export const useMorphoWhitelistStatusQuery = (options?: UseMorphoWhitelistStatus
     return new Set(Object.keys(flagsByNetwork).map((network) => Number(network)));
   }, [flagsByNetwork]);
 
+  // The listing comes from REST. Observe allocations here, but let the
+  // Trusted By column, settings and identity views request the catalog.
+  const {
+    data: vaults,
+    error: vaultError,
+    incomplete: allocationsIncomplete,
+    refetch: refetchVaults,
+  } = useAllMorphoVaultsQuery({ enabled: false });
   const supplyingVaultsLookup = useMemo(() => {
-    if (!query.data || query.data.length === 0) {
-      return EMPTY_SUPPLYING_VAULTS_LOOKUP;
-    }
-
+    if (!vaults) return undefined;
     const lookup = new Map<string, { address: string }[]>();
-
-    query.data.forEach(({ metadata }) => {
-      metadata.forEach((market) => {
-        lookup.set(getMarketIdentityKey(market.chainId, market.uniqueKey), market.supplyingVaults);
-      });
-    });
-
-    if (lookup.size === 0) {
-      return EMPTY_SUPPLYING_VAULTS_LOOKUP;
+    // A configured allocation still counts when its current balance is zero.
+    for (const vault of vaults) {
+      for (const marketId of vault.marketIds ?? []) {
+        const key = getMarketIdentityKey(vault.chainId, marketId);
+        const suppliers = lookup.get(key) ?? [];
+        suppliers.push({ address: vault.address });
+        lookup.set(key, suppliers);
+      }
     }
-
     return lookup;
-  }, [query.data]);
+  }, [vaults]);
 
   return {
     whitelistLookup,
     supplyingVaultsLookup,
+    vaultError: vaultError ?? allocationsIncomplete,
+    refetchVaults,
     availableWhitelistChainIds,
-    isLoading: enabled && (!isPersistedCacheReady || (query.isLoading && whitelistLookup.size === 0 && supplyingVaultsLookup.size === 0)),
+    isLoading: enabled && (!isPersistedCacheReady || (query.isLoading && whitelistLookup.size === 0)),
     isFetching: query.isFetching,
-    isError: query.isError || query.isRefetchError || query.failureCount > 0,
+    isError:
+      query.isError ||
+      query.isRefetchError ||
+      query.failureCount > 0 ||
+      (!!query.data && query.data.length < MORPHO_API_SUPPORTED_NETWORKS.length),
     error: query.error,
     refetch: query.refetch,
   };

@@ -25,21 +25,7 @@ type MorphoUserMarketPositionApiResponse = {
 type MorphoUserPositionMarketsApiResponse = {
   data?: {
     marketPositions?: {
-      items?: {
-        state?: {
-          supplyShares?: string | number | null;
-          borrowShares?: string | number | null;
-          collateral?: string | number | null;
-        } | null;
-        market?: {
-          uniqueKey?: string;
-          morphoBlue?: {
-            chain?: {
-              id?: number;
-            };
-          };
-        } | null;
-      }[];
+      items?: (RawPositionMarketItem | null)[];
       pageInfo?: {
         countTotal: number;
       };
@@ -101,10 +87,11 @@ const hasNonZeroPositionState = (state: ValidPositionMarketItem['state']): boole
 };
 
 const appendPositionMarkets = (
-  items: RawPositionMarketItem[] | undefined,
+  items: (RawPositionMarketItem | null)[],
   positionMarkets: Map<string, { marketUniqueKey: string; chainId: number }>,
 ): void => {
-  for (const item of items ?? []) {
+  for (const item of items) {
+    if (!item) continue;
     const market = item.market;
     if (!market?.uniqueKey || market.morphoBlue?.chain?.id === undefined) {
       continue;
@@ -170,6 +157,7 @@ export const fetchMorphoUserPositionMarkets = async (
 export const fetchMorphoUserPositionMarketsForNetworks = async (
   userAddress: string,
   networks: SupportedNetworks[],
+  signal?: AbortSignal,
 ): Promise<{ marketUniqueKey: string; chainId: number }[]> => {
   const morphoApiNetworks = networks.filter((network) => supportsMorphoApi(network));
   if (morphoApiNetworks.length === 0) {
@@ -177,42 +165,27 @@ export const fetchMorphoUserPositionMarketsForNetworks = async (
   }
 
   const positionMarkets = new Map<string, { marketUniqueKey: string; chainId: number }>();
-  const firstResult = await morphoGraphqlFetcher<MorphoUserPositionMarketsApiResponse>(userPositionMarketsQuery, {
-    address: userAddress.toLowerCase(),
-    chainIds: morphoApiNetworks,
-    first: MORPHO_POSITION_MARKETS_PAGE_SIZE,
-    skip: 0,
-  });
-
-  if (!firstResult) {
-    return Array.from(positionMarkets.values());
-  }
-
-  const firstItems = firstResult.data?.marketPositions?.items ?? [];
-  const totalCount = firstResult.data?.marketPositions?.pageInfo?.countTotal ?? 0;
-  appendPositionMarkets(firstItems, positionMarkets);
-
-  const remainingOffsets: number[] = [];
-  for (let skip = firstItems.length; skip < totalCount; skip += MORPHO_POSITION_MARKETS_PAGE_SIZE) {
-    remainingOffsets.push(skip);
-  }
-
-  const remainingResults = await Promise.all(
-    remainingOffsets.map((skip) =>
-      morphoGraphqlFetcher<MorphoUserPositionMarketsApiResponse>(userPositionMarketsQuery, {
+  let skip = 0;
+  for (;;) {
+    const result = await morphoGraphqlFetcher<MorphoUserPositionMarketsApiResponse>(
+      userPositionMarketsQuery,
+      {
         address: userAddress.toLowerCase(),
         chainIds: morphoApiNetworks,
         first: MORPHO_POSITION_MARKETS_PAGE_SIZE,
         skip,
-      }),
-    ),
-  );
-
-  for (const result of remainingResults) {
-    appendPositionMarkets(result?.data?.marketPositions?.items, positionMarkets);
+      },
+      { signal },
+    );
+    if (result === null && skip === 0) return [];
+    const { items, pageInfo } = result?.data?.marketPositions ?? {};
+    if (!Array.isArray(items) || !pageInfo || !Number.isInteger(pageInfo.countTotal) || (!items.length && skip < pageInfo.countTotal)) {
+      throw new Error('Incomplete Morpho position markets page');
+    }
+    appendPositionMarkets(items, positionMarkets);
+    skip += items.length;
+    if (skip >= pageInfo.countTotal) return Array.from(positionMarkets.values());
   }
-
-  return Array.from(positionMarkets.values());
 };
 
 /**

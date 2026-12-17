@@ -63,24 +63,9 @@ type FlowEventsVariables = {
 const toTimestamp = (value: string | number): number => (typeof value === 'number' ? value : Number.parseInt(value, 10));
 
 const fetchFlowEventsResponse = async <T extends MonarchFlowEventsResponse>(query: string, variables: FlowEventsVariables): Promise<T> => {
-  const controller = new AbortController();
-  const timeoutId = globalThis.setTimeout(() => {
-    controller.abort();
-  }, MONARCH_MARKET_FLOW_EVENTS_TIMEOUT_MS);
-
-  try {
-    return await monarchGraphqlFetcher<T>(query, variables, {
-      signal: controller.signal,
-    });
-  } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') {
-      throw new Error(`Monarch market flow events request timed out after ${MONARCH_MARKET_FLOW_EVENTS_TIMEOUT_MS}ms`);
-    }
-
-    throw error;
-  } finally {
-    globalThis.clearTimeout(timeoutId);
-  }
+  return await monarchGraphqlFetcher<T>(query, variables, {
+    timeoutMs: MONARCH_MARKET_FLOW_EVENTS_TIMEOUT_MS,
+  });
 };
 
 const mapFlowRows = (rows: MonarchFlowEventRow[], eventType: MarketFlowEventType, direction: MarketFlowDirection): MarketFlowEvent[] =>

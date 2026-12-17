@@ -1,6 +1,6 @@
+import { fetchMonarchData } from '@/data-sources/monarch-api/fetchers';
+import { canRefreshPages, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { useQuery } from '@tanstack/react-query';
-import { useDeferredQueryEnable } from '@/hooks/useDeferredQueryEnable';
-import { getMonarchApiAuthHeaders } from '@/utils/monarchApiAuth';
 import { DATA_API_BASE_URL } from '@/utils/urls';
 
 export type AssetRiskEntry = {
@@ -31,25 +31,14 @@ const ASSET_RISK_REFRESH_MS = 15 * 60 * 1000;
 
 const getAssetRiskResponseKey = (address: string, chainId: number): string => `${chainId}:${address.toLowerCase()}`;
 
-const fetchAssetRisk = async (chainId: number): Promise<AssetRiskResponse> => {
-  const response = await fetch(`${DATA_API_BASE_URL}/v1/risk/assets?chain_id=${chainId}`, {
-    headers: getMonarchApiAuthHeaders(),
-  });
-
-  if (!response.ok) {
-    throw new Error('Failed to fetch asset risk data');
-  }
-
-  return response.json();
-};
-
 export const useAssetRiskEntry = (address: string, chainId: number, enabled = true) => {
-  const queryEnabled = useDeferredQueryEnable(enabled, true, 2000);
   const query = useQuery({
     queryKey: ['asset-risk', chainId],
-    queryFn: () => fetchAssetRisk(chainId),
+    ...paginatedQueryOptions,
+    queryFn: ({ signal }) => fetchMonarchData<AssetRiskResponse>(`/v1/risk/assets?chain_id=${chainId}`, { signal, timeoutMs: 15_000 }),
     staleTime: ASSET_RISK_REFRESH_MS,
-    enabled: queryEnabled && Boolean(DATA_API_BASE_URL),
+    enabled: enabled && Boolean(DATA_API_BASE_URL) && canRefreshPages,
+    gcTime: ASSET_RISK_REFRESH_MS,
   });
 
   return {

@@ -61,7 +61,7 @@ RootLayout
 └── ModalRenderer
 ```
 
-`DataPrefetcher` warms token metadata for product routes. Market views load whitelist metadata only when they consume it. The registry combines bundled and Pendle tokens with explicitly listed deployments from Monarch data-api’s `GET /v1/tokens/listed`. The client caches the catalog in IndexedDB. Hide Unknown Tokens uses available recognized deployments while providers load or fail. The optional Robinhood Stock Token catalog loads after the registry inputs settle. The market registry keeps the indexed Robinhood rows so newly recognized markets can appear without fetching the registry again. The standalone analysis route manages its own data dependencies.
+`DataPrefetcher` warms token metadata for product routes. Market views load whitelist metadata only when they consume it. The registry combines bundled and Pendle tokens with explicitly listed deployments from Monarch data-api’s `GET /v1/tokens/listed`. The client caches the catalog in IndexedDB. Unknown-token lookups share cache fills. Above 400 missing identities the client checks the cached `GET /v1/tokens/metadata` snapshot before sending sequential POSTs of up to 200 chain/address pairs. A valid POST omission is retried after 30 minutes. Errors retain earlier metadata without being cached as absence. Monarch data API reads share a visibility-aware queue and a Retry-After deadline independent of the indexer and Morpho. Token risk snapshots are requested when their tooltips open. Hide Unknown Tokens uses available recognized deployments while providers load or fail. The optional Robinhood Stock Token catalog loads after the registry inputs settle. The market registry keeps the indexed Robinhood rows so newly recognized markets can appear without fetching the registry again. The standalone analysis route manages its own data dependencies.
 
 ---
 
@@ -218,7 +218,7 @@ Market metrics: external data API via `/v1/markets/metrics`
 | Market historical chart series | Monarch GraphQL → Morpho API | 5 min stale | `useMarketHistoricalData` |
 | User positions | Monarch position discovery/lifetime supply aggregates + on-chain snapshots + market registry from `useProcessedMarkets` | 5 min | `useUserPositions` |
 | User transaction history | Monarch GraphQL → Morpho API (`assetIds` queries still skip Monarch) | 60s | `useUserTransactionsQuery` |
-| Vaults list | Morpho API | 5 min | `useAllMorphoVaultsQuery` |
+| Listed V1 vaults and allocations | Morpho API | On demand for labels and trusted vaults, 30 min stale, no polling or focus/reconnect refresh | `useAllMorphoVaultsQuery` |
 | User V2 vault metadata/holdings | Monarch GraphQL + Morpho REST holder discovery + on-chain enrichment | 60s | `useUserVaultsV2Query` |
 | Vault detail/settings metadata | Monarch GraphQL + narrow RPC fallback | 30s | `useVaultV2Data` |
 | Vault detail native-yield/deposits/share-price history | Morpho Vault V2 historical state → archive RPC fallback for deposits and share price | 5 min stale | `useVaultHistoryQuery` |

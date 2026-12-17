@@ -82,6 +82,9 @@ export const marketsFragment = `
   }
 `;
 
+// Morpho caps selector_in separately from unfiltered pagination.
+export const MORPHO_MARKET_SELECTOR_LIMIT = 100;
+
 export const marketsQuery = `
   query getMarkets($first: Int, $skip: Int, $where: MarketFilters) {
     markets(first: $first, skip: $skip, where: $where) {
@@ -154,28 +157,6 @@ export const marketsQuery = `
     warnings {
       type
       level
-    }
-  }
-`;
-
-export const marketsWhitelistStatusQuery = `
-  query getMarketsWhitelistStatus($first: Int, $skip: Int, $where: MarketFilters) {
-    markets(first: $first, skip: $skip, where: $where) {
-      items {
-        uniqueKey: marketId
-        listed
-        supplyingVaults {
-          address
-        }
-        morphoBlue {
-          chain {
-            id
-          }
-        }
-      }
-      pageInfo {
-        countTotal
-      }
     }
   }
 `;
@@ -534,20 +515,12 @@ export const marketBorrowersQuery = `
   }
 `;
 
-export const assetPricesQuery = `
-  query getAssetPrices($where: AssetsFilters) {
-    assets(where: $where) {
-      items {
-        address
-        symbol
-        decimals
-        chain {
-          id
-        }
-        price(maxLag: 24) {
-          usd
-        }
-      }
-    }
-  }
-`;
+export const assetPricesQuery = (aliases: string[]) => {
+  const params = aliases.map((alias) => `$${alias}: AssetsFilters!`);
+  const fields = aliases.map(
+    (alias) => `${alias}: assets(first: 100, where: $${alias}) {
+    items { address chain { id } price(maxLag: 24) { usd } }
+  }`,
+  );
+  return `query getAssetPrices(${params.join(', ')}) { ${fields.join(' ')} }`;
+};

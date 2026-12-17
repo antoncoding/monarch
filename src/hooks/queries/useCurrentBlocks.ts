@@ -1,22 +1,23 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCustomRpcContext } from '@/components/providers/CustomRpcProvider';
 import type { SupportedNetworks } from '@/utils/networks';
-import { getClient } from '@/utils/rpc';
+import { getAnalyticsClient } from '@/utils/rpc';
 
 export const useCurrentBlocks = (chainIds: SupportedNetworks[]) => {
   const { customRpcUrls } = useCustomRpcContext();
 
   return useQuery({
     queryKey: ['current-blocks', chainIds],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const blocks: Record<number, number> = {};
       await Promise.all(
         chainIds.map(async (chainId) => {
           try {
-            const client = getClient(chainId, customRpcUrls[chainId]);
+            const client = getAnalyticsClient(chainId, customRpcUrls[chainId], signal);
             const blockNumber = await client.getBlockNumber();
             blocks[chainId] = Number(blockNumber);
           } catch (error) {
+            signal.throwIfAborted();
             console.error(`Failed to get current block for chain ${chainId}:`, error);
           }
         }),

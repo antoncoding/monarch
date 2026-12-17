@@ -1,3 +1,4 @@
+import { canRefreshPages, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { useQuery } from '@tanstack/react-query';
 import type { Address } from 'viem';
 import { useConnection } from 'wagmi';
@@ -28,7 +29,9 @@ async function fetchAndProcessVaults({
   userAddress,
   includePositions,
   customRpcUrls,
+  signal,
 }: {
+  signal: AbortSignal;
   includePositions: boolean;
   customRpcUrls: CustomRpcUrls;
   includeApy: boolean;
@@ -37,6 +40,7 @@ async function fetchAndProcessVaults({
   userAddress: Address;
 }): Promise<UserVaultV2[]> {
   const positions = includePositions ? await fetchUserVaultV2PositionReferences(userAddress) : undefined;
+  signal.throwIfAborted();
   const validVaults = filterValidVaults(await fetchUserVaultV2DetailsAllNetworks(userAddress, positions));
 
   if (validVaults.length === 0) {
@@ -48,6 +52,7 @@ async function fetchAndProcessVaults({
         validVaults.map((vault) => ({ address: vault.address as Address, networkId: vault.networkId })),
         userAddress,
         customRpcUrls,
+        signal,
       )
     : new Map<string, bigint>();
   const visibleVaults = includePositions
@@ -57,7 +62,9 @@ async function fetchAndProcessVaults({
 
   // Do not fetch historical share prices for positions the user has exited.
   const [yieldSnapshotsByVault, totalAssetsByVault] = await Promise.all([
-    includeApy ? fetchVaultYieldSnapshots({ vaults: vaultReads, customRpcUrls }) : Promise.resolve(new Map<string, VaultYieldSnapshot>()),
+    includeApy
+      ? fetchVaultYieldSnapshots({ vaults: vaultReads, customRpcUrls, signal })
+      : Promise.resolve(new Map<string, VaultYieldSnapshot>()),
     includeTotalAssets ? fetchVaultTotalAssets(vaultReads, customRpcUrls) : Promise.resolve(new Map<string, bigint>()),
   ]);
 
@@ -110,7 +117,7 @@ export const useUserVaultsV2Query = (options: UseUserVaultsV2Options = {}) => {
 
   return useQuery<UserVaultV2[], Error>({
     queryKey: ['user-vaults-v2', userAddress, { includePositions, includeApy, includeBalances, includeTotalAssets }, customRpcUrls],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!userAddress) {
         return [];
       }
@@ -121,11 +128,13 @@ export const useUserVaultsV2Query = (options: UseUserVaultsV2Options = {}) => {
         includeTotalAssets,
         userAddress,
         includePositions,
+        signal,
         customRpcUrls,
       });
     },
     enabled: enabled && Boolean(userAddress),
     staleTime: 60_000, // 60 seconds - complex multi-step fetch
-    refetchOnWindowFocus: true,
+    ...paginatedQueryOptions,
+    refetchOnWindowFocus: canRefreshPages,
   });
 };

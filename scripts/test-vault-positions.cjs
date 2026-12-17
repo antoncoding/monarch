@@ -2,6 +2,7 @@
 'use strict';
 // Run with: node --test scripts/test-vault-positions.cjs
 require('tsx/cjs');
+process.env.NEXT_PUBLIC_DATA_API_BASE_URL = 'https://data.invalid';
 process.env.NEXT_PUBLIC_MONARCH_API_NEW = 'https://monarch-test.invalid';
 for (const extension of ['.png', '.svg', '.webp', '.jpg']) {
   require.extensions[extension] = (module) => {
@@ -81,7 +82,9 @@ test('REST holder discovery uses one cross-chain GET, including unlisted and exi
   t.mock.method(globalThis, 'fetch', async (input, options) => {
     const url = new URL(input);
     requests.push(url);
-    assert.equal(options, undefined); // Simple GET: no CORS preflight.
+    assert.equal(options?.method ?? 'GET', 'GET');
+    assert.equal(options?.headers, undefined); // Simple GET: no CORS preflight.
+    assert.ok(options?.signal instanceof AbortSignal);
     assert.equal(url.origin, 'https://api.morpho.org');
     assert.equal(url.pathname, `/v0/vaults-v2/users/${user}/positions`);
     assert.equal(url.searchParams.get('chain_ids'), MORPHO_API_SUPPORTED_NETWORKS.join(','));
@@ -336,6 +339,24 @@ test('curator branding matches both address and chain, preserves unlisted vaults
   assert.equal(metadata[1].curator, undefined);
 });
 
+test('large vault portfolios do not exceed the 100-address metadata filter', async (t) => {
+  const vaults = Array.from({ length: 101 }, (_, index) => ({ address: `0x${index.toString(16).padStart(40, '0')}`, chainId: 1 }));
+  const batches = [];
+  mockApi(t, ({ variables }) => {
+    batches.push(variables.where.address_in);
+    return { vaultV2s: { items: variables.where.address_in.map((address) => ({ ...apiMetadata, address })) } };
+  });
+  const result = await fetchMorphoVaultV2Metadata([...vaults, vaults[0]]);
+  assert.deepEqual(
+    batches.map((batch) => batch.length),
+    [100, 1],
+  );
+  assert.deepEqual(
+    result.map((vault) => vault.address),
+    vaults.map((vault) => vault.address),
+  );
+});
+
 test('vault metadata distinguishes confirmed absence from unavailable data through the shared fetcher', async (t) => {
   let payload;
   t.mock.method(globalThis, 'fetch', async () => Response.json(payload));
@@ -424,4 +445,119 @@ test('asset summaries do not merge unrelated tokens just because their tickers m
     20,
   );
   assert.deepEqual(groupAssetBreakdown([], findToken), []);
+});
+
+function vaultCapQuery(t) {
+  const { encodeAbiParameters, parseAbiParameters } = require('viem');
+  const { useVaultAllocations } = require('../src/hooks/useVaultAllocations');
+  const { CustomRpcProvider } = require('../src/components/providers/CustomRpcProvider');
+  const { parseCapIdParams } = require('../src/utils/morpho');
+  const client = createClient(t);
+  client.setDefaultOptions({ queries: { retry: 2, retryDelay: 0 } });
+  const params = parseAbiParameters(
+    'string, address, (address loanToken, address collateralToken, address oracle, address irm, uint256 lltv)',
+  );
+  const markets = Array.from({ length: 6 }, (_, i) => {
+    const collateralToken = `0x${i.toString(16).padStart(40, 'c')}`;
+    const idParams = encodeAbiParameters(params, [
+      'this/marketParams',
+      address,
+      { loanToken: vault.asset, collateralToken, oracle: address, irm: user, lltv: 860000000000000000n },
+    ]);
+    return { idParams, marketId: parseCapIdParams(idParams).marketId, collateralToken };
+  });
+  client.setQueryData(['vault-v2-data', address, 1], { capsData: { marketCaps: [...markets, markets[0]] } });
+  function Hook() {
+    useVaultAllocations({ vaultAddress: address, chainId: 1 });
+    return null;
+  }
+  const originalReact = globalThis.React;
+  globalThis.React = React;
+  t.after(() => {
+    globalThis.React = originalReact;
+  });
+  renderToString(
+    React.createElement(QueryClientProvider, { client }, React.createElement(CustomRpcProvider, null, React.createElement(Hook))),
+  );
+  return { query: client.getQueryCache().find({ queryKey: ['vault-cap-markets'], exact: false }), markets };
+}
+
+test('six vault caps share a single indexed batch and one token metadata request', async (t) => {
+  const { query, markets } = vaultCapQuery(t);
+  const requests = [];
+  const rows = markets.map(({ marketId, collateralToken }) => ({
+    chainId: 1,
+    marketId,
+    collateralToken,
+    loanToken: vault.asset,
+    oracle: address,
+    irm: user,
+    lltv: '860000000000000000',
+    totalSupplyAssets: '1000',
+    totalBorrowAssets: '500',
+    totalSupplyShares: '1000000',
+    totalBorrowShares: '500000',
+    collateralAssets: '1000',
+    lastUpdate: '1750000000',
+    fee: '0',
+    rateAtTarget: '0',
+  }));
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    const { variables, tokens } = JSON.parse(init.body);
+    requests.push({ url, variables, tokens });
+    if (variables) return Response.json({ data: { Market: rows } });
+    return Response.json({
+      tokens: Object.fromEntries(
+        tokens.map(({ chainId, address: token }) => [
+          `${chainId}:${token}`,
+          {
+            token: { id: token, address: token, name: 'Token', symbol: 'TEST', decimals: 6 },
+            isRecognized: false,
+          },
+        ]),
+      ),
+    });
+  });
+  const result = await query.fetch();
+  assert.equal(result.size, 6);
+  assert.equal(requests.length, 2);
+  assert.deepEqual(
+    requests[0].variables.ids,
+    markets.map(({ marketId }) => `1_${marketId}`),
+  );
+  assert.equal(requests[1].url, 'https://data.invalid/v1/tokens/metadata');
+  assert.equal(requests[1].tokens.length, 6);
+});
+
+test('vault fallback cannot substitute a different chain or replay a failed cap batch', async (t) => {
+  const { query, markets } = vaultCapQuery(t);
+  t.mock.method(console, 'warn', () => {});
+  const requests = [];
+  let wrongChain = false;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    const { variables } = JSON.parse(init.body);
+    requests.push(variables);
+    if (url === 'https://monarch-test.invalid') return new Response(null, { status: 503 });
+    const items = markets.map(({ marketId, collateralToken }, i) => ({
+      uniqueKey: marketId.toUpperCase(),
+      morphoBlue: { chain: { id: wrongChain && i === 0 ? 8453 : 1 } },
+      loanAsset: { address: vault.asset },
+      collateralAsset: { address: collateralToken },
+      irmAddress: user,
+      state: { apyAtTarget: 0 },
+    }));
+    items.push({ ...items[0], uniqueKey: `0x${'ff'.repeat(32)}` }, { ...items[0], morphoBlue: null });
+    return Response.json({ data: { markets: { items } } });
+  });
+  const previous = await query.fetch();
+  assert.equal(previous.size, markets.length);
+  assert.equal(requests.length, 2);
+  assert.deepEqual(
+    requests[1].where.selector_in,
+    markets.map(({ marketId }) => ({ chainId: 1, marketId })),
+  );
+  wrongChain = true;
+  await assert.rejects(query.fetch(), /Failed to resolve vault cap markets/);
+  assert.equal(requests.length, 4);
+  assert.equal(query.state.data, previous);
 });

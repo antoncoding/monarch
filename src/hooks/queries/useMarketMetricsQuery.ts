@@ -1,9 +1,9 @@
+import { fetchMonarchData } from '@/data-sources/monarch-api/fetchers';
+import { paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useDeferredQueryEnable } from '@/hooks/useDeferredQueryEnable';
 import { useMarketPreferences, type CustomTagConfig, type FlowTimeWindow } from '@/stores/useMarketPreferences';
-import { getMonarchApiAuthHeaders } from '@/utils/monarchApiAuth';
-import { DATA_API_BASE_URL } from '@/utils/urls';
 
 // Re-export types for convenience
 export type { FlowTimeWindow } from '@/stores/useMarketPreferences';
@@ -93,20 +93,12 @@ const PAGE_SIZE = 1000;
 const MARKET_METRICS_REFRESH_MS = 15 * 60 * 1000;
 const MARKET_METRICS_QUERY_SCHEMA_VERSION = 3;
 
-const getMarketMetricsClientUrl = (searchParams?: URLSearchParams): string => {
-  if (!DATA_API_BASE_URL) {
-    throw new Error('NEXT_PUBLIC_DATA_API_BASE_URL is required.');
-  }
-
-  const baseUrl = `${DATA_API_BASE_URL}/v1/markets/metrics`;
-  if (!searchParams || searchParams.size === 0) {
-    return baseUrl;
-  }
-
-  return `${baseUrl}?${searchParams.toString()}`;
-};
-
-const fetchMarketMetricsPage = async (params: MarketMetricsParams, limit: number, offset: number): Promise<MarketMetricsResponse> => {
+const fetchMarketMetricsPage = async (
+  params: MarketMetricsParams,
+  limit: number,
+  offset: number,
+  signal: AbortSignal,
+): Promise<MarketMetricsResponse> => {
   const searchParams = new URLSearchParams();
 
   if (params.chainId !== undefined) {
@@ -118,24 +110,16 @@ const fetchMarketMetricsPage = async (params: MarketMetricsParams, limit: number
   searchParams.set('limit', String(limit));
   searchParams.set('offset', String(offset));
 
-  const response = await fetch(getMarketMetricsClientUrl(searchParams), {
-    headers: getMonarchApiAuthHeaders(),
-  });
-
-  if (!response.ok) {
-    throw new Error('Failed to fetch market metrics');
-  }
-
-  return response.json();
+  return fetchMonarchData<MarketMetricsResponse>(`/v1/markets/metrics?${searchParams}`, { signal });
 };
 
 /**
  * Fetches all market metrics by paginating through the API.
  * Uses PAGE_SIZE per request to minimize number of calls.
  */
-const fetchAllMarketMetrics = async (params: MarketMetricsParams): Promise<MarketMetricsResponse> => {
+const fetchAllMarketMetrics = async (params: MarketMetricsParams, signal: AbortSignal): Promise<MarketMetricsResponse> => {
   // First request to get total count
-  const firstPage = await fetchMarketMetricsPage(params, PAGE_SIZE, 0);
+  const firstPage = await fetchMarketMetricsPage(params, PAGE_SIZE, 0, signal);
   const allMarkets = [...firstPage.markets];
   const total = firstPage.total;
 
@@ -144,20 +128,10 @@ const fetchAllMarketMetrics = async (params: MarketMetricsParams): Promise<Marke
     return { ...firstPage, markets: allMarkets };
   }
 
-  // Fetch remaining pages in parallel
-  const remainingPages = Math.ceil((total - PAGE_SIZE) / PAGE_SIZE);
-  const pagePromises: Promise<MarketMetricsResponse>[] = [];
-
-  for (let i = 1; i <= remainingPages; i++) {
-    pagePromises.push(fetchMarketMetricsPage(params, PAGE_SIZE, i * PAGE_SIZE));
-  }
-
-  const pages = await Promise.all(pagePromises);
-  for (const page of pages) {
+  for (let offset = PAGE_SIZE; offset < total; offset += PAGE_SIZE) {
+    const page = await fetchMarketMetricsPage(params, PAGE_SIZE, offset, signal);
     allMarkets.push(...page.markets);
   }
-
-  console.log(`[Metrics] Fetched ${allMarkets.length} markets in ${remainingPages + 1} requests`);
 
   return {
     total,
@@ -184,7 +158,9 @@ export const useMarketMetricsQuery = (params: MarketMetricsParams = {}) => {
 
   return useQuery({
     queryKey: ['market-metrics', MARKET_METRICS_QUERY_SCHEMA_VERSION, { chainId, sortBy, sortOrder }],
-    queryFn: () => fetchAllMarketMetrics({ chainId, sortBy, sortOrder }),
+    ...paginatedQueryOptions,
+    retryOnMount: false,
+    queryFn: ({ signal }) => fetchAllMarketMetrics({ chainId, sortBy, sortOrder }, signal),
     staleTime: MARKET_METRICS_REFRESH_MS,
     refetchInterval: MARKET_METRICS_REFRESH_MS,
     refetchOnWindowFocus: false, // Don't refetch on focus since data is slow-changing

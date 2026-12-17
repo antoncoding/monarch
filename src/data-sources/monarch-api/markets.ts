@@ -18,7 +18,7 @@ import {
 } from '@/utils/tokenMetadata';
 import type { Market, MarketWarning } from '@/utils/types';
 import { UNRECOGNIZED_COLLATERAL, UNRECOGNIZED_LOAN } from '@/utils/warnings';
-import { monarchGraphqlFetcher } from './fetchers';
+import { checkMarketPage, monarchGraphqlFetcher } from './fetchers';
 
 export type MonarchMarketRow = {
   chainId: number;
@@ -45,6 +45,7 @@ type MonarchMarketsPageResponse = {
 };
 
 type MapMonarchMarketRowsOptions = {
+  signal?: AbortSignal;
   resolveUnknownTokens?: boolean;
   trustedTokens?: ERC20Token[];
   previousMarkets?: readonly Market[];
@@ -127,9 +128,15 @@ const getMarketTokenInputs = (markets: MonarchMarketRow[]): TokenAddressInput[] 
   const tokens: TokenAddressInput[] = [];
 
   for (const market of markets) {
-    if (!isSupportedChain(market.chainId)) {
+    if (
+      !isSupportedChain(market.chainId) ||
+      !isMarketRegistryEntryAllowed({
+        loanAssetAddress: market.loanToken,
+        collateralAssetAddress: market.collateralToken,
+        irmAddress: market.irm,
+      })
+    )
       continue;
-    }
 
     const chainId = market.chainId as SupportedNetworks;
     tokens.push(
@@ -209,29 +216,19 @@ const mapMonarchMarketToMarket = (
   };
 };
 
-const fetchMonarchMarketsPage = async (query: string, variables: Record<string, unknown>): Promise<MonarchMarketRow[]> => {
-  const controller = new AbortController();
-  const timeoutId = globalThis.setTimeout(() => {
-    controller.abort();
-  }, MONARCH_MARKETS_TIMEOUT_MS);
+const fetchMonarchMarketsPage = async (
+  query: string,
+  variables: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<MonarchMarketRow[]> => {
+  const response = await monarchGraphqlFetcher<MonarchMarketsPageResponse>(query, variables, {
+    timeoutMs: MONARCH_MARKETS_TIMEOUT_MS,
+    signal,
+  });
 
-  try {
-    const response = await monarchGraphqlFetcher<MonarchMarketsPageResponse>(query, variables, {
-      signal: controller.signal,
-    });
-
-    const rows = response.data?.Market;
-    if (!Array.isArray(rows)) throw new Error('Monarch market data unavailable');
-    return rows;
-  } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') {
-      throw new Error(`Monarch markets request timed out after ${MONARCH_MARKETS_TIMEOUT_MS}ms`);
-    }
-
-    throw error;
-  } finally {
-    globalThis.clearTimeout(timeoutId);
-  }
+  const rows = response.data?.Market;
+  if (!Array.isArray(rows)) throw new Error('Monarch market data unavailable');
+  return rows;
 };
 
 const mapMonarchMarketRows = async (
@@ -246,6 +243,7 @@ const mapMonarchMarketRows = async (
   const resolution = await resolveTokenInfos(getMarketTokenInputs(rows), customRpcUrls, {
     resolveUnknownTokens: options.resolveUnknownTokens,
     trustedTokens: options.trustedTokens,
+    signal: options.signal,
   });
   const tokenMetadataUnavailable = resolution.unavailableTokenKeys.size > 0;
   const previousMarkets = tokenMetadataUnavailable ? options.previousMarkets : undefined;
@@ -321,6 +319,7 @@ export const fetchMonarchMarkets = async (
     useChainIdFilter: network !== undefined,
   });
   const allRows: MonarchMarketRow[] = [];
+  const seen = new Set<string>();
   let offset = 0;
 
   while (true) {
@@ -334,13 +333,15 @@ export const fetchMonarchMarkets = async (
       variables.chainId = network;
     }
 
-    const rows = await fetchMonarchMarketsPage(query, variables);
+    const rows = await fetchMonarchMarketsPage(query, variables, options.signal);
+    options.signal?.throwIfAborted();
     allRows.push(...rows);
 
     if (rows.length < MONARCH_MARKETS_PAGE_SIZE) {
       break;
     }
 
+    checkMarketPage(seen, rows[0]);
     offset += rows.length;
   }
 
@@ -352,17 +353,23 @@ export const fetchMonarchMarket = async (
   uniqueKey: string,
   network: SupportedNetworks,
   customRpcUrls: CustomRpcUrls = {},
+  signal?: AbortSignal,
 ): Promise<Market | null> => {
-  const rows = await fetchMonarchMarketsPage(envioMarketByIdQuery, {
-    chainId: network,
-    marketId: normalizeAddress(uniqueKey),
-    zeroAddress: MONARCH_MARKETS_ZERO_ADDRESS,
-  });
+  const rows = await fetchMonarchMarketsPage(
+    envioMarketByIdQuery,
+    {
+      chainId: network,
+      marketId: normalizeAddress(uniqueKey),
+      zeroAddress: MONARCH_MARKETS_ZERO_ADDRESS,
+    },
+    signal,
+  );
 
   const {
     markets: [market],
   } = await mapMonarchMarketRows(rows, customRpcUrls, {
     resolveUnknownTokens: true,
+    signal,
   });
   return market ?? null;
 };
@@ -371,17 +378,23 @@ export const fetchMonarchMarket = async (
 export const fetchMonarchMarketsByIds = async (
   markets: { chainId: number; marketUniqueKey: string }[],
   customRpcUrls: CustomRpcUrls = {},
+  signal?: AbortSignal,
 ): Promise<Market[]> => {
   const ids = [...new Set(markets.map(({ chainId, marketUniqueKey }) => `${chainId}_${marketUniqueKey.toLowerCase()}`))];
   const rows: MonarchMarketRow[] = [];
   for (let offset = 0; offset < ids.length; offset += MONARCH_MARKETS_PAGE_SIZE) {
     rows.push(
-      ...(await fetchMonarchMarketsPage(envioMarketsByIdsQuery, {
-        ids: ids.slice(offset, offset + MONARCH_MARKETS_PAGE_SIZE),
-        limit: MONARCH_MARKETS_PAGE_SIZE,
-        zeroAddress: MONARCH_MARKETS_ZERO_ADDRESS,
-      })),
+      ...(await fetchMonarchMarketsPage(
+        envioMarketsByIdsQuery,
+        {
+          ids: ids.slice(offset, offset + MONARCH_MARKETS_PAGE_SIZE),
+          limit: MONARCH_MARKETS_PAGE_SIZE,
+          zeroAddress: MONARCH_MARKETS_ZERO_ADDRESS,
+        },
+        signal,
+      )),
     );
   }
-  return (await mapMonarchMarketRows(rows, customRpcUrls, { resolveUnknownTokens: true })).markets;
+  signal?.throwIfAborted();
+  return (await mapMonarchMarketRows(rows, customRpcUrls, { resolveUnknownTokens: true, signal })).markets;
 };

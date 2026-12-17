@@ -1,3 +1,4 @@
+import { fetchMetadata } from './read-queue';
 import type {
   MarketRewardType,
   MerklApiParams,
@@ -45,8 +46,10 @@ const buildMerklUrl = (path: string, query: Record<string, MerklQueryValue | nul
 export async function fetchMerklApi<T>(
   path: string,
   query?: Record<string, MerklQueryValue | null | undefined>,
+  signal?: AbortSignal,
 ): Promise<MerklApiResult<T>> {
-  const response = await fetch(buildMerklUrl(path, query));
+  const url = buildMerklUrl(path, query);
+  const response = path === '/v4/campaigns' ? await fetchMetadata(url, { signal }) : await fetch(url);
   const body = await response.text();
 
   if (!response.ok) {
@@ -64,7 +67,7 @@ export async function fetchMerklApi<T>(
   };
 }
 
-export async function fetchCampaigns(params: MerklApiParams = {}): Promise<MerklCampaign[]> {
+export async function fetchCampaigns(params: MerklApiParams = {}, signal?: AbortSignal): Promise<MerklCampaign[]> {
   const queryParams: Record<string, MerklQueryValue> = {};
 
   if (params.type) queryParams.type = params.type;
@@ -74,11 +77,15 @@ export async function fetchCampaigns(params: MerklApiParams = {}): Promise<Merkl
   if (params.startTimestamp !== undefined) queryParams.startTimestamp = params.startTimestamp;
   if (params.endTimestamp !== undefined) queryParams.endTimestamp = params.endTimestamp;
 
-  const { data, error, status } = await fetchMerklApi<MerklCampaign[]>('/v4/campaigns', {
-    ...queryParams,
-    mainProtocolId: 'morpho',
-    withOpportunity: true,
-  });
+  const { data, error, status } = await fetchMerklApi<MerklCampaign[]>(
+    '/v4/campaigns',
+    {
+      ...queryParams,
+      mainProtocolId: 'morpho',
+      withOpportunity: true,
+    },
+    signal,
+  );
 
   if (error || status !== 200) {
     throw new Error(`Merkl API campaign error: ${status} ${error}`);
@@ -87,21 +94,28 @@ export async function fetchCampaigns(params: MerklApiParams = {}): Promise<Merkl
   return Array.isArray(data) ? data : [];
 }
 
-export async function fetchActiveCampaigns(params: Omit<MerklApiParams, 'startTimestamp' | 'endTimestamp'> = {}): Promise<MerklCampaign[]> {
+export async function fetchActiveCampaigns(
+  params: Omit<MerklApiParams, 'startTimestamp' | 'endTimestamp'> = {},
+  signal?: AbortSignal,
+): Promise<MerklCampaign[]> {
   const now = Math.floor(Date.now() / 1000);
   const requestedPageSize = params.items ?? DEFAULT_CAMPAIGN_PAGE_SIZE;
   const pageSize = Number.isInteger(requestedPageSize) && requestedPageSize > 0 ? requestedPageSize : DEFAULT_CAMPAIGN_PAGE_SIZE;
   const allCampaigns: MerklCampaign[] = [];
   let currentPage = 0;
+  const seen = new Set<string>();
 
   while (true) {
-    const batch = await fetchCampaigns({
-      ...params,
-      items: pageSize,
-      page: currentPage,
-      startTimestamp: 0,
-      endTimestamp: now,
-    });
+    const batch = await fetchCampaigns(
+      {
+        ...params,
+        items: pageSize,
+        page: currentPage,
+        startTimestamp: 0,
+        endTimestamp: now,
+      },
+      signal,
+    );
 
     allCampaigns.push(...batch);
 
@@ -109,6 +123,9 @@ export async function fetchActiveCampaigns(params: Omit<MerklApiParams, 'startTi
       break;
     }
 
+    const firstId = batch[0]?.id;
+    if (!firstId || seen.has(firstId)) throw new Error('Campaign pagination did not advance');
+    seen.add(firstId);
     currentPage += 1;
   }
 

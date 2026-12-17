@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { MorphoVault } from '@/data-sources/morpho-api/vaults';
 import type { VaultAdapterRelation } from '@/data-sources/monarch-api/vaults';
 import { useAllMorphoVaultsQuery } from '@/hooks/queries/useAllMorphoVaultsQuery';
@@ -42,6 +42,7 @@ type AdapterVaultRelation = {
 };
 
 type VaultRegistryContextType = {
+  subscribeToLabels: () => () => void;
   vaults: MorphoVault[];
   adapterRelationsLoading: boolean;
   error: Error | null;
@@ -107,7 +108,13 @@ const adapterRelationToVaultIdentity = (relation: AdapterVaultRelation, morphoVa
 });
 
 export function VaultRegistryProvider({ children }: { children: ReactNode }) {
-  const { data: vaults = [], error: vaultsError } = useAllMorphoVaultsQuery();
+  // Share a single observer even when a table renders hundreds of address labels.
+  const [labelReaders, setLabelReaders] = useState(0);
+  const subscribeToLabels = useCallback(() => {
+    setLabelReaders((count) => count + 1);
+    return () => setLabelReaders((count) => count - 1);
+  }, []);
+  const { data: vaults = [], error: vaultsError } = useAllMorphoVaultsQuery({ enabled: labelReaders > 0 });
   const { data: adapterRelations = [], isLoading: adapterRelationsLoading, error: adapterRelationsError } = useVaultAdapterRelationsQuery();
 
   const vaultsByScopedAddress = useMemo(() => {
@@ -204,6 +211,7 @@ export function VaultRegistryProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({
+      subscribeToLabels,
       vaults,
       adapterRelationsLoading,
       error: vaultsError ?? adapterRelationsError,
@@ -211,7 +219,16 @@ export function VaultRegistryProvider({ children }: { children: ReactNode }) {
       getVaultAccountIdentity,
       getAddressLabel,
     }),
-    [vaults, adapterRelationsLoading, vaultsError, adapterRelationsError, getVaultByAddress, getVaultAccountIdentity, getAddressLabel],
+    [
+      subscribeToLabels,
+      vaults,
+      adapterRelationsLoading,
+      vaultsError,
+      adapterRelationsError,
+      getVaultByAddress,
+      getVaultAccountIdentity,
+      getAddressLabel,
+    ],
   );
 
   return <VaultRegistryContext.Provider value={value}>{children}</VaultRegistryContext.Provider>;
@@ -219,6 +236,8 @@ export function VaultRegistryProvider({ children }: { children: ReactNode }) {
 
 export function useVaultRegistry() {
   const context = useContext(VaultRegistryContext);
+  const subscribe = context?.subscribeToLabels;
+  useEffect(() => subscribe?.(), [subscribe]);
   if (context === undefined) {
     throw new Error('useVaultRegistry must be used within a VaultRegistryProvider');
   }

@@ -1,9 +1,9 @@
+import { fetchMonarchData } from '@/data-sources/monarch-api/fetchers';
+import { paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { MARKET_DISCOVERY_CATEGORIES, getMarketDiscoveryKey, type MarketDiscoveryCategory } from '@/features/markets/market-discovery';
 import { useDeferredQueryEnable } from '@/hooks/useDeferredQueryEnable';
-import { getMonarchApiAuthHeaders } from '@/utils/monarchApiAuth';
-import { DATA_API_BASE_URL } from '@/utils/urls';
 
 export type MarketDiscoveryFlagReason =
   | 'recently_created'
@@ -40,29 +40,14 @@ type MarketDiscoveryFlagMaps = {
 const MARKET_DISCOVERY_FLAGS_REFRESH_MS = 15 * 60 * 1000;
 const MARKET_DISCOVERY_FLAGS_QUERY_SCHEMA_VERSION = 2;
 
-const fetchMarketDiscoveryFlags = async (): Promise<MarketDiscoveryFlagsResponse> => {
-  if (!DATA_API_BASE_URL) {
-    throw new Error('NEXT_PUBLIC_DATA_API_BASE_URL is required.');
-  }
-
-  const response = await fetch(`${DATA_API_BASE_URL}/v1/markets/flags`, {
-    headers: getMonarchApiAuthHeaders(),
-  });
-
-  if (!response.ok) {
-    throw new Error('Failed to fetch market discovery flags');
-  }
-
-  return response.json();
-};
-
 export const useMarketDiscoveryFlagsQuery = (params: MarketDiscoveryFlagsParams = {}) => {
   const { enabled = true, defer = false } = params;
   const queryEnabled = useDeferredQueryEnable(enabled, defer, 2000);
 
   return useQuery({
     queryKey: ['market-discovery-flags', MARKET_DISCOVERY_FLAGS_QUERY_SCHEMA_VERSION],
-    queryFn: fetchMarketDiscoveryFlags,
+    ...paginatedQueryOptions,
+    queryFn: ({ signal }) => fetchMonarchData<MarketDiscoveryFlagsResponse>('/v1/markets/flags', { signal, timeoutMs: 15_000 }),
     staleTime: MARKET_DISCOVERY_FLAGS_REFRESH_MS,
     refetchInterval: MARKET_DISCOVERY_FLAGS_REFRESH_MS,
     refetchOnWindowFocus: false,

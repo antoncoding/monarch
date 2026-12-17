@@ -1,3 +1,4 @@
+import { POSITION_MULTICALL_BYTES } from './rpc';
 import { SharesMath } from '@morpho-org/blue-sdk';
 import { type Address, formatUnits, type PublicClient } from 'viem';
 import { abi as chainlinkOracleAbi } from '@/abis/chainlinkOraclev2';
@@ -178,6 +179,7 @@ export async function fetchPositionsSnapshots(
 
     const positionResults = await client.multicall({
       contracts: positionContracts,
+      batchSize: POSITION_MULTICALL_BYTES,
       allowFailure: true,
       blockNumber: isLatest ? undefined : BigInt(blockNumber),
     });
@@ -221,6 +223,7 @@ export async function fetchPositionsSnapshots(
 
       const marketResults = await client.multicall({
         contracts: marketContracts,
+        batchSize: POSITION_MULTICALL_BYTES,
         allowFailure: true,
         blockNumber: isLatest ? undefined : BigInt(blockNumber),
       });

@@ -41,7 +41,7 @@ export const useMorphoVaultV2MetadataQuery = ({ enabled = true, vaults }: UseMor
 
   return useQuery<MorphoVaultV2Metadata[], Error>({
     queryKey: ['morpho-vault-v2-metadata', vaultsKey],
-    queryFn: () => fetchMorphoVaultV2Metadata(vaults),
+    queryFn: ({ signal }) => fetchMorphoVaultV2Metadata(vaults, signal),
     enabled: enabled && vaultsKey.length > 0,
     staleTime: MORPHO_VAULT_V2_METADATA_STALE_TIME_MS,
     gcTime: MORPHO_VAULT_V2_METADATA_GC_TIME_MS,

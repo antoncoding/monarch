@@ -3,7 +3,7 @@ import { erc4626Abi } from '@/abis/erc4626';
 import { computeAnnualizedApyFromGrowth } from '@/utils/rateMath';
 import { findBlockAtTimestamp } from '@/utils/blockEstimation';
 import { supportsHistoricalStateRead, type SupportedNetworks } from '@/utils/networks';
-import { getClient } from '@/utils/rpc';
+import { getAnalyticsClient, getClient } from '@/utils/rpc';
 import { getVaultReadKey } from '@/utils/vaultAllocation';
 
 export const DEFAULT_VAULT_APY_LOOKBACK_DAYS = 3;
@@ -46,11 +46,13 @@ export async function fetchVaultYieldSnapshots({
   lookbackDays = DEFAULT_VAULT_APY_LOOKBACK_DAYS,
   customRpcUrls,
   throwOnFailure = false,
+  signal,
 }: {
   vaults: VaultYieldRequest[];
   lookbackDays?: number;
   customRpcUrls?: Partial<Record<SupportedNetworks, string | undefined>>;
   throwOnFailure?: boolean;
+  signal?: AbortSignal;
 }): Promise<Map<string, VaultYieldSnapshot>> {
   const results = new Map<string, VaultYieldSnapshot>();
 
@@ -77,7 +79,8 @@ export async function fetchVaultYieldSnapshots({
       }
 
       try {
-        const client = getClient(networkId, customRpcUrls?.[networkId]);
+        const rpcUrl = customRpcUrls?.[networkId];
+        const client = signal ? getAnalyticsClient(networkId, rpcUrl, signal) : getClient(networkId, rpcUrl);
         const currentBlock = await client.getBlockNumber();
         const currentBlockData = await client.getBlock({ blockNumber: currentBlock });
         const currentTimestamp = Number(currentBlockData.timestamp);
@@ -185,6 +188,7 @@ export async function fetchVaultYieldSnapshots({
           });
         });
       } catch (error) {
+        signal?.throwIfAborted();
         if (throwOnFailure) {
           throw error;
         }
