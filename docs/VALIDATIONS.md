@@ -1,12 +1,19 @@
 # Verifying changes in Monarch
 
-Use the sections relevant to the behavior at risk. Decide what would expose the failure before choosing a command. Compare the same action and data on the affected and fixed builds.
+Use the sections relevant to the change. Replay the same user action with the same inputs on the affected and fixed builds. For a rejected API request, check the actual operation, variables and response body, including GraphQL errors on HTTP 200 and deprecation warnings.
 
-## Reproducing failures
+## Request limits and UI availability
 
-- For an API failure, replay the actual operation and representative variables. Check both HTTP status and the response body, including GraphQL errors and deprecation warnings. Distinguish a rejected request from a provider outage.
-- For UI failures, exercise the affected route. Check that the expected data and actions stay available when an optional dependency stalls or fails. Verify an empty account separately from an unavailable one.
-- For request bursts, count actual browser requests per provider, including preflights and retries. Recreate the relevant cache age and visibility transitions. Compare time to usable rows, balances and warnings as well as request counts.
+For changes to data loading, use a production build or preview. Compare a cold load with a stale tab return. For pagination or polling changes, also hide the tab mid-request, restore two tabs and reconnect. Inject failures in the browser to avoid exhausting a live provider’s quota.
+
+| Check | What to verify |
+| --- | --- |
+| Respect rate limits | Simulate HTTP 429 while requests are queued. Verify zero new requests against that quota during `Retry-After`, then a paced recovery. Morpho REST and GraphQL share a cooldown across tabs and reloads. Monarch’s data API has its own. Do not automatically retry a rejected query or blocked CORS preflight. |
+| Prevent bursts | For each RPC endpoint, the Monarch indexer, Monarch data API and Morpho, record total requests, peak starts in any one second and peak concurrent requests. Include retries and count OPTIONS separately. Investigate higher peaks even if total traffic falls. Pause background reads in hidden tabs. Resuming or refreshing must not replay completed pages or release the backlog at once. |
+| Keep the page usable | Stall or fail an optional API. Measure time to usable rows, compare balances and open the affected action while the request is still pending. A slow vault catalog must not hide direct positions. If allocator data fails, a user must still be able to borrow within verified market liquidity. |
+| Protect dependent actions | If a required balance, permission, fee or cap cannot be verified, block only the affected action before signing. Explain why, keep unrelated actions available and verify recovery after a successful refresh. Stale data cannot authorize a transaction. |
+
+Check the limits in the [Morpho fetcher](../src/data-sources/morpho-api/fetchers.ts), [Monarch indexer and data API fetchers](../src/data-sources/monarch-api/fetchers.ts) and [analytics RPC client](../src/utils/rpc.ts). Count requests after RPC libraries split or retry calls. Compare the same [sample accounts](MORPHO_API_MIGRATION.md#preview-accounts) for portfolio changes.
 
 ## Async And Errors
 
@@ -29,7 +36,7 @@ Use the sections relevant to the behavior at risk. Decide what would expose the 
 ## Data And Domain Flows
 
 - Data fetching should use existing React Query hooks and established cache keys where possible.
-- Morpho REST and GraphQL share the public IP quota: honor Retry-After across both transports and browser reloads, do not automatically retry failed CORS preflights, and keep global metadata scans out of unrelated page startup. REST pagination must forward opaque cursors unchanged and stop on a repeated cursor.
+- Keep global metadata scans out of unrelated page startup. Forward REST cursors unchanged and stop on a repeated cursor.
 - Please respect the setting in "useCustomRPC" whenever a request is RPC-related.
 - Default RPC selection must use each chain's configured `NEXT_PUBLIC_*_RPC` directly. Do not add a shared provider-priority layer that can override a chain-specific endpoint; verify env-backed RPC changes in the compiled client bundle without exposing credential-bearing URL paths.
 - External GraphQL API field removals should be checked against the live schema or official changelog, then handled at the shared query/module boundary with aliases or shared mappers when preserving Monarch's internal domain contract.
@@ -54,13 +61,12 @@ Use the sections relevant to the behavior at risk. Decide what would expose the 
 - Wallet-level V2 vault positions must discover deposit receivers and share holders independently of vault ownership and listing status. Confirm positive balances onchain, preserve last good data on failed reads, and test a non-owner depositor plus an exited position. Management lists must keep their owner-only scope.
 - Vault adapter selection must be cap-aware when a vault has multiple active adapters; do not let list order alone choose the adapter used for positions, activity, withdrawals, or settings.
 - Position market metadata must use targeted batches keyed by chain and market ID; verify a large multi-chain portfolio does not issue one indexer request per position.
-- Verify market rate requests use selected chain and market pairs, with no more than 100 selectors per request. Test a single-network failure, a manual refresh and a shared 429 cooldown. Test a hidden interval, restoring a hidden tab, stale refocus and blocked CORS preflights. A failed directory refresh must retain verified listings. Check that default Markets, idle timers, refocus and reconnect do not start `AllVaults`. Confirm labels and Trusted By still load the catalog on demand.
-- Verify token metadata with unknown tokens enabled and disabled. Simulate a hidden tab mid-batch, a 429 while several reads are queued, and a stale tab return. Verify only successful targeted omissions get a short cache lifetime. Closed token tooltips should not request risk snapshots, and vault caps must use scoped market batches.
+- Verify market rate requests use selected chain and market pairs, with no more than 100 selectors per request. A failed refresh must retain verified listings. Confirm a manual retry recovers the failed network. Check that default Markets, idle timers, refocus and reconnect do not start `AllVaults`. Confirm labels and Trusted By still load the catalog on demand.
+- Verify token metadata with unknown tokens enabled and disabled. Only successful targeted omissions get a short cache lifetime. Closed token tooltips should not request risk snapshots, and vault caps must use scoped market batches.
 - Expensive queries must not start with placeholder dependency data that immediately invalidates the same query. Gate on prerequisite readiness, or use a stable query key that does not refetch equivalent work.
 - Vault analytics must keep chain lists and period boundaries stable after first resolution; background dependency updates must preserve rendered chart data instead of re-entering a cold skeleton.
 - When vault-native APY history is unavailable but share-price history exists, derive APY at the shared history-query boundary and label the actual sampling lookback.
 - Expensive enrichment queries derived from filtered, sorted, or paginated rows must wait for the inputs that can change those rows, such as USD price enrichment, before they start.
-- Periodic refreshes for RPC or API data must use React Query polling with background refetch disabled, or explicitly pause when `document.visibilityState` is hidden. Do not use raw `setInterval` for mounted data refresh unless hidden-tab behavior is handled.
 - Portfolio and position analysis must preserve transaction-discovered market IDs even when current on-chain balances are zero. Generic list-level hide settings must not remove those markets from summary or history inputs.
 - Lifetime position earnings must use indexed lifetime aggregates plus only events strictly after the aggregate's block/log cursor, with a zero opening balance before the first supply. Complete paginated history is a fallback for indexes that do not expose the aggregate; do not request protocol contract state at chain block 0.
 - All-time position charts must use stable completed daily-flow buckets plus the live position endpoint; transaction-history tables must page at the data boundary instead of downloading lifelong events and slicing in the component.
@@ -112,4 +118,4 @@ Use the sections relevant to the behavior at risk. Decide what would expose the 
 
 ## Local checks
 
-Use the project-pinned tools. Run focused tests as you iterate and the relevant checks on the final change. `pnpm exec biome check` accepts file paths, `pnpm typecheck` checks TypeScript, and `pnpm test:contracts` exercises the offline contracts. A passing offline suite cannot establish live API compatibility or browser behavior.
+Use the project-pinned tools. Run focused tests as you iterate and the relevant checks on the final change. `pnpm exec biome check` accepts file paths, `pnpm typecheck` checks TypeScript, and `pnpm test:contracts` exercises the offline contracts. For data loading changes, report the observed traffic, what the user could do and any gaps.
