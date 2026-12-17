@@ -316,16 +316,18 @@ export default function PortfolioView() {
           />
         ) : (
           <>
-            {accounts.map((account) => (
-              <PortfolioAccountLoader
-                key={account}
-                account={account}
-                marketHints={hintsByAccount.get(account.toLowerCase()) ?? []}
-                sourceMarketKeysProvided={positionMarketsQuery.isSuccess}
-                period={period}
-                onChange={handleAccountResult}
-              />
-            ))}
+            {/* Wait for the shared discovery result before starting per-account fallbacks. */}
+            {!positionMarketsQuery.isPending &&
+              accounts.map((account) => (
+                <PortfolioAccountLoader
+                  key={account}
+                  account={account}
+                  marketHints={hintsByAccount.get(account.toLowerCase()) ?? []}
+                  sourceMarketKeysProvided={positionMarketsQuery.isSuccess}
+                  period={period}
+                  onChange={handleAccountResult}
+                />
+              ))}
 
             <div className="mt-3 pb-4">
               <PortfolioAnalyticsBanner
