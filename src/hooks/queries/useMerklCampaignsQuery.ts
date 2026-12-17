@@ -1,10 +1,8 @@
-import { createReadQueue } from '@/utils/read-queue';
 import { useQuery } from '@tanstack/react-query';
 import { useDeferredQueryEnable } from '@/hooks/useDeferredQueryEnable';
 import { expandMultiLendBorrowCampaign, fetchActiveCampaigns, simplifyMerklCampaign } from '@/utils/merklApi';
 import type { MarketRewardType, SimplifiedCampaign } from '@/utils/merklTypes';
 
-const campaignRead = createReadQueue(2, 350);
 const CAMPAIGN_TYPES_TO_FETCH: MarketRewardType[] = ['MORPHOSUPPLY', 'MORPHOBORROW', 'MORPHOSUPPLY_SINGLETOKEN', 'MULTILENDBORROW'];
 
 const toSimplifiedCampaigns = (type: MarketRewardType, campaigns: Awaited<ReturnType<typeof fetchActiveCampaigns>>): SimplifiedCampaign[] =>
@@ -26,10 +24,8 @@ export const useMerklCampaignsQuery = () => {
   const enabled = useDeferredQueryEnable(true, true, 2000);
   const query = useQuery({
     queryKey: ['merkl-campaigns'],
-    queryFn: async () => {
-      const settledResults = await Promise.allSettled(
-        CAMPAIGN_TYPES_TO_FETCH.map((type) => campaignRead(() => fetchActiveCampaigns({ type }))),
-      );
+    queryFn: async ({ signal }) => {
+      const settledResults = await Promise.allSettled(CAMPAIGN_TYPES_TO_FETCH.map((type) => fetchActiveCampaigns({ type }, signal)));
 
       signal.throwIfAborted();
       return settledResults.flatMap((result, index) => {

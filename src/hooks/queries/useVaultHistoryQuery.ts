@@ -51,7 +51,7 @@ export function useVaultHistoryQuery({
       assetDecimals ?? null,
       customRpcUrl ?? null,
     ],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!vaultAddress || !chainId || assetDecimals === undefined) {
         return null;
       }
@@ -59,6 +59,7 @@ export function useVaultHistoryQuery({
       // Monarch indexes cumulative flows, but historical total assets must also include accrued yield.
       // Morpho's snapshots provide that accrued value; RPC is the exact fallback when they are unavailable.
       const morphoHistory = await fetchMorphoVaultV2History({
+        signal,
         vaultAddress,
         chainId,
         timeframe,
@@ -66,6 +67,7 @@ export function useVaultHistoryQuery({
         startTimestamp: timeRange.startTimestamp,
         endTimestamp: timeRange.endTimestamp,
       }).catch((error: unknown) => {
+        signal.throwIfAborted();
         if (!supportsHistoricalStateRead(chainId)) throw error;
         return null;
       });
@@ -104,7 +106,9 @@ export function useVaultHistoryQuery({
         };
       }
 
+      signal.throwIfAborted();
       const rpcHistory = await fetchRpcVaultHistory({
+        signal,
         assetDecimals,
         chainId,
         customRpcUrl,
@@ -142,7 +146,7 @@ export function useVaultHistoryQuery({
   const hasSixHourRates = history.data?.nativeApyLookbackSeconds === VAULT_APY_WINDOW;
   const current = useQuery({
     queryKey: ['vault-current-apy', chainId, vaultAddress?.toLowerCase()],
-    queryFn: () => (chainId && vaultAddress ? fetchCurrentVaultApy(chainId, vaultAddress) : null),
+    queryFn: ({ signal }) => (chainId && vaultAddress ? fetchCurrentVaultApy(chainId, vaultAddress, signal) : null),
     enabled: Boolean(chainId && supportsMorphoApi(chainId) && vaultAddress && history.data && !hasSixHourRates),
     staleTime: 5 * 60_000,
     retry: false,

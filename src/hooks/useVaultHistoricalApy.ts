@@ -6,7 +6,7 @@ import { useCustomRpcContext } from '@/components/providers/CustomRpcProvider';
 import type { UserVaultV2 } from '@/data-sources/monarch-api/vaults';
 import { supportsHistoricalStateRead, type SupportedNetworks } from '@/utils/networks';
 import { getVaultReadKey } from '@/utils/vaultAllocation';
-import { getClient } from '@/utils/rpc';
+import { getAnalyticsClient } from '@/utils/rpc';
 import { useBlocksAtTimestamps } from './queries/useBlocksAtTimestamps';
 
 const ONE_SHARE = 10n ** 18n;
@@ -43,7 +43,7 @@ export const useVaultHistoricalApy = (vaults: UserVaultV2[], timestamp: number) 
 
   const query = useQuery({
     queryKey: ['vault-historical-apy', vaultAddresses, timestamp, actualBlockData, customRpcUrls],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!actualBlockData) {
         return new Map<string, VaultApyData>();
       }

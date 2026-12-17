@@ -1,3 +1,4 @@
+import { POSITION_MULTICALL_BYTES } from './rpc';
 import { getPositionLoanDecimals, getGroupReportingDecimals, scaleReportingAmount } from '@/utils/markets';
 import { SharesMath } from '@morpho-org/blue-sdk';
 import { type Address, formatUnits, type PublicClient } from 'viem';
@@ -25,9 +26,6 @@ export type MarketSnapshot = {
   fee: string;
 };
 
-// viem's default 1 KiB splits a wallet into a request per 15 positions.
-// These fixed-size, same-block position/market reads fit ~120 positions per 8 KiB.
-const POSITION_MULTICALL_BYTES = 8 * 1024;
 const MARKET_SNAPSHOT_BATCH_SIZE = 200;
 const MARKET_SNAPSHOT_PARALLEL_BATCHES = 4;
 

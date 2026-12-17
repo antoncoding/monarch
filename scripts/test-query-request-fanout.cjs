@@ -1,9 +1,10 @@
 // biome-ignore-all lint/style/noDoneCallback: node:test passes TestContext, not a completion callback.
 'use strict';
 process.env.NEXT_PUBLIC_MONARCH_API_NEW = 'https://indexer.invalid';
+process.env.NEXT_PUBLIC_ETHEREUM_RPC = 'https://ethereum.invalid';
+process.env.NEXT_PUBLIC_BASE_RPC = 'https://base.invalid';
 process.env.NEXT_PUBLIC_DATA_API_BASE_URL = 'https://data.invalid';
 require('tsx/cjs');
-process.env.NEXT_PUBLIC_MONARCH_API_NEW = 'https://monarch.example';
 for (const extension of ['.png', '.svg', '.webp', '.jpg']) {
   require.extensions[extension] = (module) => {
     // biome-ignore lint/suspicious/noExportsInTest: Image stub for transitive token imports.
@@ -17,6 +18,20 @@ const { renderToString } = require('react-dom/server');
 const { QueryClient, QueryClientProvider, QueryObserver, useQueryClient } = require('@tanstack/react-query');
 const { QueryProvider } = require('../src/components/providers/QueryProvider');
 const useUserPositions = require('../src/hooks/useUserPositions').default;
+const { fetchMorphoUserPositionMarketsForNetworks, fetchMorphoUserPositionState } = require('../src/data-sources/morpho-api/positions');
+const { fetchAllUserTransactions, fetchUserTransactions } = require('../src/hooks/queries/fetchUserTransactions');
+const { fetchMorphoVaultV2History } = require('../src/data-sources/morpho-api/vault-history');
+const { fetchPriceCatalog, fetchMissingPrices, getTokenPriceKey } = require('../src/data-sources/morpho-api/prices');
+const { fetchCurators } = require('../src/data-sources/morpho-api/vaults');
+const { createReadQueue } = require('../src/utils/read-queue');
+const userAddress = `0x${'ab'.repeat(20)}`;
+const id = `0x${'cd'.repeat(32)}`;
+const row = { chain_id: 1, market_id: id, collateral_assets: '0', supply_shares: '0', borrow_shares: '0' };
+
+const { CustomRpcProvider } = require('../src/components/providers/CustomRpcProvider');
+const useSummary = require('../src/hooks/useUserPositionsSummaryData').default;
+const { usePublicAllocatorVaults } = require('../src/hooks/usePublicAllocatorVaults');
+
 // The bare Node JSX transform uses the classic runtime.
 globalThis.React = React;
 
@@ -37,7 +52,6 @@ test('a failed listing fetch reaches the production retry policy without replayi
 });
 
 function marketRegistryQuery(t) {
-  const { CustomRpcProvider } = require('../src/components/providers/CustomRpcProvider');
   const { useMarketsQuery } = require('../src/hooks/queries/useMarketsQuery');
   let client;
   function Probe() {
@@ -150,7 +164,6 @@ test('an indexer repeating a full page cannot create an endless registry or posi
 });
 
 test('cancelling paginated history prevents later pages and fallback after a hidden tab resumes', async (t) => {
-  const { fetchAllUserTransactions } = require('../src/hooks/queries/fetchUserTransactions');
   const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
   const original = globalThis.document;
   globalThis.document = doc;
@@ -162,15 +175,21 @@ test('cancelling paginated history prevents later pages and fallback after a hid
       variables: { limit },
     } = JSON.parse(init.body);
     doc.visibilityState = 'hidden';
-    const event = { id: '1_123_1', txHash: '0x123', market_id: '0x123', assets: '1', timestamp: 123 };
-    return Response.json({ data: { supplies: new Array(limit).fill(event) } });
+    const event = { id: '1_123_1', chainId: 1, txHash: '0x123', market_id: '0x123', assets: '1', timestamp: 123 };
+    return Response.json({
+      data: {
+        supplies: new Array(limit).fill(event),
+        withdraws: [],
+        borrows: [],
+        repays: [],
+        supplyCollateral: [],
+        withdrawCollateral: [],
+        liquidations: [],
+      },
+    });
   });
   const controller = new AbortController();
-  const history = fetchAllUserTransactions(
-    { userAddress: ['0x1111111111111111111111111111111111111111'], chainId: 1 },
-    1000,
-    controller.signal,
-  );
+  const history = fetchAllUserTransactions({ userAddress: ['0x1111111111111111111111111111111111111111'] }, [1], 1000, controller.signal);
   await new Promise((resolve) => setTimeout(resolve, 200));
   controller.abort();
   doc.visibilityState = 'visible';
@@ -571,7 +590,7 @@ test('oversized fallback history filters locally across pages without leaking ex
   const filters = { chainId: 1, userAddress: [userAddress], marketUniqueKeys: keys, timestampGte: 100, timestampLte: 200 };
   const pages = [];
   t.mock.method(globalThis, 'fetch', async (url, init) => {
-    assert.equal(url, 'https://monarch.example');
+    assert.equal(url, 'https://indexer.invalid');
     requests.push(JSON.parse(init.body));
     const supplies = [1, 8453].map((chainId) => ({
       chainId,
@@ -600,7 +619,7 @@ test('oversized fallback history filters locally across pages without leaking ex
   const filters = { userAddress: [userAddress], marketUniqueKeys: keys, timestampGte: 100, timestampLte: 200 };
   const pages = [];
   t.mock.method(globalThis, 'fetch', async (url, init) => {
-    if (url === 'https://monarch.example') return Response.json({}, { status: 503 });
+    if (url === 'https://indexer.invalid') return Response.json({}, { status: 503 });
     const { where, first, skip } = JSON.parse(init.body).variables;
     pages.push({ where, skip });
     const rows = [excluded, id.toUpperCase(), id].map((uniqueKey, i) => ({
@@ -637,20 +656,7 @@ test('oversized fallback history filters locally across pages without leaking ex
   assert.deepEqual(pages.at(-1).where.marketUniqueKey_in, keys.slice(0, 100));
 });
 
-test('listing refresh keeps missing chain metadata distinct from a confirmed empty chain', async (t) => {
-  const fetch = t.mock.method(globalThis, 'fetch', async (input) => {
-    assert.equal(new URL(input).searchParams.get('listed'), 'true');
-    return Response.json({ data: [row, { chain_id: 8453, market_id: null }, { ...row, chain_id: 42793 }], cursor: null });
-  });
-  const catalog = await fetchListedMarkets();
-  assert.deepEqual(catalog.find((c) => c.network === 1).statuses, [{ chainId: 1, uniqueKey: id, listed: true }]);
-  assert.deepEqual(catalog.find((c) => c.network === 10).statuses, []);
-  assert.ok(!catalog.some((c) => c.network === 8453 || c.network === 42793));
-  fetch.mock.mockImplementation(async () => Response.json({ data: [] }));
-  await assert.rejects(fetchListedMarkets(), /unavailable/);
-});
-
-test('vault relationships include zero-balance allocations and only unambiguous chain-specific curators', async (t) => {
+test('REST curators are unambiguous and scoped by chain', async (t) => {
   const profile = {
     name: 'One',
     image_url: null,
@@ -659,27 +665,11 @@ test('vault relationships include zero-balance allocations and only unambiguous 
       { chain_id: 8453, curator_address: userAddress },
     ],
   };
-  t.mock.method(globalThis, 'fetch', async (input) =>
-    input.includes('curators')
-      ? Response.json({ data: [profile, { ...profile, name: 'Two', addresses: [profile.addresses[1]] }], cursor: null })
-      : Response.json({
-          data: {
-            vaults: {
-              items: [
-                {
-                  chain: { id: 1 },
-                  address: userAddress,
-                  name: 'Vault',
-                  asset: { address: userAddress, symbol: 'A' },
-                  state: { totalAssets: '0', allocation: [null, { market: { marketId: id } }] },
-                },
-              ],
-            },
-          },
-        }),
-  );
+  t.mock.method(globalThis, 'fetch', async (input) => {
+    assert.equal(new URL(input).pathname, '/v0/curators');
+    return Response.json({ data: [profile, { ...profile, name: 'Two', addresses: [profile.addresses[1]] }], cursor: null });
+  });
   const curators = await fetchCurators();
   assert.equal(curators.get(`1:${userAddress}`).name, 'One');
   assert.equal(curators.get(`8453:${userAddress}`), null);
-  assert.deepEqual((await fetchAllMorphoVaults())[0].marketIds, [id]);
 });

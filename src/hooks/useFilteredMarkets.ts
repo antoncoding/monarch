@@ -172,9 +172,6 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     vaultError,
     refetchVaults,
     isUsdEnrichmentLoading,
-    priceError,
-    vaultError,
-    refetchVaults,
     refetch,
   } = useProcessedMarkets({
     includeUnknownTokens: preferences.includeUnknownTokens,
@@ -190,25 +187,6 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
   const showRobinhoodNotice =
     robinhoodTokensFailed &&
     (persistedFilters.selectedNetwork === null || persistedFilters.selectedNetwork === SupportedNetworks.Robinhood);
-  const showVaultNotice = Boolean(preferences.columnVisibility.trustedBy && vaultError);
-  const refreshMarkets = useCallback(async () => {
-    setIsManuallyRefreshing(true);
-    try {
-      const [marketsResult, robinhoodResult, vaultResult] = await Promise.all([
-        refetch(),
-        robinhoodTokensFailed ? refetchRobinhoodTokens() : undefined,
-        showVaultNotice ? refetchVaults() : undefined,
-      ]);
-      return (
-        (vaultResult?.isSuccess ?? true) &&
-        marketsResult.isSuccess &&
-        !marketsResult.data.tokenMetadataUnavailable &&
-        (robinhoodResult?.isSuccess ?? true)
-      );
-    } finally {
-      setIsManuallyRefreshing(false);
-    }
-  }, [refetch, refetchRobinhoodTokens, robinhoodTokensFailed, showVaultNotice, refetchVaults]);
   const officialTrendingKeys = useOfficialTrendingMarketKeys({ enabled: filters.trendingMode, defer: true });
   const customTagKeys = useCustomTagMarketKeys({ enabled: filters.customTagMode, defer: true });
   const discoveryPriorityMap = useMarketDiscoveryPriorityMap({
@@ -411,39 +389,49 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
       isRateEnrichmentFetching);
 
   const marketDataNotices = useMemo<MarketDataNotice[]>(() => {
-    const notices =
-      tokenMetadataUnavailable || showRobinhoodNotice || priceError || showVaultNotice
-        ? [
-            ...(tokenMetadataUnavailable ? [TOKEN_METADATA_NOTICE] : []),
-            ...(showRobinhoodNotice ? [ROBINHOOD_TOKEN_NOTICE] : []),
-            ...(showVaultNotice
-              ? [{ id: 'trusted-vaults', impact: 'Vault allocations could not be refreshed. Trusted By may be incomplete or out of date.' }]
-              : []),
-            ...(priceError
-              ? [{ id: 'market-prices', impact: 'Some token prices could not be refreshed. USD values and sorting may be incomplete.' }]
-              : []),
-          ]
-        : EMPTY_DATA_NOTICES;
+    const notices: MarketDataNotice[] = [];
+    if (tokenMetadataUnavailable) {
+      notices.push(TOKEN_METADATA_NOTICE);
+    } else if (registryError) {
+      notices.push({
+        id: 'market-registry',
+        impact: rawMarkets?.length
+          ? 'Market data could not be refreshed. Showing saved values. Refresh to retry.'
+          : 'Market data is unavailable. Refresh to retry.',
+      });
+    }
+    if (priceError)
+      notices.push({
+        id: 'market-prices',
+        impact: 'Token prices could not be refreshed. USD values may be missing or out of date. Refresh to retry.',
+      });
+    if (showRobinhoodNotice) notices.push(ROBINHOOD_TOKEN_NOTICE);
+    if (showVaultNotice)
+      notices.push({
+        id: 'trusted-vaults',
+        impact: 'Vault allocations could not be refreshed. Trusted By may be incomplete or out of date.',
+      });
     if (!shouldEnableRateEnrichment || morphoRateFailedChainIds.size === 0) {
       return notices.length ? notices : EMPTY_DATA_NOTICES;
     }
 
-    const rateNotices = Array.from(morphoRateFailedChainIds)
-      .sort((a, b) => a - b)
-      .map((chainId) => ({
-        id: `market-rate-enrichment-${chainId}`,
-        impact: `Morpho rate data is unavailable for ${getNetworkLabel(
-          chainId,
-        )}. ${rateNoticeSubject} may be missing for those markets; current Supply APY and Borrow APY still use live market data.`,
-      }));
-    return [...notices, ...rateNotices];
+    const failed = Array.from(morphoRateFailedChainIds).sort((a, b) => a - b);
+    return [
+      ...notices,
+      {
+        id: `market-rate-enrichment-${failed.join('-')}`,
+        impact: `Morpho rate data is unavailable for ${failed.map(getNetworkLabel).join(', ')}. ${rateNoticeSubject} may be missing. Current Supply APY and Borrow APY use the latest available market data. Refresh to retry.`,
+      },
+    ];
   }, [
-    showVaultNotice,
+    registryError,
+    rawMarkets?.length,
     priceError,
     morphoRateFailedChainIds,
     rateNoticeSubject,
     shouldEnableRateEnrichment,
     showRobinhoodNotice,
+    showVaultNotice,
     tokenMetadataUnavailable,
   ]);
 

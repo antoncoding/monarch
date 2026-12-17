@@ -4,11 +4,11 @@ Checked 2026-12-16 against the deployed positions bundle, live Monarch indexer, 
 
 ## Confirmed failure
 
-The production example starts ten Morpho whitelist scans from `DataPrefetcher`, ten chain-specific Vault V2 holder lookups, and one global Vault V1 catalog lookup. Morpho rate-limits the CORS preflights with HTTP 429. The browser reports `TypeError: Failed to fetch`, and the default React Query policy retries twice: 63 logical Morpho attempts in about four seconds, with additional preflight traffic. This was bounded retry amplification, not an infinite React effect or recursive pagination loop.
+Before the request fixes in #664 and #666, the production example started ten Morpho whitelist scans from `DataPrefetcher`, ten chain-specific Vault V2 holder lookups, and one global Vault V1 catalog lookup. When the preflight failed, the browser reported `TypeError: Failed to fetch`. The default retry policy replayed the request groups twice, producing 63 logical attempts in about four seconds plus preflight traffic. The browser error alone cannot identify an IP block.
 
 Separately, `useUserPositions` issued one Monarch market-shell query per discovered market. The stress account below has 364 markets across eight chains. Those shells now use one targeted cross-chain query (chunks of at most 1,000 IDs), followed by one shared token-metadata resolution. Missing shells retain the Morpho fallback, also queried as targeted cross-chain batches instead of one call per market.
 
-The fix removes global whitelist prefetch, leaves whitelist fetching with its consumers, stops retrying browser fetch TypeErrors, replaces the ten holder GraphQL calls with the REST holder list, and honors a shared persisted Morpho `Retry-After` deadline. REST pages are sequential, forward opaque cursors unchanged, dedupe by chain/address, and reject a repeated cursor. Discovery still includes unlisted, transferred-in and exited shares; live balances still come from the existing RPC reads.
+The rebased branch keeps the merged request controls. Only label and trusted-vault consumers request the V1 directory. It has no periodic, focus or reconnect refresh. The REST holder list replaces the ten holder GraphQL calls. Browser fetch failures do not trigger automatic retries, and both Morpho transports honor the same persisted `Retry-After` deadline. REST pages are sequential, forward opaque cursors unchanged, dedupe by chain/address, and reject a repeated cursor. Discovery still includes unlisted, transferred-in and exited shares; live balances still come from the existing RPC reads.
 
 ## Preview accounts
 
@@ -69,8 +69,8 @@ On a fresh load, watch the actual requests to each provider including preflights
 | Traffic | Concurrent tasks | Minimum time between starts |
 | --- | ---: | ---: |
 | Public RPC clients used by portfolio reads | 6 | 100 ms |
-| Monarch indexer | 4 | 170 ms |
-| Monarch data API | 2 | 250 ms |
+| Monarch indexer | 4 | 50 ms |
+| Monarch data API | 2 | 200 ms |
 | Morpho, shared between REST and GraphQL | 2 | 250 ms |
 
 Wallet interactions use their existing transport. An HTTP response can still be downloading after the browser makes its headers available. A client cannot inspect a 429 hidden behind a failed preflight. Verify the persisted cooldown by returning a readable 429 on the first REST request and reloading. Direct market balances should still appear without USD totals. Check a personal market block with Show Blacklisted Positions off, both from the indexer and with the discovery operation returning 503. The Markets page has a separate opt-in for known troubled markets. Neither that opt-in nor a price quote grants an exception to personal blocks or hard token exclusions.

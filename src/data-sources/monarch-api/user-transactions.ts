@@ -108,15 +108,6 @@ const shouldContinuePaging = (response: MonarchUserTransactionsPageResponse, lim
   );
 };
 
-const fetchMonarchUserTransactionsPage = async (
-  query: string,
-  variables: Record<string, unknown>,
-): Promise<MonarchUserTransactionsPageResponse> => {
-  return await monarchGraphqlFetcher<MonarchUserTransactionsPageResponse>(query, variables, {
-    timeoutMs: MONARCH_USER_TRANSACTIONS_TIMEOUT_MS,
-  });
-};
-
 const getUserAddressVariants = (userAddresses: string[]): string[] => {
   const variants = new Set<string>();
 
@@ -139,6 +130,7 @@ const getUserAddressVariants = (userAddresses: string[]): string[] => {
 export const fetchMonarchUserTransactions = async (
   filters: Omit<TransactionFilters, 'chainId'>,
   chainIds: number[],
+  signal?: AbortSignal,
 ): Promise<TransactionResponse> => {
   if (!chainIds.length || !filters.userAddress.length) return emptyTransactionResponse();
   const effectiveTimestampLte = filters.timestampLte ?? Math.floor(Date.now() / 1000);

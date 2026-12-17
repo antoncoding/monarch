@@ -39,7 +39,7 @@ async function fetchAndProcessVaults({
   includeTotalAssets: boolean;
   userAddress: Address;
 }): Promise<UserVaultV2[]> {
-  const positions = includePositions ? await fetchUserVaultV2PositionReferences(userAddress) : undefined;
+  const positions = includePositions ? await fetchUserVaultV2PositionReferences(userAddress, signal) : undefined;
   signal.throwIfAborted();
   const validVaults = filterValidVaults(await fetchUserVaultV2DetailsAllNetworks(userAddress, positions));
 
@@ -134,8 +134,7 @@ export const useUserVaultsV2Query = (options: UseUserVaultsV2Options = {}) => {
     },
     enabled: enabled && Boolean(userAddress),
     staleTime: 60_000, // 60 seconds - complex multi-step fetch
-    refetchOnWindowFocus: true,
-    // Retrying enrichment replays holder discovery and every balance read.
-    retry: false,
+    ...paginatedQueryOptions,
+    refetchOnWindowFocus: canRefreshPages,
   });
 };

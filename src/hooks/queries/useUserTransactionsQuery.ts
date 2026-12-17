@@ -1,4 +1,4 @@
-import { paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
+import { FAILURE_COOLDOWN_MS, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { useQuery } from '@tanstack/react-query';
 import { fetchAllUserTransactions, fetchUserTransactions } from './fetchUserTransactions';
 import { ALL_SUPPORTED_NETWORKS } from '@/utils/networks';
@@ -54,10 +54,10 @@ export const useUserTransactionsQuery = (options: UseUserTransactionsQueryOption
       paginate,
       pageSize,
     ],
-    queryFn: async ({ client, queryKey }) => {
+    queryFn: async ({ client, queryKey, signal }) => {
       if (paginate) {
         const chainIds = filters.chainIds ?? (filters.chainId ? [filters.chainId] : ALL_SUPPORTED_NETWORKS);
-        const result = await fetchAllUserTransactions(filters, chainIds, pageSize);
+        const result = await fetchAllUserTransactions(filters, chainIds, pageSize, signal);
         // Keep the previous complete page on a failed refresh. On first load
         // still let healthy chains calculate earnings independently.
         const previous = client.getQueryData<TransactionResponse>(queryKey);
@@ -73,18 +73,21 @@ export const useUserTransactionsQuery = (options: UseUserTransactionsQueryOption
       }
 
       // Simple case: fetch once with limit
-      const result = await fetchUserTransactions({
-        ...filters,
-        chainId: filters.chainId,
-        first: filters.first ?? pageSize,
-      });
+      const result = await fetchUserTransactions(
+        {
+          ...filters,
+          chainId: filters.chainId,
+          first: filters.first ?? pageSize,
+        },
+        signal,
+      );
       if (result.error) throw new Error(result.error);
       return result;
     },
-    ...(paginate && paginatedQueryOptions),
+    ...paginatedQueryOptions,
     enabled: enabled && filters.userAddress.length > 0,
-    staleTime: 60 * 1000,
-    retry: false,
+    // A partial multi-chain response succeeds, but keep failed chains off the immediate reconnect path.
+    staleTime: ({ state }) => (state.data?.error ? FAILURE_COOLDOWN_MS : 60_000),
     refetchOnWindowFocus: false,
   });
 };

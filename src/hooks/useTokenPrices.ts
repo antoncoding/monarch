@@ -1,5 +1,6 @@
-import { useMemo } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo, useSyncExternalStore } from 'react';
+import { canRefreshPages, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
+import { focusManager, useQuery, useQueryClient, type QueryFunctionContext } from '@tanstack/react-query';
 import { fetchPriceCatalog, fetchMissingPrices, getTokenPriceKey, type TokenPriceInput } from '@/data-sources/morpho-api/prices';
 import { supportsMorphoApiChainId } from '@/config/dataSources';
 import { fetchMajorPrices, type MajorPrices } from '@/utils/majorPrices';
@@ -64,16 +65,30 @@ const normalizeTokens = (tokens: TokenPriceInput[]): TokenPriceInput[] => {
   return Array.from(uniqueTokens.values());
 };
 
+const priceOptions = (options?: UseTokenPricesOptions) => ({
+  ...paginatedQueryOptions,
+  staleTime: TOKEN_PRICE_STALE_TIME,
+  gcTime: TOKEN_PRICE_GC_TIME,
+  refetchOnWindowFocus: options?.refetchOnWindowFocus ? canRefreshPages : false,
+  refetchOnReconnect: options?.refetchOnReconnect === false ? false : canRefreshPages,
+});
+
 export const usePriceCatalog = (enabled: boolean, options?: UseTokenPricesOptions) =>
   useQuery({
+    ...priceOptions(options),
     queryKey: tokenPriceKeys.catalog,
-    queryFn: fetchPriceCatalog,
-    enabled,
-    staleTime: TOKEN_PRICE_STALE_TIME,
-    gcTime: TOKEN_PRICE_GC_TIME,
-    retry: false,
-    ...options,
+    queryFn: ({ signal }) => fetchPriceCatalog(signal),
+    enabled: enabled && canRefreshPages,
   });
+
+const missingTokens = (tokens: TokenPriceInput[], prices?: Map<string, number>) =>
+  tokens.filter(({ address, chainId }) => supportsMorphoApiChainId(chainId) && !prices?.has(getTokenPriceKey(address, chainId)));
+
+const missingPriceQuery = (tokens: TokenPriceInput[], options?: UseTokenPricesOptions) => ({
+  ...priceOptions(options),
+  queryKey: tokenPriceKeys.batch(tokens),
+  queryFn: ({ signal }: QueryFunctionContext) => fetchMissingPrices(tokens, signal),
+});
 
 /**
  * Hook to fetch and cache token prices from Morpho API.
@@ -81,6 +96,12 @@ export const usePriceCatalog = (enabled: boolean, options?: UseTokenPricesOption
  * Use the bulk REST catalog first, then backfill only missing chain/address pairs.
  */
 export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPricesOptions): UseTokenPricesReturn => {
+  // Wait for the restored page's final token set before scheduling backfill.
+  const visible = useSyncExternalStore(
+    focusManager.subscribe,
+    () => focusManager.isFocused(),
+    () => true,
+  );
   const stableTokens = useMemo(() => normalizeTokens(tokens), [tokens]);
 
   // If we need ETH/BTC peg fallbacks, add reference tokens for those pegs on the same chains.
@@ -125,18 +146,15 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
   }, [stableTokens]);
 
   const catalogEnabled = tokensWithPegRefs.some(({ chainId }) => supportsMorphoApiChainId(chainId));
-  const catalog = usePriceCatalog(catalogEnabled, options);
-  const missing = useMemo(() => {
-    if (catalog.isPending) return [];
-    return tokensWithPegRefs.filter(
-      ({ address, chainId }) => supportsMorphoApiChainId(chainId) && !catalog.data?.has(getTokenPriceKey(address, chainId)),
-    );
-  }, [catalog.isPending, catalog.data, tokensWithPegRefs]);
+  const catalog = usePriceCatalog(visible && catalogEnabled, options);
+  const missing = useMemo(
+    () => (catalog.isPending ? [] : missingTokens(tokensWithPegRefs, catalog.data)),
+    [catalog.isPending, catalog.data, tokensWithPegRefs],
+  );
 
   const client = useQueryClient();
   const fallback = useQuery({
-    queryKey: tokenPriceKeys.batch(missing),
-    queryFn: () => fetchMissingPrices(missing),
+    ...missingPriceQuery(missing, options),
     // When the catalog gains a token, the backfill key changes. Seed only
     // overlapping chain/address quotes, and still refresh the new batch.
     initialData: () => {
@@ -163,11 +181,7 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
       return quotes.size ? quotes : undefined;
     },
     initialDataUpdatedAt: 0,
-    enabled: missing.length > 0,
-    staleTime: TOKEN_PRICE_STALE_TIME,
-    gcTime: TOKEN_PRICE_GC_TIME,
-    retry: false,
-    ...options,
+    enabled: visible && !catalog.isFetching && missing.length > 0 && canRefreshPages,
   });
   const priceEntries = useMemo(() => {
     const entries = new Map<string, TokenPriceCacheEntry>();
@@ -273,7 +287,23 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
   return {
     prices: pricesWithFallback,
     directPriceKeys,
-    isLoading: catalog.isLoading || fallback.isLoading,
+    isLoading: catalogEnabled && (catalog.isPending || (missing.length > 0 && fallback.isPending)),
     error: fallback.error ?? (catalogEnabled && (catalog.isRefetchError || unresolved) ? catalog.error : null),
+    refetch: async () => {
+      const join = { cancelRefetch: false };
+      if (!catalog.isError) return !fallback.isError || (await fallback.refetch(join)).isSuccess;
+      const fresh = await catalog.refetch(join);
+      if (!fresh.isSuccess) return false;
+      // Recovery can shrink the missing set. Join the observer for the new
+      // scope instead of replaying the old batch for already quoted assets.
+      const remaining = missingTokens(tokensWithPegRefs, fresh.data);
+      if (!remaining.length) return true;
+      try {
+        await client.fetchQuery(missingPriceQuery(remaining, options));
+        return true;
+      } catch {
+        return false;
+      }
+    },
   };
 };

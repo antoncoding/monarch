@@ -14,8 +14,8 @@ export const useBlocksAtTimestamps = (targetTimestamps: Record<number, number>) 
       const rpc = customRpcUrls[chainId];
       return {
         queryKey: ['blocks-at-timestamps', chainId, timestamp, rpc],
-        queryFn: async () => {
-          const client = getClient(chainId, rpc);
+        queryFn: async ({ signal }) => {
+          const client = getAnalyticsClient(chainId, rpc, signal);
           const head = await client.getBlock({ blockTag: 'latest' });
           const block = await findBlockAtTimestamp(client, chainId, timestamp, Number(head.number), Number(head.timestamp));
           return { chainId, block: block.blockNumber, timestamp: block.timestamp };

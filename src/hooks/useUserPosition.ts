@@ -61,18 +61,20 @@ const useUserPosition = (user: string | undefined, market: MarketPosition['marke
     isRefetching,
   } = useQuery({
     queryKey: ['userPosition', user, chainId, marketKey],
-    queryFn: async (): Promise<MarketPosition | null> => {
+    queryFn: async ({ signal }): Promise<MarketPosition | null> => {
       if (!user || !market || !marketKey || !chainId) return null;
       if (publicClient) {
         const snapshot = await fetchPositionSnapshot(marketKey, user as Address, chainId, undefined, publicClient).catch(() => null);
         if (snapshot) return { market, state: buildPositionStateFromSnapshot(snapshot) };
       }
+      signal.throwIfAborted();
       let state;
       try {
-        state = await fetchMonarchUserPositionStateForMarket(marketKey, user, chainId);
+        state = await fetchMonarchUserPositionStateForMarket(marketKey, user, chainId, signal);
       } catch (cause) {
+        signal.throwIfAborted();
         if (!supportsMorphoApi(chainId)) throw cause;
-        state = await fetchMorphoUserPositionState(user, market);
+        state = await fetchMorphoUserPositionState(user, market, signal);
       }
       return state ? buildPositionFromLiveMarket(market, state) : null;
     },

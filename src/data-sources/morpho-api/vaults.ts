@@ -18,7 +18,7 @@ const MAX_VAULT_FILTER_ADDRESSES = 100;
 
 // Type for vault from Morpho API
 export type MorphoVault = {
-  marketIds: string[];
+  marketIds: string[] | null;
   address: string;
   chainId: number;
   name: string;
@@ -138,7 +138,7 @@ function transformVault(apiVault: ApiVault | null): MorphoVault | null {
     chainId: apiVault.chain.id,
     name: apiVault.name,
     totalAssets: apiVault.state.totalAssets,
-    marketIds: (apiVault.state.allocation ?? []).flatMap((entry) => (entry?.market?.marketId ? [entry.market.marketId] : [])),
+    marketIds: apiVault.state.allocation?.flatMap((entry) => (entry?.market?.marketId ? [entry.market.marketId] : [])) ?? null,
     assetAddress: apiVault.asset.address,
     assetSymbol: apiVault.asset.symbol,
     metadataDescription: apiVault.metadata?.description ?? undefined,
@@ -325,12 +325,19 @@ const vaultPositionReferenceSchema = z.object({
  * The REST endpoint spans supported chains in one page instead of one call per chain.
  * Live balances are still confirmed onchain by the positions query.
  */
-export const fetchUserVaultV2PositionReferences = async (userAddress: string): Promise<VaultV2PositionReference[]> => {
-  const items = await fetchMorphoList(`/v0/vaults-v2/users/${userAddress.toLowerCase()}/positions`, {
-    chain_ids: MORPHO_API_SUPPORTED_NETWORKS.join(','),
-    active_only: 'false',
-    limit: '100',
-  });
+export const fetchUserVaultV2PositionReferences = async (
+  userAddress: string,
+  signal?: AbortSignal,
+): Promise<VaultV2PositionReference[]> => {
+  const items = await fetchMorphoList(
+    `/v0/vaults-v2/users/${userAddress.toLowerCase()}/positions`,
+    {
+      chain_ids: MORPHO_API_SUPPORTED_NETWORKS.join(','),
+      active_only: 'false',
+      limit: '100',
+    },
+    signal,
+  );
   const positions = new Map<string, VaultV2PositionReference>();
   for (const item of items) {
     const parsed = vaultPositionReferenceSchema.safeParse(item);
@@ -352,8 +359,8 @@ const curatorAddress = z.object({ chain_id: z.number().int(), curator_address: z
 
 // Holdings already contain the onchain curator, including on unlisted vaults.
 // The registry can associate one address with multiple profiles.
-export async function fetchCurators() {
-  const rows = await fetchMorphoList('/v0/curators', { limit: '1000' });
+export async function fetchCurators(signal?: AbortSignal) {
+  const rows = await fetchMorphoList('/v0/curators', { limit: '1000' }, signal);
   const curators = new Map<string, MorphoVaultCurator | null>();
   for (const item of rows) {
     const profile = curatorSchema.safeParse(item);

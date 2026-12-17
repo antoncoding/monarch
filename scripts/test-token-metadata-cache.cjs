@@ -466,6 +466,126 @@ test('targeted Morpho fallback distinguishes absent, malformed and mixed-error r
   await assert.rejects(fetchMorphoMarketsByIds(keys), /GraphQL/);
 });
 
+const manyTokens = Array.from({ length: 450 }, (_, i) => ({ chainId: 1, address: `0x${(i + 4096).toString(16).padStart(40, 'd')}` }));
+
+test('a cold catalog uses cached GET rows and posts only misses in bounded, non-overlapping batches', async () => {
+  const requests = [];
+  let active = 0;
+  let peak = 0;
+  const fetch = mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(url, 'https://data.example/v1/tokens/metadata');
+    peak = Math.max(peak, ++active);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    active--;
+    if (!init.body) {
+      assert.equal(requests.length, 0);
+      const first = manyTokens[0];
+      return Response.json({
+        tokens: {
+          [responseKey(first)]: metadata(first),
+          [responseKey(base)]: metadata(base),
+          [responseKey(manyTokens[1])]: metadataWithoutDecimals(manyTokens[1]),
+        },
+      });
+    }
+    const batch = JSON.parse(init.body).tokens;
+    requests.push(batch);
+    return tokensResponse(batch);
+  });
+  const result = await resolveTokenInfos(manyTokens);
+  assert.equal(result.tokenInfos.size, 450);
+  assert.equal(result.unavailableTokenKeys.size, 0);
+  assert.deepEqual(
+    requests.map((batch) => batch.length),
+    [200, 200, 49],
+  );
+  assert.deepEqual(requests.flat(), manyTokens.slice(1));
+  assert.equal(peak, 1);
+  await resolveTokenInfos(manyTokens);
+  assert.equal(fetch.mock.callCount(), 4);
+});
+
+test('overlapping consumers share cache fills and sparse results expire before successful records', async () => {
+  const time = mock.method(Date, 'now', () => 1000);
+  const fetch = mock.method(globalThis, 'fetch', () => tokensResponse([mainnet]));
+  const results = await Promise.all(Array.from({ length: 5 }, () => resolveTokenInfos([mainnet, base])));
+  assert.equal(fetch.mock.callCount(), 1);
+  for (const result of results) {
+    assert.deepEqual([...result.tokenInfos.keys()], [tokenKey(mainnet)]);
+    assert.equal(result.unavailableTokenKeys.size, 0);
+  }
+  time.mock.mockImplementation(() => 1000 + 6 * 60_000);
+  await resolveTokenInfos([mainnet, base]);
+  assert.equal(fetch.mock.callCount(), 1);
+  time.mock.mockImplementation(() => 1000 + 30 * 60_000);
+  fetch.mock.mockImplementation((_, init) => {
+    assert.deepEqual(JSON.parse(init.body).tokens, [base]);
+    return tokensResponse([base]);
+  });
+  assert.equal((await resolveTokenInfos([mainnet, base])).tokenInfos.size, 2);
+  assert.equal(fetch.mock.callCount(), 2);
+});
+
+// biome-ignore lint/style/noDoneCallback: node:test supplies TestContext for cleanup.
+test('hiding after the catalog parks the next POST, and cancellation drops obsolete batches', async (t) => {
+  const original = globalThis.document;
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  globalThis.document = doc;
+  t.after(() => {
+    globalThis.document = original;
+  });
+  const controller = new AbortController();
+  const first = Promise.withResolvers();
+  const fetch = mock.method(globalThis, 'fetch', () => {
+    doc.visibilityState = 'hidden';
+    first.resolve();
+    return tokensResponse([]);
+  });
+  const load = resolveTokenInfos(manyTokens, {}, { signal: controller.signal });
+  await first.promise;
+  await new Promise((resolve) => setTimeout(resolve, 275));
+  assert.equal(fetch.mock.callCount(), 1);
+  controller.abort();
+  await assert.rejects(load, { name: 'AbortError' });
+  doc.visibilityState = 'visible';
+  doc.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(disk.size, 0);
+});
+
+test('a sparse refresh keeps stale metadata without replaying on every visible tick or extending its timestamp', async () => {
+  const time = mock.method(Date, 'now', () => 1);
+  const request = mock.method(globalThis, 'fetch', () => tokensResponse([base]));
+  await resolveTokenInfos([base]);
+  request.mock.mockImplementation(() => tokensResponse([]));
+  for (const minutes of [0, 5, 10, 15, 20]) {
+    time.mock.mockImplementation(() => 8 * 86400_000 + minutes * 60_000);
+    assert.deepEqual((await resolveTokenInfos([base])).tokenInfos.get(tokenKey(base)), metadata(base));
+  }
+  assert.equal(request.mock.callCount(), 2);
+  assert.equal([...disk.values()][0].updatedAt, 1);
+  time.mock.mockImplementation(() => 8 * 86400_000 + 31 * 60_000);
+  await resolveTokenInfos([base]);
+  assert.equal(request.mock.callCount(), 3);
+});
+
+test('a token endpoint 429 halts the scan and honors Retry-After without caching an outage as a miss', async () => {
+  const time = mock.method(Date, 'now', () => 1_000_000_000);
+  const fetch = mock.method(globalThis, 'fetch', () => new Response(null, { status: 429, headers: { 'Retry-After': '600' } }));
+  const { fetchListedTokens } = require('../src/data-sources/monarch-api/listed-tokens');
+  const failed = await resolveTokenInfos(manyTokens);
+  assert.equal(failed.unavailableTokenKeys.size, manyTokens.length);
+  time.mock.mockImplementation(() => 1_000_000_000 + 599_000);
+  await assert.rejects(fetchListedTokens(), /429/);
+  assert.ok((await resolveTokenInfos([base])).unavailableTokenKeys.has(tokenKey(base)));
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(disk.size, 0);
+  time.mock.mockImplementation(() => 1_000_000_000 + 600_000);
+  fetch.mock.mockImplementation(() => tokensResponse([base]));
+  assert.equal((await resolveTokenInfos([base])).tokenInfos.size, 1);
+  assert.equal(fetch.mock.callCount(), 2);
+});
+
 test('a sparse token API response recovers targeted markets with shared RPC reads and keeps unknown-token warnings', async () => {
   const { getClient } = require('../src/utils/rpc');
   const original = marketRow(mainnet);

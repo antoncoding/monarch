@@ -66,7 +66,7 @@ export const useListedMorphoVaultV2MetadataQuery = (options?: UseListedMorphoVau
 export const useCuratorsQuery = (enabled: boolean) =>
   useQuery({
     queryKey: ['morpho-curators'],
-    queryFn: fetchCurators,
+    queryFn: ({ signal }) => fetchCurators(signal),
     staleTime: MORPHO_VAULT_V2_METADATA_STALE_TIME_MS,
     retry: false,
     enabled,

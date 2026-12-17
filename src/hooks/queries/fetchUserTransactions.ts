@@ -15,11 +15,11 @@ const MAX_FALLBACK_PAGES = 50;
 const MAX_MORPHO_MARKET_FILTER = 100;
 
 // Resolve empty adapter histories in one lookup, without querying every empty chain.
-async function getAdapterChains(users: string[], chains: number[]): Promise<number[]> {
+async function getAdapterChains(users: string[], chains: number[], signal?: AbortSignal): Promise<number[]> {
   const addresses = [...new Set(users.map((address) => address.toLowerCase()).filter(Boolean))];
   if (!addresses.length || !chains.length) return [];
   try {
-    const adapters = await fetchMonarchAdaptersByAddress(addresses, chains);
+    const adapters = await fetchMonarchAdaptersByAddress(addresses, chains, signal);
     return chains.filter((chainId) =>
       addresses.every((address) =>
         adapters.some(
@@ -29,6 +29,7 @@ async function getAdapterChains(users: string[], chains: number[]): Promise<numb
       ),
     );
   } catch (error) {
+    signal?.throwIfAborted();
     console.warn('Adapter metadata unavailable', error);
     return [];
   }
@@ -71,23 +72,26 @@ export async function fetchUserTransactions(filters: TransactionFilters, signal?
   }
 
   try {
-    const response = await fetchMonarchUserTransactions(filters, [chainId]);
+    const response = await fetchMonarchUserTransactions(filters, [chainId], signal);
+    signal?.throwIfAborted();
     const shouldFallbackOnEmpty =
-      !response.error && response.items.length === 0 && (await getAdapterChains(filters.userAddress, [chainId])).length > 0;
+      !response.error && response.items.length === 0 && (await getAdapterChains(filters.userAddress, [chainId], signal)).length > 0;
     if (!response.error && !shouldFallbackOnEmpty) {
       return response;
     }
   } catch (monarchError) {
+    signal?.throwIfAborted();
     console.warn(`Monarch API failed for chain ${chainId}, falling back to Morpho API:`, monarchError);
   }
 
-  return fetchMorphoHistory(filters);
+  return fetchMorphoHistory(filters, signal);
 }
 
 export async function fetchAllUserTransactions(
   filters: Omit<TransactionFilters, 'chainId'>,
   chainIds: number[],
   pageSize = 1000,
+  signal?: AbortSignal,
 ): Promise<TransactionResponse> {
   const networks = [...new Set(chainIds)];
   if (!networks.length || !filters.userAddress.length) return emptyTransactionResponse();
@@ -95,8 +99,9 @@ export async function fetchAllUserTransactions(
   const frozen = { ...filters, first: undefined, skip: 0, timestampLte: filters.timestampLte ?? Math.floor(Date.now() / 1000) };
   let indexed: TransactionResponse | undefined;
   try {
-    indexed = await fetchMonarchUserTransactions(frozen, networks);
+    indexed = await fetchMonarchUserTransactions(frozen, networks, signal);
   } catch (error) {
+    signal?.throwIfAborted();
     console.warn('Monarch user activity unavailable, checking fallback', error);
   }
   // Account activity is paged once across chains. Preserve the adapter fallback
@@ -110,10 +115,12 @@ export async function fetchAllUserTransactions(
       ? await getAdapterChains(
           filters.userAddress,
           networks.filter((id) => !populated.has(id)),
+          signal,
         )
       : networks;
   for (const chainId of fallbackChains) {
-    const fallback = await fetchMorphoHistory({ ...frozen, chainId }, pageSize);
+    signal?.throwIfAborted();
+    const fallback = await fetchMorphoHistory({ ...frozen, chainId }, signal, pageSize);
     if (fallback.error) {
       failedChainIds.push(chainId);
       error ??= fallback.error;
@@ -125,12 +132,16 @@ export async function fetchAllUserTransactions(
   return { items, pageInfo: { count: items.length, countTotal: items.length }, error, failedChainIds };
 }
 
-async function fetchMorphoHistory(filters: TransactionFilters, paginationSize?: number): Promise<TransactionResponse> {
+async function fetchMorphoHistory(
+  filters: TransactionFilters,
+  signal?: AbortSignal,
+  paginationSize?: number,
+): Promise<TransactionResponse> {
   // Morpho rejects more than 100 market IDs. In that case page the same
   // account, chain and time range once and apply the market scope before slicing.
   const keys = filters.marketUniqueKeys;
   const allowed = keys && keys.length > MAX_MORPHO_MARKET_FILTER ? new Set(keys.map((key) => key.toLowerCase())) : null;
-  if (!allowed && paginationSize === undefined) return fetchMorphoFallbackTransactions(filters);
+  if (!allowed && paginationSize === undefined) return fetchMorphoFallbackTransactions(filters, signal);
 
   const pageSize = paginationSize ?? 1000;
   const allItems: UserTransaction[] = [];
@@ -144,8 +155,11 @@ async function fetchMorphoHistory(filters: TransactionFilters, paginationSize?: 
   const end = filters.first === undefined ? undefined : skip + filters.first;
   let totalPages = 1;
   for (let page = 0; page < totalPages; page++) {
-    const response = await fetchMorphoFallbackTransactions({ ...query, skip: page * pageSize });
+    const response = await fetchMorphoFallbackTransactions({ ...query, skip: page * pageSize }, signal);
     if (response.error) return emptyTransactionResponse(response.error);
+    if (!Number.isInteger(response.pageInfo?.countTotal) || (!response.items.length && page * pageSize < response.pageInfo.countTotal)) {
+      return emptyTransactionResponse('Incomplete Morpho transaction history page');
+    }
     if (page === 0) {
       totalPages = Math.ceil(response.pageInfo.countTotal / pageSize);
       if (totalPages > MAX_FALLBACK_PAGES) {
@@ -155,7 +169,6 @@ async function fetchMorphoHistory(filters: TransactionFilters, paginationSize?: 
     for (const tx of response.items) {
       if (!allowed || allowed.has(tx.data.market?.uniqueKey?.toLowerCase())) allItems.push(tx);
     }
-    if (end !== undefined && allItems.length >= end) break;
   }
 
   allItems.sort(compareUserTransactions);

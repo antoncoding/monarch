@@ -76,6 +76,7 @@ test('REST holder discovery uses one cross-chain GET, including unlisted and exi
     requests.push(url);
     assert.equal(options?.method ?? 'GET', 'GET');
     assert.equal(options?.headers, undefined); // Simple GET: no CORS preflight.
+    assert.ok(options?.signal instanceof AbortSignal);
     assert.equal(url.origin, 'https://api.morpho.org');
     assert.equal(url.pathname, `/v0/vaults-v2/users/${user}/positions`);
     assert.equal(url.searchParams.get('chain_ids'), MORPHO_API_SUPPORTED_NETWORKS.join(','));

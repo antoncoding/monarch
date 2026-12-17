@@ -283,6 +283,7 @@ const fetchMorphoRateMarketsByKey = async (
     const morphoEnrichments = await fetchMorphoMarketRateEnrichments(
       chainId,
       chainMarkets.map((market) => market.uniqueKey),
+      signal,
     );
     return {
       enrichments: chainMarkets.reduce((acc, market) => {

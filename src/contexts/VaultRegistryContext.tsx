@@ -108,7 +108,13 @@ const adapterRelationToVaultIdentity = (relation: AdapterVaultRelation, morphoVa
 });
 
 export function VaultRegistryProvider({ children }: { children: ReactNode }) {
-  const { data: vaults = [], error: vaultsError } = useAllMorphoVaultsQuery({ poll: true });
+  // Share a single observer even when a table renders hundreds of address labels.
+  const [labelReaders, setLabelReaders] = useState(0);
+  const subscribeToLabels = useCallback(() => {
+    setLabelReaders((count) => count + 1);
+    return () => setLabelReaders((count) => count - 1);
+  }, []);
+  const { data: vaults = [], error: vaultsError } = useAllMorphoVaultsQuery({ enabled: labelReaders > 0 });
   const { data: adapterRelations = [], isLoading: adapterRelationsLoading, error: adapterRelationsError } = useVaultAdapterRelationsQuery();
 
   const vaultsByScopedAddress = useMemo(() => {

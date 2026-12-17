@@ -447,11 +447,15 @@ export const fetchMonarchVaultDetails = async (vaultAddress: string, chainId: Su
   return transformVault(vault, adapterDetails);
 };
 
-export const fetchMonarchAdaptersByAddress = async (adapterAddresses: string[], chainIds: number[]) => {
-  const response = await monarchGraphqlFetcher<MonarchAdapterLookupResponse>(adaptersByAddressQuery, {
-    adapterAddresses,
-    chainIds,
-  });
+export const fetchMonarchAdaptersByAddress = async (adapterAddresses: string[], chainIds: number[], signal?: AbortSignal) => {
+  const response = await monarchGraphqlFetcher<MonarchAdapterLookupResponse>(
+    adaptersByAddressQuery,
+    {
+      adapterAddresses,
+      chainIds,
+    },
+    { signal },
+  );
   if (!Array.isArray(response.data?.Adapter)) throw new Error('Monarch adapter data unavailable');
   return response.data.Adapter.map((record) => ({ ...transformAdapterRecord(record), chainId: record.chainId }));
 };

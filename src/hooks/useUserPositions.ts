@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Address } from 'viem';
 import { supportsMorphoApi } from '@/config/dataSources';
 import { fetchMonarchUserPositionMarketsForNetworks } from '@/data-sources/monarch-api';
-import { fetchMarketShells } from '@/data-sources/market-shells';
 import { fetchMorphoUserPositionMarketsForNetworks } from '@/data-sources/morpho-api/positions';
 import { isMarketRegistryEntryAllowed } from '@/utils/markets';
 import { getMarketIdentityKey } from '@/utils/market-identity';
@@ -96,6 +95,12 @@ export const positionKeys = {
 
 // --- Helper Fetch Function --- //
 
+// A transport outage affects every chain. A GraphQL error may only affect the batch.
+const unavailableResponse =
+  /^(?:Monarch API request failed|Network response was not ok from Morpho API): (?:401|403|429|5\d\d|timeout|browser request limit)/;
+const isProviderUnavailable = (error: unknown): error is Error =>
+  error instanceof TypeError || (error instanceof Error && (error.name === 'TimeoutError' || unavailableResponse.test(error.message)));
+
 // Fetches market keys only from Monarch and Morpho API sources.
 const fetchSourceMarketKeys = async (
   user: string,
@@ -120,12 +125,18 @@ const fetchSourceMarketKeys = async (
   // once per chain only amplifies outages.
   try {
     return {
-      markets: await fetchMorphoUserPositionMarketsForNetworks(user, networksToFetch),
-      includesSupplyHistory: false,
+      markets: await fetchMorphoUserPositionMarketsForNetworks(user, networksToFetch, signal),
+      needsTransactionHistory: true,
       error: networksToFetch.every(supportsMorphoApi) ? undefined : monarchError,
     };
   } catch (error) {
-    return { markets: [], includesSupplyHistory: false, error: error instanceof Error ? error : monarchError };
+    signal.throwIfAborted();
+    return {
+      markets: [],
+      // Either provider may still have usable history after a query-specific error.
+      needsTransactionHistory: !(isProviderUnavailable(monarchError) && isProviderUnavailable(error)),
+      error: error instanceof Error ? error : monarchError,
+    };
   }
 };
 
@@ -151,8 +162,7 @@ const fetchSupplyTransactionMarketKeys = async (
   const networksToFetch = chainIds ?? ALL_SUPPORTED_NETWORKS;
   // Closed supply positions have zero current state, so all-time supply/withdraw history is
   // the durable source of exited market IDs before the transaction query can be scoped by positions.
-  const response = await fetchAllUserTransactions({ userAddress: [user] }, networksToFetch);
-  if (response.error && !response.items.length) throw new Error(response.error);
+  const response = await fetchAllUserTransactions({ userAddress: [user] }, networksToFetch, undefined, signal);
   const markets: PositionMarket[] = [];
   for (const tx of response.items) {
     const marketUniqueKey = tx.data?.market?.uniqueKey;
@@ -160,7 +170,7 @@ const fetchSupplyTransactionMarketKeys = async (
       markets.push({ marketUniqueKey, chainId: tx.chainId, hasSupplyHistory: true });
     }
   }
-  return markets;
+  return { markets, error: response.error ? new Error(response.error) : undefined };
 };
 
 // --- Main Hook --- //
@@ -239,7 +249,7 @@ const useUserPositions = (
       options.sourceMarketKeysProvided ? 'provided-source-market-keys' : 'discovered-source-market-keys',
     ],
     select: selectVisibleMarkets,
-    queryFn: async () => {
+    queryFn: async ({ queryKey, signal }) => {
       if (!user) throw new Error('Assertion failed: User should be defined here.');
 
       let sourceMarketKeys: PositionMarket[];
@@ -257,10 +267,11 @@ const useUserPositions = (
         const sourceResult = await fetchSourceMarketKeys(user, chainIds, signal);
         sourceError = sourceResult.error;
         sourceMarketKeys = sourceResult.markets;
-        transactionMarketKeys = [];
-        if (showEmpty && !sourceResult.includesSupplyHistory) {
+        if (showEmpty && sourceResult.needsTransactionHistory) {
           try {
-            transactionMarketKeys = await fetchSupplyTransactionMarketKeys(user, chainIds);
+            const history = await fetchSupplyTransactionMarketKeys(user, chainIds, signal);
+            transactionMarketKeys = history.markets;
+            sourceError ??= history.error;
           } catch (error) {
             sourceError ??= error instanceof Error ? error : new Error('Position history unavailable');
           }
@@ -280,7 +291,6 @@ const useUserPositions = (
       return { finalMarketKeys, sourceError };
     },
     enabled: !!user,
-    retry: false,
     initialData: () => {
       if (showEmpty) return undefined;
       const finalMarketKeys = hasMarketHints ? marketHints : readCachedPositionMarkets();
@@ -300,7 +310,7 @@ const useUserPositions = (
     isRefetching: isRefetchingEnhanced,
   } = useQuery<EnhancedPositions>({
     queryKey: [...positionKeys.enhanced(user, initialData, showEmpty), customRpcUrls],
-    queryFn: async ({ client, queryKey }) => {
+    queryFn: async ({ client, queryKey, signal }) => {
       if (!initialData || !user) throw new Error('Assertion failed: initialData/user should be defined here.');
 
       const { finalMarketKeys } = initialData;
@@ -344,9 +354,10 @@ const useUserPositions = (
       );
 
       if (missingMarketKeys.length > 0) {
-        const fetchedMarkets = await fetchMarketShells(missingMarketKeys, customRpcUrls);
-        for (const market of fetchedMarkets) {
-          marketDataMap.set(getMarketIdentityKey(market.morphoBlue.chain.id, market.uniqueKey), market);
+        const fetchedMarkets = await fetchMarketShells(missingMarketKeys, customRpcUrls, signal);
+        signal.throwIfAborted();
+        for (const [key, market] of fetchedMarkets) {
+          marketDataMap.set(key, market);
           setCachedMarketDetail(getMarketDetailCacheKey(market.morphoBlue.chain.id, market.uniqueKey), market);
         }
       }
@@ -431,7 +442,6 @@ const useUserPositions = (
     },
     ...paginatedQueryOptions,
     enabled: !!initialData && !!user,
-    retry: false,
     placeholderData: (previousData, previousQuery) => {
       // Keep mounted rows during same-account market-key refreshes, but never across account changes.
       const previousUser = typeof previousQuery?.queryKey[1] === 'string' ? previousQuery.queryKey[1].toLowerCase() : undefined;

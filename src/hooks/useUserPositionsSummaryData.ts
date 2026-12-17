@@ -138,7 +138,7 @@ const useUserPositionsSummaryData = (
   // The block lookup can move the boundary by a few seconds. Starting with
   // the provisional timestamp replays the whole history under a second key.
   // A failed lookup still falls back to the requested range above.
-  const waitingForHistoryStart = !isAllTime && (isLoadingCurrentBlocks || isLoadingBlockTimestamps);
+  const waitingForHistoryStart = !isAllTime && isLoadingBlockTimestamps;
   const {
     data: txData,
     error: historyError,
@@ -152,9 +152,7 @@ const useUserPositionsSummaryData = (
       timestampGte: transactionTimestampGte,
     },
     paginate: true,
-    // The estimated timestamp and the resolved boundary differ. Fetch once
-    // with the actual range instead of discarding an entire history request.
-    enabled: positions.length > 0 && !!activeUser && (isAllTime || !!actualBlockData),
+    enabled: positions.length > 0 && !!activeUser && !waitingForHistoryStart,
   });
 
   const mergedTransactions = useMemo(

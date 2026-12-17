@@ -26,9 +26,9 @@ const apyPoint = z.object({ timestamp, apy: z.number().finite() });
 type Point = { timestamp: number; value: number };
 const byTime = (left: { timestamp: number }, right: { timestamp: number }) => left.timestamp - right.timestamp;
 
-export async function fetchCurrentVaultApy(chainId: SupportedNetworks, address: string): Promise<number | null> {
+export async function fetchCurrentVaultApy(chainId: SupportedNetworks, address: string, signal?: AbortSignal): Promise<number | null> {
   const path = `/v0/vaults-v2/${chainId}:${address.toLowerCase()}/apy/history`;
-  const response = await morphoReadApiFetcher(path, new URLSearchParams({ lookback: 'six_hours' }));
+  const response = await morphoReadApiFetcher(path, new URLSearchParams({ lookback: 'six_hours' }), signal);
   const { data } = history.parse(response);
   const points = data.flatMap((item) => {
     const point = apyPoint.safeParse(item);
@@ -45,7 +45,9 @@ export async function fetchMorphoVaultV2History({
   startTimestamp,
   endTimestamp,
   assetDecimals,
+  signal,
 }: {
+  signal?: AbortSignal;
   vaultAddress: string;
   chainId: SupportedNetworks;
   timeframe: ChartTimeframe;
@@ -61,12 +63,14 @@ export async function fetchMorphoVaultV2History({
     const payload = await morphoReadApiFetcher(
       `${path}/${metric}/history`,
       new URLSearchParams({ lookback: hourly && metric === 'state' ? 'seven_days' : lookback }),
+      signal,
     );
     return history.parse(payload).data;
   };
   // Hourly prices already contain the full six-hour return inputs. Only
   // request a second series if those inputs cannot supply the chart.
   const state = await read('state').catch(() => []);
+  signal?.throwIfAborted();
   const nativeApy: Point[] = [];
   const hourlyPrices = new Map<number, number>();
   const sharePrice: Point[] = [];
@@ -92,6 +96,7 @@ export async function fetchMorphoVaultV2History({
   }
   if (sixHourRates.length < 2) {
     const apy = await read('apy').catch((error: unknown) => {
+      signal?.throwIfAborted();
       if (sharePrice.length < 2) throw error;
       return [];
     });

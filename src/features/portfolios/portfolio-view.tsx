@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { ChevronDownIcon, Pencil2Icon, PlusIcon } from '@radix-ui/react-icons';
+import { paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Address } from 'viem';
 import Header from '@/components/layout/header/Header';
@@ -171,7 +172,8 @@ export default function PortfolioView() {
 
   const positionMarketsQuery = useQuery({
     queryKey: ['portfolio-position-markets', accountsSignature],
-    queryFn: () => fetchMonarchPortfolioPositionMarketsForNetworks(accounts, ALL_SUPPORTED_NETWORKS),
+    ...paginatedQueryOptions,
+    queryFn: ({ signal }) => fetchMonarchPortfolioPositionMarketsForNetworks(accounts, ALL_SUPPORTED_NETWORKS, signal),
     enabled: accounts.length > 0,
     staleTime: 30_000,
   });

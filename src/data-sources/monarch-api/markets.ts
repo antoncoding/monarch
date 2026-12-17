@@ -218,9 +218,14 @@ const mapMonarchMarketToMarket = (
   };
 };
 
-const fetchMonarchMarketsPage = async (query: string, variables: Record<string, unknown>): Promise<MonarchMarketRow[]> => {
+const fetchMonarchMarketsPage = async (
+  query: string,
+  variables: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<MonarchMarketRow[]> => {
   const response = await monarchGraphqlFetcher<MonarchMarketsPageResponse>(query, variables, {
     timeoutMs: MONARCH_MARKETS_TIMEOUT_MS,
+    signal,
   });
 
   const rows = response.data?.Market;
@@ -249,12 +254,13 @@ const mapMonarchMarketRows = async (
     const missing = tokens.filter(({ address, chainId }) => !resolution.tokenInfos.has(infoToKey(address, chainId)));
     if (missing.length) {
       try {
-        const recovered = await resolveUnknownTokenInfosOnchain(missing, customRpcUrls);
+        const recovered = await resolveUnknownTokenInfosOnchain(missing, customRpcUrls, options.signal);
         for (const [key, info] of recovered) {
           resolution.tokenInfos.set(key, info);
           resolution.unavailableTokenKeys.delete(key);
         }
       } catch (error) {
+        options.signal?.throwIfAborted();
         console.warn('Could not recover missing token metadata', error);
       }
     }
@@ -409,5 +415,6 @@ export const fetchMonarchMarketsByIds = async (
       )),
     );
   }
-  return (await mapMonarchMarketRows(rows, customRpcUrls, { resolveUnknownTokens: true, recoverMissingTokens: true })).markets;
+  signal?.throwIfAborted();
+  return (await mapMonarchMarketRows(rows, customRpcUrls, { resolveUnknownTokens: true, recoverMissingTokens: true, signal })).markets;
 };

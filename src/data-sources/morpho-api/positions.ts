@@ -19,15 +19,19 @@ const positionSchema = identity.extend({
 
 // A zero balance is still a discovery candidate. Supply events determine
 // whether an exited position belongs in earnings and history.
-async function fetchBluePositions(user: string, networks: number[], marketId?: string) {
+async function fetchBluePositions(user: string, networks: number[], marketId?: string, signal?: AbortSignal) {
   const chains = new Set(networks.filter(supportsMorphoApiChainId));
   if (!chains.size) return [];
-  const items = await fetchMorphoList(`/v0/blue/users/${user.toLowerCase()}/positions`, {
-    chain_ids: Array.from(chains).join(','),
-    ...(marketId ? { market_ids: marketId.toLowerCase() } : {}),
-    active_only: 'false',
-    limit: '100',
-  });
+  const items = await fetchMorphoList(
+    `/v0/blue/users/${user.toLowerCase()}/positions`,
+    {
+      chain_ids: Array.from(chains).join(','),
+      ...(marketId ? { market_ids: marketId.toLowerCase() } : {}),
+      active_only: 'false',
+      limit: '100',
+    },
+    signal,
+  );
   // Discovery needs only the identity. Live share and debt balances come
   // from RPC, so a missing REST amount must not hide a known market.
   const positions = new Map<string, z.infer<typeof identity>>();
@@ -42,8 +46,8 @@ async function fetchBluePositions(user: string, networks: number[], marketId?: s
   return Array.from(positions.values());
 }
 
-export async function fetchMorphoUserPositionMarketsForNetworks(user: string, networks: number[]) {
-  return (await fetchBluePositions(user, networks)).map((row) => ({
+export async function fetchMorphoUserPositionMarketsForNetworks(user: string, networks: number[], signal?: AbortSignal) {
+  return (await fetchBluePositions(user, networks, undefined, signal)).map((row) => ({
     marketUniqueKey: row.market_id.toLowerCase(),
     chainId: row.chain_id,
   }));
@@ -52,8 +56,9 @@ export async function fetchMorphoUserPositionMarketsForNetworks(user: string, ne
 export async function fetchMorphoUserPositionState(
   user: string,
   market: Market,
+  signal?: AbortSignal,
 ): Promise<Pick<MarketPosition['state'], 'supplyShares' | 'borrowShares' | 'collateral'> | null> {
-  const [position] = await fetchBluePositions(user, [market.morphoBlue.chain.id], market.uniqueKey);
+  const [position] = await fetchBluePositions(user, [market.morphoBlue.chain.id], market.uniqueKey, signal);
   if (!position) return null;
   const parsed = positionSchema.safeParse(position);
   if (!parsed.success) throw new Error('Morpho position balance unavailable');

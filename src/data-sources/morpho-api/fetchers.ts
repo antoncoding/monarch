@@ -1,5 +1,4 @@
 import { createReadQueue } from '@/utils/read-queue';
-import { z } from 'zod';
 import storage from 'local-storage-fallback';
 import { z } from 'zod';
 
@@ -26,29 +25,69 @@ const NETWORK_BACKOFF_MS = 30_000;
 let graphqlBackoffUntil = 0;
 const DEFAULT_RETRY_AFTER_MS = 10 * 60 * 1000;
 let rateLimitedUntil = 0;
+// Admit requests before starting their timeouts and recheck the shared
+// cooldown at dispatch so a 429 also stops pending reads.
 const morphoRead = createReadQueue(2, 250);
+
+// Morpho's public limit is per IP, including 834 requests in ten minutes.
+// Leave room for an OPTIONS request per read and other clients on that IP.
+const READ_WINDOW_KEY = 'monarch_morpho_starts_v1';
+const MAX_READS = 350;
+const WINDOW_MS = 10 * 60 * 1000;
+let starts: number[] = [];
+
+function reserveRead(): boolean {
+  const now = Date.now();
+  const recent = (t: number) => Number.isFinite(t) && t <= now && t > now - WINDOW_MS;
+  starts = starts.filter(recent);
+  try {
+    const stored: unknown = JSON.parse(storage.getItem(READ_WINDOW_KEY) ?? 'null');
+    if (Array.isArray(stored)) {
+      const shared = stored.filter(recent);
+      // A read-only or full store can lag behind this tab.
+      if (shared.length >= starts.length) starts = shared;
+    }
+  } catch {
+    // Keep the per-tab window when browser storage is unavailable.
+  }
+  if (starts.length >= MAX_READS) return false;
+  starts.push(now);
+  try {
+    storage.setItem(READ_WINDOW_KEY, JSON.stringify(starts));
+  } catch {
+    // The in-memory limit still applies.
+  }
+  return true;
+}
+
+// A cooldown, cancellation or visibility change may arrive while waiting for
+// another tab. Check them and start fetch synchronously on grant. Returning
+// void from the lock callback releases the lock before the network settles.
+async function queueMorphoRead<T>(read: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  const dispatch = async () => {
+    signal?.throwIfAborted();
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    return { value: await read() };
+  };
+  const run = () => {
+    if (typeof document === 'undefined' || typeof navigator === 'undefined' || !navigator.locks) return dispatch();
+    return new Promise<{ value: T } | undefined>((resolve) => {
+      const start = () => {
+        resolve(dispatch());
+      };
+      void navigator.locks.request(READ_WINDOW_KEY, start).catch(start);
+    });
+  };
+  // Return the slot to the queue if the tab hid during lock acquisition.
+  for (;;) {
+    const result = await morphoRead(run, signal);
+    if (result) return result.value;
+  }
+}
 
 // GraphQL and REST share an IP quota. Keep the server's cooldown across routes,
 // tabs and reloads; storage is only a browser hint, never required for requests.
-// Start the timeout only after admission. Keep the queue slot until the
-// response body has been read, including when the server stalls after headers.
-function fetchMorphoApi(url: string, init?: RequestInit, timeoutMs = 15_000): Promise<unknown> {
-  return morphoRead(async () => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const response = await requestMorpho(url, { ...init, signal: controller.signal });
-      return await response.json();
-    } catch (error) {
-      if (controller.signal.aborted) throw new Error(`Network response was not ok from Morpho API: timeout after ${timeoutMs}ms`);
-      throw error;
-    } finally {
-      clearTimeout(timer);
-    }
-  });
-}
-
-async function requestMorpho(url: string, init?: RequestInit): Promise<Response> {
+async function fetchMorphoApi(url: string, init?: RequestInit): Promise<Response> {
   try {
     const storedUntil = Number(storage.getItem(RATE_LIMIT_STORAGE_KEY));
     if (Number.isFinite(storedUntil)) rateLimitedUntil = Math.max(rateLimitedUntil, storedUntil);
@@ -67,7 +106,36 @@ async function requestMorpho(url: string, init?: RequestInit): Promise<Response>
       // Expiry also works without storage.
     }
   }
-  const response = await fetch(url, init);
+  // A rejected preflight surfaces only as a fetch TypeError. Pause that
+  // origin briefly across tabs, without declaring a 429 or disabling REST.
+  const browserGraphql = typeof document !== 'undefined' && url === MORPHO_BLUE_API_URL;
+  if (browserGraphql) {
+    try {
+      const stored = Number(storage.getItem(GRAPHQL_NETWORK_BACKOFF_KEY));
+      if (Number.isFinite(stored)) graphqlBackoffUntil = Math.max(graphqlBackoffUntil, stored);
+    } catch {
+      // Use the in-memory deadline if storage is unavailable.
+    }
+    if (Date.now() < graphqlBackoffUntil) throw new TypeError('Morpho GraphQL temporarily unreachable');
+  }
+
+  if (typeof document !== 'undefined' && !reserveRead()) {
+    throw new Error('Network response was not ok from Morpho API: browser request limit reached');
+  }
+  let response: Response;
+  try {
+    response = await fetch(url, init);
+  } catch (error) {
+    if (browserGraphql && error instanceof TypeError && !init?.signal?.aborted) {
+      graphqlBackoffUntil = Date.now() + NETWORK_BACKOFF_MS;
+      try {
+        storage.setItem(GRAPHQL_NETWORK_BACKOFF_KEY, String(graphqlBackoffUntil));
+      } catch {
+        // The in-memory deadline still applies.
+      }
+    }
+    throw error;
+  }
   if (response.status === 429) {
     const retryAfter = response.headers.get('Retry-After');
     const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
@@ -88,21 +156,26 @@ async function requestMorpho(url: string, init?: RequestInit): Promise<Response>
 /** REST envelopes stay unknown until the resource caller validates its schema.
  * Empty lists are confirmed absence; HTTP, decoding and schema failures reject.
  */
-export async function morphoReadApiFetcher(path: string, params = new URLSearchParams()): Promise<unknown> {
-  const url = new URL(path, MORPHO_READ_API_URL);
-  url.search = params.toString();
-  return fetchMorphoApi(url.href);
+export async function morphoReadApiFetcher(path: string, params = new URLSearchParams(), signal?: AbortSignal): Promise<unknown> {
+  const query = params.toString();
+  return queueMorphoRead(async () => {
+    const timeout = AbortSignal.timeout(15_000);
+    const response = await fetchMorphoApi(`${MORPHO_READ_API_URL}${path}${query ? `?${query}` : ''}`, {
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
+    return response.json();
+  }, signal);
 }
 
 const pageSchema = z.object({ data: z.array(z.unknown()), cursor: z.string().min(1).nullable() });
 
 /** A failed page cannot confirm absence. Only a terminal cursor completes a list. */
-export async function fetchMorphoList(path: string, filters: Record<string, string>): Promise<unknown[]> {
+export async function fetchMorphoList(path: string, filters: Record<string, string>, signal?: AbortSignal): Promise<unknown[]> {
   const params = new URLSearchParams(filters);
   const cursors = new Set<string>();
   const rows: unknown[] = [];
   for (;;) {
-    const page = pageSchema.safeParse(await morphoReadApiFetcher(path, params));
+    const page = pageSchema.safeParse(await morphoReadApiFetcher(path, params, signal));
     if (!page.success) throw new Error(`Morpho list unavailable for ${path}`);
     rows.push(...page.data.data);
     const { cursor } = page.data;
@@ -137,35 +210,60 @@ export const morphoGraphqlFetcher = <T extends Record<string, unknown>>(
   query: string,
   variables: Record<string, unknown>,
   options: MorphoGraphqlFetcherOptions = {},
-): Promise<T | null> => {
-  const result = (await fetchMorphoApi(
-    MORPHO_BLUE_API_URL,
-    {
+): Promise<T | null> => queueMorphoRead(() => requestGraphql<T>(query, variables, options.timeoutMs, options.signal), options.signal);
+
+async function requestGraphql<T extends Record<string, unknown>>(
+  query: string,
+  variables: Record<string, unknown>,
+  timeoutMs = 15_000,
+  signal?: AbortSignal,
+): Promise<T | null> {
+  const abortController = timeoutMs ? new AbortController() : undefined;
+  const timeoutId = timeoutMs
+    ? globalThis.setTimeout(() => {
+        abortController?.abort();
+      }, timeoutMs)
+    : null;
+
+  try {
+    const response = await fetchMorphoApi(MORPHO_BLUE_API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query, variables }),
-      cache: 'no-store',
-    },
-    options.timeoutMs,
-  )) as MorphoGraphqlResponse<T> | null;
-  if (!result || typeof result !== 'object' || Array.isArray(result)) {
-    throw new Error('Invalid GraphQL response from Morpho API');
-  }
+      cache: 'no-store', // Disable browser caching to ensure fresh data
+      signal: abortController && signal ? AbortSignal.any([signal, abortController.signal]) : (signal ?? abortController?.signal),
+    });
 
-  if (Array.isArray(result.errors) && result.errors.length > 0) {
-    // One missing entity must not mask a simultaneous service/auth/schema failure.
-    const onlyNotFoundErrors = result.errors.every((error) => error.status?.includes('NOT_FOUND'));
-    if (!onlyNotFoundErrors) {
-      throw new Error(`GraphQL error from Morpho API: ${result.errors.map(formatGraphqlError).join('; ')}`);
+    const result = (await response.json()) as MorphoGraphqlResponse<T> | null;
+    if (!result || typeof result !== 'object' || Array.isArray(result)) {
+      throw new Error('Invalid GraphQL response from Morpho API');
     }
-    if (result.data === null || result.data === undefined) {
-      return null;
+
+    if (Array.isArray(result.errors) && result.errors.length > 0) {
+      // One missing entity must not mask a simultaneous service/auth/schema failure.
+      const onlyNotFoundErrors = result.errors.every((error) => error.status?.includes('NOT_FOUND'));
+      if (!onlyNotFoundErrors) {
+        throw new Error(`GraphQL error from Morpho API: ${result.errors.map(formatGraphqlError).join('; ')}`);
+      }
+      if (result.data === null || result.data === undefined) {
+        return null;
+      }
+    }
+
+    if (!result.data || typeof result.data !== 'object' || Array.isArray(result.data)) {
+      throw new Error('Invalid GraphQL data from Morpho API');
+    }
+
+    return result;
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (error instanceof Error && error.name === 'AbortError' && timeoutMs) {
+      throw new Error(`Network response was not ok from Morpho API: timeout after ${timeoutMs}ms`);
+    }
+    throw error;
+  } finally {
+    if (timeoutId) {
+      globalThis.clearTimeout(timeoutId);
     }
   }
-
-  if (!result.data || typeof result.data !== 'object' || Array.isArray(result.data)) {
-    throw new Error('Invalid GraphQL data from Morpho API');
-  }
-
-  return result;
-};
+}

@@ -2,9 +2,11 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { Address } from 'viem';
 import { useCustomRpcContext } from '@/components/providers/CustomRpcProvider';
-import { fetchMarketShells } from '@/data-sources/market-shells';
+import { fetchMarketShells } from './queries/fetchMarketShells';
+import { getMarketIdentityKey } from '@/utils/market-identity';
 import type { CollateralAllocation, MarketAllocation } from '@/types/vaultAllocations';
 import type { VaultV2Cap } from '@/data-sources/monarch-api/vaults';
+import { paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { parseCapIdParams } from '@/utils/morpho';
 import type { SupportedNetworks } from '@/utils/networks';
 import { findToken } from '@/utils/tokens';
@@ -129,23 +131,19 @@ export function useVaultAllocations({
     refetch: refetchCapMarkets,
   } = useQuery({
     queryKey: ['vault-cap-markets', vaultAddress.toLowerCase(), chainId, marketIdsKey, rpcIdentity],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const markets = await fetchMarketShells(
-        marketIds.map((marketUniqueKey) => ({ marketUniqueKey, chainId })),
+        marketIds.map((marketUniqueKey) => ({ chainId, marketUniqueKey })),
         customRpcUrls,
+        signal,
       );
-      const nextMarkets = new Map(markets.filter((m) => m.morphoBlue.chain.id === chainId).map((m) => [m.uniqueKey.toLowerCase(), m]));
-      const unresolvedMarketIds = marketIds.filter((id) => !nextMarkets.has(id.toLowerCase()));
-
-      if (unresolvedMarketIds.length > 0) {
-        throw new Error(`Failed to resolve vault cap markets: ${unresolvedMarketIds.join(', ')}`);
-      }
-
-      return nextMarkets;
+      // An incomplete cap set must not replace complete allocations on refresh.
+      const unresolved = marketIds.filter((id) => !markets.has(getMarketIdentityKey(chainId, id)));
+      if (unresolved.length) throw new Error(`Failed to resolve vault cap markets: ${unresolved.join(', ')}`);
+      return markets;
     },
     ...paginatedQueryOptions,
     enabled: enabled && marketIds.length > 0,
-    retry: false,
     staleTime: 30_000,
   });
 

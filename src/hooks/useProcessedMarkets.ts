@@ -89,7 +89,15 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
     refetchOnWindowFocus: options?.marketsRefetchOnWindowFocus,
     includeUnknownTokens: options?.includeUnknownTokens,
   });
-  const { whitelistLookup, supplyingVaultsLookup, vaultError, refetchVaults, availableWhitelistChainIds } = useMorphoWhitelistStatusQuery({
+  const {
+    whitelistLookup,
+    supplyingVaultsLookup,
+    availableWhitelistChainIds,
+    vaultError,
+    refetchVaults,
+    isError: listingsFailed,
+    refetch: refetchListings,
+  } = useMorphoWhitelistStatusQuery({
     enabled: enabled && enableMorphoMetadata,
   });
   const customBlacklistedMarkets = useBlacklistedMarkets((state) => state.customBlacklistedMarkets);
@@ -189,7 +197,8 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
   const {
     markets: allMarketsWithUsd,
     isLoading: isUsdEnrichmentLoading,
-    error: priceError,
+    priceError,
+    refetchPrices,
   } = useUsdEnrichedMarkets(processedData.allMarkets, {
     enabled: enabled && enableUsdEnrichment,
   });
@@ -213,6 +222,9 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
     dataUpdatedAt,
     isUsdEnrichmentLoading,
     priceError,
+    refetchPrices,
+    listingsFailed,
+    refetchListings,
     vaultError,
     refetchVaults,
     loading: isLoading,
