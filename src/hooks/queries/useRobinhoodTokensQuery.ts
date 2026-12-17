@@ -1,3 +1,4 @@
+import { fetchMetadata } from '@/utils/read-queue';
 import { useQuery } from '@tanstack/react-query';
 import { robinhoodStockTokensSchema } from '@/data-sources/robinhood-api/assets';
 import { robinhood } from '@/utils/networks';
@@ -9,7 +10,7 @@ export const useRobinhoodTokensQuery = (enabled = false) =>
   useQuery({
     queryKey: ['robinhood-stock-tokens'],
     queryFn: async ({ signal }): Promise<ERC20Token[]> => {
-      const response = await fetch('/api/robinhood-tokens', { signal, priority: 'low' });
+      const response = await fetchMetadata('/api/robinhood-tokens', { signal, priority: 'low' });
       if (!response.ok) throw new Error(`Robinhood Stock Token catalog request failed: ${response.status}.`);
       const tokens = robinhoodStockTokensSchema.parse(await response.json());
 

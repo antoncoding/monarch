@@ -24,9 +24,10 @@ export const useMerklCampaignsQuery = () => {
   const enabled = useDeferredQueryEnable(true, true, 2000);
   const query = useQuery({
     queryKey: ['merkl-campaigns'],
-    queryFn: async () => {
-      const settledResults = await Promise.allSettled(CAMPAIGN_TYPES_TO_FETCH.map((type) => fetchActiveCampaigns({ type })));
+    queryFn: async ({ signal }) => {
+      const settledResults = await Promise.allSettled(CAMPAIGN_TYPES_TO_FETCH.map((type) => fetchActiveCampaigns({ type }, signal)));
 
+      signal.throwIfAborted();
       return settledResults.flatMap((result, index) => {
         const type = CAMPAIGN_TYPES_TO_FETCH[index];
         if (!type) return [];

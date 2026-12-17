@@ -686,3 +686,33 @@ test('oversized fallback history filters locally across pages without leaking ex
   await fetchAllUserTransactions({ ...filters, marketUniqueKeys: keys.slice(0, 100) });
   assert.deepEqual(pages.at(-1).where.marketUniqueKey_in, keys.slice(0, 100));
 });
+
+test('restored metadata and a later Merkl page pause while hidden and reject repeated campaign pages', async (t) => {
+  const { fetchActiveCampaigns } = require('../src/utils/merklApi');
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'hidden' });
+  const original = globalThis.document;
+  globalThis.document = doc;
+  t.after(() => {
+    globalThis.document = original;
+  });
+  const pages = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    pages.push(new URL(url, 'https://example.invalid').searchParams.get('page'));
+    if (pages.length === 1) doc.visibilityState = 'hidden';
+    assert.ok(pages.length <= 2);
+    return Response.json([{ id: 'same' }]);
+  });
+  const resume = () => {
+    doc.visibilityState = 'visible';
+    doc.dispatchEvent(new Event('visibilitychange'));
+  };
+  const result = assert.rejects(fetchActiveCampaigns({ items: 1 }), /did not advance/);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.deepEqual(pages, []);
+  resume();
+  await new Promise((resolve) => setTimeout(resolve, 260));
+  assert.deepEqual(pages, ['0']);
+  resume();
+  await result;
+  assert.deepEqual(pages, ['0', '1']);
+});

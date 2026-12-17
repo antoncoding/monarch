@@ -1,3 +1,5 @@
+import { paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
+import { fetchMetadata } from '@/utils/read-queue';
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { MARKET_DISCOVERY_CATEGORIES, getMarketDiscoveryKey, type MarketDiscoveryCategory } from '@/features/markets/market-discovery';
@@ -40,12 +42,13 @@ type MarketDiscoveryFlagMaps = {
 const MARKET_DISCOVERY_FLAGS_REFRESH_MS = 15 * 60 * 1000;
 const MARKET_DISCOVERY_FLAGS_QUERY_SCHEMA_VERSION = 2;
 
-const fetchMarketDiscoveryFlags = async (): Promise<MarketDiscoveryFlagsResponse> => {
+const fetchMarketDiscoveryFlags = async (signal: AbortSignal): Promise<MarketDiscoveryFlagsResponse> => {
   if (!DATA_API_BASE_URL) {
     throw new Error('NEXT_PUBLIC_DATA_API_BASE_URL is required.');
   }
 
-  const response = await fetch(`${DATA_API_BASE_URL}/v1/markets/flags`, {
+  const response = await fetchMetadata(`${DATA_API_BASE_URL}/v1/markets/flags`, {
+    signal,
     headers: getMonarchApiAuthHeaders(),
   });
 
@@ -62,7 +65,8 @@ export const useMarketDiscoveryFlagsQuery = (params: MarketDiscoveryFlagsParams 
 
   return useQuery({
     queryKey: ['market-discovery-flags', MARKET_DISCOVERY_FLAGS_QUERY_SCHEMA_VERSION],
-    queryFn: fetchMarketDiscoveryFlags,
+    ...paginatedQueryOptions,
+    queryFn: ({ signal }) => fetchMarketDiscoveryFlags(signal),
     staleTime: MARKET_DISCOVERY_FLAGS_REFRESH_MS,
     refetchInterval: MARKET_DISCOVERY_FLAGS_REFRESH_MS,
     refetchOnWindowFocus: false,

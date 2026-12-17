@@ -62,3 +62,15 @@ export function createReadQueue(concurrency: number, spacingMs: number) {
     }
   };
 }
+
+// Optional metadata should not delay the registry or release a burst of
+// per-chain lookups when a restored tab becomes visible.
+const metadataReads = createReadQueue(2, 200);
+
+export function fetchMetadata(url: string, init: RequestInit = {}) {
+  const signal = init.signal ?? undefined;
+  return metadataReads(() => {
+    const timeout = AbortSignal.timeout(15_000);
+    return fetch(url, { ...init, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+  }, signal);
+}
