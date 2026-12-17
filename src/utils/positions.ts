@@ -1,3 +1,4 @@
+import { POSITION_MULTICALL_BYTES } from './rpc';
 import { SharesMath } from '@morpho-org/blue-sdk';
 import { type Address, formatUnits, type PublicClient } from 'viem';
 import { abi as chainlinkOracleAbi } from '@/abis/chainlinkOraclev2';
@@ -24,9 +25,6 @@ export type MarketSnapshot = {
   fee: string;
 };
 
-// The default 1 KiB limit splits these fixed-size calls every 15 positions.
-// Keep same-chain, same-block reads together in batches of up to 120 positions.
-const POSITION_MULTICALL_BYTES = 8 * 1024;
 const MARKET_SNAPSHOT_BATCH_SIZE = 200;
 const MARKET_SNAPSHOT_PARALLEL_BATCHES = 4;
 

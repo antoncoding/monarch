@@ -86,10 +86,13 @@ export const getClient = (chainId: SupportedNetworks, customRpcUrl?: string): Pu
   return client;
 };
 
+// The default 1 KiB limit splits fixed-size snapshot calls every 15 positions.
+export const POSITION_MULTICALL_BYTES = 8 * 1024;
+
 // Only position analytics share this queue. Signing, simulations and transaction
 // receipts still use their own transports. Queue each physical call, including
 // chunks that viem creates internally for a large multicall.
-const analyticsReads = createReadQueue(6, 100);
+export const analyticsReads = createReadQueue(6, 100);
 
 export const getAnalyticsClient = (chainId: SupportedNetworks, customRpcUrl: string | undefined, signal: AbortSignal): PublicClient => {
   const transport: Transport = (config) => {

@@ -338,6 +338,24 @@ test('curator branding matches both address and chain, preserves unlisted vaults
   assert.equal(metadata[1].curator, undefined);
 });
 
+test('large vault portfolios do not exceed the 100-address metadata filter', async (t) => {
+  const vaults = Array.from({ length: 101 }, (_, index) => ({ address: `0x${index.toString(16).padStart(40, '0')}`, chainId: 1 }));
+  const batches = [];
+  mockApi(t, ({ variables }) => {
+    batches.push(variables.where.address_in);
+    return { vaultV2s: { items: variables.where.address_in.map((address) => ({ ...apiMetadata, address })) } };
+  });
+  const result = await fetchMorphoVaultV2Metadata([...vaults, vaults[0]]);
+  assert.deepEqual(
+    batches.map((batch) => batch.length),
+    [100, 1],
+  );
+  assert.deepEqual(
+    result.map((vault) => vault.address),
+    vaults.map((vault) => vault.address),
+  );
+});
+
 test('vault metadata distinguishes confirmed absence from unavailable data through the shared fetcher', async (t) => {
   let payload;
   t.mock.method(globalThis, 'fetch', async () => Response.json(payload));

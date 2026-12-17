@@ -13,6 +13,7 @@ export type VaultAddressByNetwork = {
 const MORPHO_SUPPORTED_CHAIN_IDS = MORPHO_API_SUPPORTED_NETWORKS;
 const MAX_VAULTS_PAGE_SIZE = 500;
 const MAX_VAULT_V2_METADATA_PAGE_SIZE = 500;
+const MAX_VAULT_FILTER_ADDRESSES = 100;
 
 // Type for vault from Morpho API
 export type MorphoVault = {
@@ -219,7 +220,10 @@ export const fetchAllMorphoVaults = async (): Promise<MorphoVault[]> => {
   }
 };
 
-export const fetchMorphoVaultV2Metadata = async (vaults: VaultAddressByNetwork[]): Promise<MorphoVaultV2Metadata[]> => {
+export const fetchMorphoVaultV2Metadata = async (
+  vaults: VaultAddressByNetwork[],
+  signal?: AbortSignal,
+): Promise<MorphoVaultV2Metadata[]> => {
   const vaultsByKey = new Map<string, VaultAddressByNetwork>();
   for (const vault of vaults) {
     const key = getVaultRequestKey(vault);
@@ -241,33 +245,42 @@ export const fetchMorphoVaultV2Metadata = async (vaults: VaultAddressByNetwork[]
 
   const metadataByKey = new Map<string, MorphoVaultV2Metadata>();
 
-  for (let skip = 0; ; skip += MAX_VAULT_V2_METADATA_PAGE_SIZE) {
-    const response = await morphoGraphqlFetcher<VaultV2MetadataApiResponse>(vaultV2MetadataQuery, {
-      first: MAX_VAULT_V2_METADATA_PAGE_SIZE,
-      skip,
-      where: {
-        address_in: addresses,
-        chainId_in: chainIds,
-      },
-    });
-    if (response === null) break;
+  // The address filter accepts fewer entries than the result page. Page each
+  // batch independently since an address can have vaults on multiple chains.
+  for (let start = 0; start < addresses.length; start += MAX_VAULT_FILTER_ADDRESSES) {
+    const batch = addresses.slice(start, start + MAX_VAULT_FILTER_ADDRESSES);
+    for (let skip = 0; ; skip += MAX_VAULT_V2_METADATA_PAGE_SIZE) {
+      const response = await morphoGraphqlFetcher<VaultV2MetadataApiResponse>(
+        vaultV2MetadataQuery,
+        {
+          first: MAX_VAULT_V2_METADATA_PAGE_SIZE,
+          skip,
+          where: {
+            address_in: batch,
+            chainId_in: chainIds,
+          },
+        },
+        { signal },
+      );
+      if (response === null) break;
 
-    const items = response.data?.vaultV2s?.items;
-    if (!Array.isArray(items)) {
-      throw new Error('Morpho V2 vault metadata is unavailable');
-    }
-
-    for (const item of items) {
-      const metadata = transformVaultV2Metadata(item);
-      if (!metadata) continue;
-
-      const key = getVaultRequestKey({ address: metadata.address, chainId: metadata.chainId });
-      if (key && requestedKeys.has(key)) {
-        metadataByKey.set(key, metadata);
+      const items = response.data?.vaultV2s?.items;
+      if (!Array.isArray(items)) {
+        throw new Error('Morpho V2 vault metadata is unavailable');
       }
-    }
 
-    if (items.length < MAX_VAULT_V2_METADATA_PAGE_SIZE) break;
+      for (const item of items) {
+        const metadata = transformVaultV2Metadata(item);
+        if (!metadata) continue;
+
+        const key = getVaultRequestKey({ address: metadata.address, chainId: metadata.chainId });
+        if (key && requestedKeys.has(key)) {
+          metadataByKey.set(key, metadata);
+        }
+      }
+
+      if (items.length < MAX_VAULT_V2_METADATA_PAGE_SIZE) break;
+    }
   }
 
   return Array.from(metadataByKey.values());

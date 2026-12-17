@@ -7,7 +7,7 @@ import type { UserVaultV2 } from '@/data-sources/monarch-api/vaults';
 import type { EarningsPeriod } from '@/stores/usePositionsFilters';
 import { supportsHistoricalStateRead, type SupportedNetworks } from '@/utils/networks';
 import { getVaultReadKey } from '@/utils/vaultAllocation';
-import { getClient } from '@/utils/rpc';
+import { getAnalyticsClient } from '@/utils/rpc';
 import { useCurrentBlocks } from './queries/useCurrentBlocks';
 import { useBlocksAtTimestamps } from './queries/useBlocksAtTimestamps';
 import { getPeriodTimestamp } from './usePositionsWithEarnings';
@@ -52,7 +52,7 @@ export const useVaultHistoricalApy = (vaults: UserVaultV2[], period: EarningsPer
 
   return useQuery({
     queryKey: ['vault-historical-apy', vaultAddresses, period, actualBlockData, customRpcUrls],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!currentBlocks || !actualBlockData) {
         return new Map<string, VaultApyData>();
       }
@@ -80,7 +80,7 @@ export const useVaultHistoricalApy = (vaults: UserVaultV2[], period: EarningsPer
             return;
           }
 
-          const client = getClient(networkId, customRpcUrls[networkId]);
+          const client = getAnalyticsClient(networkId, customRpcUrls[networkId], signal);
           const blockData = actualBlockData[networkId];
 
           if (!blockData) {
@@ -140,6 +140,7 @@ export const useVaultHistoricalApy = (vaults: UserVaultV2[], period: EarningsPer
               }
             }
           } catch (error) {
+            signal.throwIfAborted();
             console.error(`Failed to fetch vault APY for network ${networkId}:`, error);
           }
         }),
@@ -151,5 +152,6 @@ export const useVaultHistoricalApy = (vaults: UserVaultV2[], period: EarningsPer
     staleTime: 2 * 60 * 1000, // 2 minutes
     gcTime: 5 * 60 * 1000, // 5 minutes
     refetchOnWindowFocus: false,
+    retry: false,
   });
 };
