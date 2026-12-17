@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import type { SupplyChange } from '@/utils/position-earnings-history';
 import { calculateEarningsFromSnapshot, calculateLifetimeEarningsFromHistory } from '@/utils/interest';
 import type { MarketPosition, UserTransaction, MarketPositionWithEarnings } from '@/utils/types';
 import { hasActiveSupplyPosition, initializePositionWithEmptyEarnings, type PositionSnapshot } from '@/utils/positions';
@@ -16,11 +17,15 @@ type UsePositionsWithEarningsOptions = {
   fallbackEndTimestamp?: number;
   requiresEndSnapshots?: boolean;
   useLifetimeHistory?: boolean;
+  changesByMarket?: Map<string, SupplyChange[]>;
+  amountsOnly?: boolean;
 };
 
 // Simple helper for the period timestamp calculation
 export const getPeriodTimestamp = (period: EarningsPeriod, endTimestamp: number = Math.floor(Date.now() / 1000)): number => {
   switch (period) {
+    case 'yesterday':
+      return Math.floor(endTimestamp / 86_400) * 86_400 - 86_400;
     case 'day':
       return endTimestamp - 86_400;
     case 'week':
@@ -96,14 +101,20 @@ export const usePositionsWithEarnings = (
       const earnings =
         options.useLifetimeHistory && position.supplyHistory
           ? calculateLifetimeEarningsFromHistory(endingBalance, position.supplyHistory, marketTxs, endTimestamp)
-          : calculateEarningsFromSnapshot(endingBalance, pastBalance, marketTxs, startTimestamp, endTimestamp);
+          : calculateEarningsFromSnapshot(
+              endingBalance,
+              pastBalance,
+              options.changesByMarket?.get(`${chainId}:${marketIdLower}`) ?? marketTxs,
+              startTimestamp,
+              endTimestamp,
+            );
 
       return {
         ...position,
         earned: earnings.earned.toString(),
-        actualApy: earnings.apy,
-        avgCapital: earnings.avgCapital.toString(),
-        effectiveTime: earnings.effectiveTime,
+        actualApy: options.amountsOnly ? 0 : earnings.apy,
+        avgCapital: options.amountsOnly ? '0' : earnings.avgCapital.toString(),
+        effectiveTime: options.amountsOnly ? 0 : earnings.effectiveTime,
         totalDeposits: earnings.totalDeposits.toString(),
         totalWithdraws: earnings.totalWithdraws.toString(),
         hasSupplyHistory,
@@ -119,5 +130,7 @@ export const usePositionsWithEarnings = (
     options.fallbackEndTimestamp,
     options.requiresEndSnapshots,
     options.useLifetimeHistory,
+    options.changesByMarket,
+    options.amountsOnly,
   ]);
 };

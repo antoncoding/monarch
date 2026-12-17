@@ -501,8 +501,8 @@ export const calculatePortfolioAnalytics = (
       pricedSourceCount += 1;
 
       const earned = formatSignedUnits(vault.earnedAssets ?? 0n, token.decimals);
-      const currentAssets = formatSignedUnits(vault.balance, token.decimals);
-      const startingAssets = Math.max(currentAssets - earned, 0);
+      const endAssets = formatSignedUnits(vault.periodEndAssets ?? vault.balance, token.decimals);
+      const startingAssets = Math.max(endAssets - earned, 0);
       const earnedUsd = earned * price;
       const averageCapitalUsd = startingAssets * price;
 

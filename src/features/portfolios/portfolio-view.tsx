@@ -51,9 +51,11 @@ type AccountResult = {
   vaults: AccountVault[];
   loading: boolean;
   earningsLoading: boolean;
+  interestLoading: boolean;
   vaultsLoading: boolean;
   actualBlockData: Record<number, { block: number; timestamp: number }>;
   snapshotsByChain: Record<number, Map<string, PositionSnapshot>>;
+  endSnapshotsByChain: Record<number, Map<string, PositionSnapshot>>;
   earningsRangesByChain: Record<number, EarningsTimeRange>;
 };
 
@@ -76,7 +78,7 @@ function PortfolioAccountLoader({
   });
   const vaultsQuery = useUserVaultsV2Query({ userAddress: account });
   const vaults = vaultsQuery.data ?? [];
-  const vaultApyQuery = useVaultHistoricalApy(vaults, summary.periodStart);
+  const vaultApyQuery = useVaultHistoricalApy(vaults, summary.periodStart, summary.periodEnd, account);
 
   const positionsWithAccount = useMemo(() => summary.positions.map((position) => ({ ...position, account })), [account, summary.positions]);
   const vaultsWithAccount = useMemo(
@@ -88,6 +90,7 @@ function PortfolioAccountLoader({
           account,
           actualApy: periodData?.actualApy,
           earnedAssets: periodData?.earnedAssets,
+          periodEndAssets: periodData?.periodEndAssets,
           earningsPeriodSeconds: periodData?.periodSeconds,
         };
       }),
@@ -95,8 +98,12 @@ function PortfolioAccountLoader({
   );
 
   const resultSignature = [
+    period,
+    summary.periodStart,
+    summary.periodEnd,
     summary.isPositionsLoading,
     summary.isEarningsLoading,
+    summary.isInterestLoading,
     summary.error?.message,
     summary.holdingsError?.message,
     summary.earningsError?.message,
@@ -110,7 +117,7 @@ function PortfolioAccountLoader({
     ),
     ...vaultsWithAccount.map(
       (vault) =>
-        `${vault.networkId}:${vault.address}:${vault.balance?.toString() ?? ''}:${vault.actualApy ?? ''}:${vault.earnedAssets?.toString() ?? ''}`,
+        `${vault.networkId}:${vault.address}:${vault.balance?.toString() ?? ''}:${vault.actualApy ?? ''}:${vault.earnedAssets?.toString() ?? ''}:${vault.periodEndAssets ?? ''}`,
     ),
     ...Object.entries(summary.actualBlockData).map(([chainId, block]) => `${chainId}:${block.block}:${block.timestamp}`),
   ].join('|');
@@ -128,10 +135,12 @@ function PortfolioAccountLoader({
       positions: positionsWithAccount,
       vaults: vaultsWithAccount,
       loading: summary.isPositionsLoading,
+      interestLoading: summary.isInterestLoading,
       earningsLoading: summary.isEarningsLoading || vaultApyQuery.isLoading,
       vaultsLoading: vaultsQuery.isLoading,
       actualBlockData: summary.actualBlockData,
       snapshotsByChain: summary.snapshotsByChain,
+      endSnapshotsByChain: summary.endSnapshotsByChain,
       earningsRangesByChain: summary.earningsRangesByChain,
     });
   }, [
@@ -142,8 +151,10 @@ function PortfolioAccountLoader({
     summary.actualBlockData,
     summary.earningsRangesByChain,
     summary.isEarningsLoading,
+    summary.isInterestLoading,
     summary.isPositionsLoading,
     summary.snapshotsByChain,
+    summary.endSnapshotsByChain,
     vaultApyQuery.isLoading,
     vaultsQuery.isLoading,
     vaultsWithAccount,
@@ -375,9 +386,14 @@ export default function PortfolioView() {
                   refetch={handleRefetch}
                   isRefetching={positionMarketsQuery.isFetching}
                   isEarningsLoading={isEarningsLoading}
+                  isInterestLoading={accountResults.some((result) => result.interestLoading)}
                   actualBlockData={actualBlockData}
                   snapshotsByChain={{}}
                   snapshotsByAccount={snapshotsByAccount}
+                  earningsRangesByChain={earningsRangesByChain}
+                  endSnapshotsByAccount={Object.fromEntries(
+                    accounts.map((account) => [account.toLowerCase(), results[account.toLowerCase()]?.endSnapshotsByChain ?? {}]),
+                  )}
                   showAccount
                 />
               )}

@@ -92,6 +92,7 @@ export async function fetchAllUserTransactions(
   chainIds: number[],
   pageSize = 1000,
   signal?: AbortSignal,
+  supplyOnly = false,
 ): Promise<TransactionResponse> {
   const networks = [...new Set(chainIds)];
   if (!networks.length || !filters.userAddress.length) return emptyTransactionResponse();
@@ -99,7 +100,7 @@ export async function fetchAllUserTransactions(
   const frozen = { ...filters, first: undefined, skip: 0, timestampLte: filters.timestampLte ?? Math.floor(Date.now() / 1000) };
   let indexed: TransactionResponse | undefined;
   try {
-    indexed = await fetchMonarchUserTransactions(frozen, networks, signal);
+    indexed = await fetchMonarchUserTransactions(frozen, networks, signal, supplyOnly);
   } catch (error) {
     signal?.throwIfAborted();
     console.warn('Monarch user activity unavailable, checking fallback', error);

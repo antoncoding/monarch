@@ -131,6 +131,7 @@ export const fetchMonarchUserTransactions = async (
   filters: Omit<TransactionFilters, 'chainId'>,
   chainIds: number[],
   signal?: AbortSignal,
+  supplyOnly = false,
 ): Promise<TransactionResponse> => {
   if (!chainIds.length || !filters.userAddress.length) return emptyTransactionResponse();
   const effectiveTimestampLte = filters.timestampLte ?? Math.floor(Date.now() / 1000);
@@ -146,6 +147,7 @@ export const fetchMonarchUserTransactions = async (
     useMarketFilter: Boolean(filters.marketUniqueKeys?.length),
     useTimestampGte: filters.timestampGte !== undefined && filters.timestampGte !== null,
     useTimestampLte: true,
+    supplyOnly,
   });
   const variables: Record<string, unknown> = {
     chainIds,
@@ -182,9 +184,9 @@ export const fetchMonarchUserTransactions = async (
     const data = response.data;
     if (
       !data ||
-      ![data.supplies, data.withdraws, data.borrows, data.repays, data.supplyCollateral, data.withdrawCollateral, data.liquidations].every(
-        Array.isArray,
-      )
+      !Array.isArray(data.supplies) ||
+      !Array.isArray(data.withdraws) ||
+      (!supplyOnly && ![data.borrows, data.repays, data.supplyCollateral, data.withdrawCollateral, data.liquidations].every(Array.isArray))
     ) {
       throw new Error('Monarch user activity unavailable');
     }

@@ -14,14 +14,15 @@ const ONE_SHARE = 10n ** 18n;
 type VaultApyData = {
   actualApy: number;
   earnedAssets?: bigint;
+  periodEndAssets?: bigint;
   periodSeconds: number;
 };
 
 /**
- * Fetches historical APY for vaults by comparing share prices at current and past blocks.
- * APY = (currentSharePrice / pastSharePrice) ^ (365 * 86400 / periodSeconds) - 1
+ * Compares the opening share price with the selected closing block or live price.
+ * APY = (endSharePrice / pastSharePrice) ^ (365 * 86400 / periodSeconds) - 1
  */
-export const useVaultHistoricalApy = (vaults: UserVaultV2[], timestamp: number) => {
+export const useVaultHistoricalApy = (vaults: UserVaultV2[], timestamp: number, periodEnd?: number, account?: Address) => {
   const { customRpcUrls } = useCustomRpcContext();
 
   const targetTimestamps = useMemo(() => {
@@ -30,6 +31,12 @@ export const useVaultHistoricalApy = (vaults: UserVaultV2[], timestamp: number) 
   }, [timestamp, vaults]);
 
   const { data: actualBlockData, isLoading: isBoundaryLoading, error: boundaryError } = useBlocksAtTimestamps(targetTimestamps);
+
+  const endTargets = useMemo(
+    () => (periodEnd ? Object.fromEntries(Object.keys(targetTimestamps).map((id) => [id, periodEnd])) : {}),
+    [periodEnd, targetTimestamps],
+  );
+  const { data: endBlocks, isLoading: endLoading, error: endError } = useBlocksAtTimestamps(endTargets);
 
   // Create a stable key for the query
   const vaultAddresses = useMemo(
@@ -42,14 +49,22 @@ export const useVaultHistoricalApy = (vaults: UserVaultV2[], timestamp: number) 
   );
 
   const query = useQuery({
-    queryKey: ['vault-historical-apy', vaultAddresses, timestamp, actualBlockData, customRpcUrls],
+    queryKey: [
+      'vault-historical-apy',
+      vaultAddresses,
+      timestamp,
+      actualBlockData,
+      customRpcUrls,
+      periodEnd,
+      endBlocks,
+      periodEnd ? account : undefined,
+    ],
     queryFn: async ({ signal }) => {
       if (!actualBlockData) {
         return new Map<string, VaultApyData>();
       }
 
       const results = new Map<string, VaultApyData>();
-      const endTimestamp = Math.floor(Date.now() / 1000);
 
       // Group vaults by network for efficient batching
       const vaultsByNetwork = vaults.reduce(
@@ -74,11 +89,13 @@ export const useVaultHistoricalApy = (vaults: UserVaultV2[], timestamp: number) 
           const client = getAnalyticsClient(networkId, customRpcUrls[networkId], signal);
           const blockData = actualBlockData[networkId];
 
-          if (!blockData) {
+          const endBlock = endBlocks?.[networkId];
+          if (!blockData || (periodEnd && !endBlock)) {
             return;
           }
 
           const startTimestamp = blockData.timestamp;
+          const endTimestamp = endBlock?.timestamp ?? Math.floor(Date.now() / 1000);
 
           // Create multicall contracts for share price queries (same for current and past)
           const contracts = networkVaults.map((vault) => ({
@@ -89,22 +106,37 @@ export const useVaultHistoricalApy = (vaults: UserVaultV2[], timestamp: number) 
           }));
 
           try {
-            // Fetch current and past share prices in parallel
-            const [currentResults, pastResults] = await Promise.all([
-              client.multicall({ contracts, batchSize: 4096, allowFailure: true }),
+            // A completed day must use the shares held at its close. Include
+            // those balances in the same multicall as the closing prices.
+            const balances =
+              endBlock && account
+                ? networkVaults.map((vault) => ({
+                    address: vault.address as Address,
+                    abi: vaultv2Abi,
+                    functionName: 'balanceOf' as const,
+                    args: [account] as const,
+                  }))
+                : [];
+
+            const [endResults, pastResults] = await Promise.all([
+              client.multicall({
+                contracts: [...contracts, ...balances],
+                batchSize: 4096,
+                allowFailure: true,
+                blockNumber: endBlock ? BigInt(endBlock.block) : undefined,
+              }),
               client.multicall({ contracts, batchSize: 4096, allowFailure: true, blockNumber: BigInt(blockData.block) }),
             ]);
 
             // Calculate APY for each vault
             for (const [index, vault] of networkVaults.entries()) {
-              const currentResult = currentResults[index];
+              const endResult = endResults[index];
               const pastResult = pastResults[index];
 
-              if (currentResult.status === 'success' && pastResult.status === 'success' && currentResult.result && pastResult.result) {
-                const currentSharePrice = currentResult.result as bigint;
+              if (endResult.status === 'success' && pastResult.status === 'success' && endResult.result && pastResult.result) {
+                const endSharePrice = endResult.result as bigint;
                 const pastSharePrice = pastResult.result as bigint;
 
-                // Skip if past share price is 0 or current is less than past (shouldn't happen)
                 if (pastSharePrice === 0n) {
                   continue;
                 }
@@ -116,17 +148,27 @@ export const useVaultHistoricalApy = (vaults: UserVaultV2[], timestamp: number) 
                 }
 
                 const periodsPerYear = (365 * 86400) / periodSeconds;
-                const priceRatio = Number(currentSharePrice) / Number(pastSharePrice);
+                const priceRatio = Number(endSharePrice) / Number(pastSharePrice);
                 const apy = priceRatio ** periodsPerYear - 1;
-                // vault.balance is current redeemable assets, not vault shares.
+                let periodEndAssets = vault.balance;
+                if (endBlock) {
+                  const shares = endResults[networkVaults.length + index];
+                  if (shares?.status !== 'success' || typeof shares.result !== 'bigint') continue;
+                  periodEndAssets = (shares.result * endSharePrice) / ONE_SHARE;
+                }
                 const earnedAssets =
-                  vault.balance && currentSharePrice >= pastSharePrice
-                    ? (vault.balance * (currentSharePrice - pastSharePrice)) / currentSharePrice
+                  periodEndAssets && endSharePrice >= pastSharePrice
+                    ? (periodEndAssets * (endSharePrice - pastSharePrice)) / endSharePrice
                     : undefined;
 
                 // Only include valid, non-negative APY
                 if (Number.isFinite(apy) && apy >= 0) {
-                  results.set(getVaultReadKey(vault.address, vault.networkId), { actualApy: apy, earnedAssets, periodSeconds });
+                  results.set(getVaultReadKey(vault.address, vault.networkId), {
+                    actualApy: apy,
+                    earnedAssets,
+                    periodSeconds,
+                    periodEndAssets,
+                  });
                 }
               }
             }
@@ -139,11 +181,11 @@ export const useVaultHistoricalApy = (vaults: UserVaultV2[], timestamp: number) 
 
       return results;
     },
-    enabled: vaults.length > 0 && !!actualBlockData,
+    enabled: vaults.length > 0 && !!actualBlockData && !endLoading,
     staleTime: 2 * 60 * 1000, // 2 minutes
     gcTime: 5 * 60 * 1000, // 5 minutes
     refetchOnWindowFocus: false,
     retry: false,
   });
-  return { ...query, error: boundaryError ?? query.error, isLoading: isBoundaryLoading || query.isLoading };
+  return { ...query, error: boundaryError ?? endError ?? query.error, isLoading: isBoundaryLoading || endLoading || query.isLoading };
 };

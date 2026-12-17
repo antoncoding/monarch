@@ -1,14 +1,20 @@
 import { buildEnvioPositionDailyFlowsPageQuery } from '@/graphql/envio-queries';
 import { monarchGraphqlFetcher } from './fetchers';
 
-type PositionDailyFlow = {
+export type PositionDailyFlow = {
+  chainId: number;
+  bucketStart: number;
+  firstActivityTimestamp: number;
+  suppliedAssets: string;
+  withdrawnAssets: string;
   id: string;
   marketId: string;
   lastActivityTimestamp: number;
   netSupplyAssets: string;
 };
 
-type PositionDailyFlowRow = Omit<PositionDailyFlow, 'lastActivityTimestamp'> & {
+type PositionDailyFlowRow = Omit<PositionDailyFlow, 'lastActivityTimestamp' | 'firstActivityTimestamp' | 'bucketStart'> & {
+  firstActivityTimestamp: string;
   bucketStart: string;
   lastActivityTimestamp: string;
 };
@@ -27,14 +33,16 @@ const getDayStart = (timestamp: number): number => Math.floor(timestamp / SECOND
 
 export async function fetchPositionDailyFlows({
   userAddress,
-  chainId,
+  chainIds,
+  signal,
   marketIds,
   startTimestamp,
   endTimestamp,
   includeCurrentBucket = false,
 }: {
   userAddress: string;
-  chainId: number;
+  chainIds: number[];
+  signal?: AbortSignal;
   marketIds: string[];
   startTimestamp: number;
   endTimestamp: number;
@@ -54,27 +62,53 @@ export async function fetchPositionDailyFlows({
   }
 
   const flows: PositionDailyFlow[] = [];
+  const markets = new Set(marketIds.map((id) => id.toLowerCase()));
+  const seen = new Set<string>();
   let cursor: { bucketStart: string; id: string } | undefined;
 
   for (let page = 0; page < MAX_PAGES; page++) {
-    const response = await monarchGraphqlFetcher<PositionDailyFlowsResponse>(buildEnvioPositionDailyFlowsPageQuery(Boolean(cursor)), {
-      user: userAddress.toLowerCase(),
-      chainId,
-      marketIds: marketIds.map((marketId) => marketId.toLowerCase()),
-      startBucket: String(startBucket),
-      endBucket: String(endBucket),
-      limit: PAGE_SIZE,
-      ...(cursor ? { cursorBucket: cursor.bucketStart, cursorId: cursor.id } : {}),
-    });
-    const rows = response.data?.PositionDailyFlow ?? [];
+    const response = await monarchGraphqlFetcher<PositionDailyFlowsResponse>(
+      buildEnvioPositionDailyFlowsPageQuery(Boolean(cursor)),
+      {
+        user: userAddress.toLowerCase(),
+        chainIds,
+        marketIds: [...markets],
+        startBucket: String(startBucket),
+        endBucket: String(endBucket),
+        limit: PAGE_SIZE,
+        ...(cursor ? { cursorBucket: cursor.bucketStart, cursorId: cursor.id } : {}),
+      },
+      { signal, timeoutMs: 15_000 },
+    );
+    const rows = response.data?.PositionDailyFlow;
+    if (!Array.isArray(rows)) throw new Error('Position daily flows unavailable');
 
     for (const row of rows) {
-      flows.push({
-        id: row.id,
-        marketId: row.marketId,
-        lastActivityTimestamp: Number(row.lastActivityTimestamp),
-        netSupplyAssets: row.netSupplyAssets,
-      });
+      const bucketStart = Number(row.bucketStart);
+      const firstActivityTimestamp = Number(row.firstActivityTimestamp);
+      const lastActivityTimestamp = Number(row.lastActivityTimestamp);
+      const marketId = row.marketId.toLowerCase();
+      const key = `${row.chainId}:${marketId}:${bucketStart}`;
+      if (
+        !row.id ||
+        seen.has(key) ||
+        !chainIds.includes(row.chainId) ||
+        !markets.has(marketId) ||
+        !Number.isSafeInteger(bucketStart) ||
+        bucketStart % SECONDS_PER_DAY !== 0 ||
+        bucketStart < startBucket ||
+        bucketStart >= endBucket ||
+        !Number.isSafeInteger(firstActivityTimestamp) ||
+        !Number.isSafeInteger(lastActivityTimestamp) ||
+        firstActivityTimestamp < bucketStart ||
+        lastActivityTimestamp < firstActivityTimestamp ||
+        lastActivityTimestamp >= bucketStart + SECONDS_PER_DAY ||
+        ![row.suppliedAssets, row.withdrawnAssets].every((value) => typeof value === 'string' && /^\d+$/.test(value)) ||
+        (BigInt(row.suppliedAssets) - BigInt(row.withdrawnAssets)).toString() !== row.netSupplyAssets
+      )
+        throw new Error('Invalid position daily flow');
+      seen.add(key);
+      flows.push({ ...row, marketId, bucketStart, firstActivityTimestamp, lastActivityTimestamp });
     }
 
     if (rows.length < PAGE_SIZE) {

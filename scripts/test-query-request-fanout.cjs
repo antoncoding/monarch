@@ -1270,3 +1270,248 @@ test('a full fiftieth activity page across two chains can finish on the indexer 
   assert.equal(result.items.length, 50000);
   assert.equal(result.error, null);
 });
+
+const yesterday = Math.floor(1_700_000_000 / 86400) * 86400 - 86400;
+const dailyFlow = (extra = {}) => ({
+  id: 'first',
+  chainId: 1,
+  marketId: id,
+  bucketStart: String(yesterday),
+  firstActivityTimestamp: String(yesterday + 100),
+  lastActivityTimestamp: String(yesterday + 100),
+  suppliedAssets: '1000',
+  withdrawnAssets: '0',
+  netSupplyAssets: '1000',
+  ...extra,
+});
+
+test('daily history rejects missing, malformed, repeated and mixed error data through the shared fetcher', async (t) => {
+  const { fetchPositionDailyFlows } = require('../src/data-sources/monarch-api/position-daily-flows');
+  const request = () =>
+    fetchPositionDailyFlows({
+      userAddress,
+      chainIds: [1, 8453],
+      marketIds: [id],
+      startTimestamp: yesterday,
+      endTimestamp: yesterday + 86400,
+    });
+  let body;
+  t.mock.method(globalThis, 'fetch', async () => Response.json(body));
+  for (body of [
+    { data: {} },
+    { data: { PositionDailyFlow: null } },
+    { data: { PositionDailyFlow: [] }, errors: [{ message: 'unavailable' }] },
+    { data: { PositionDailyFlow: [dailyFlow(), dailyFlow({ chainId: 8453, withdrawnAssets: null })] } },
+    { data: { PositionDailyFlow: [dailyFlow(), dailyFlow()] } },
+    { data: { PositionDailyFlow: [dailyFlow({ firstActivityTimestamp: String(yesterday + 101) })] } },
+  ])
+    await assert.rejects(request());
+  body = { data: { PositionDailyFlow: [] } };
+  assert.deepEqual(await request(), []);
+  body = { data: { PositionDailyFlow: [dailyFlow(), dailyFlow({ id: 'second', chainId: 8453 })] } };
+  assert.deepEqual(
+    (await request()).map((f) => f.chainId),
+    [1, 8453],
+  );
+});
+
+function dailyHistoryProbe(t, overrides = {}) {
+  const { usePositionEarningsHistory } = require('../src/hooks/queries/usePositionEarningsHistory');
+  const positions = marketHints.map(({ market }) => ({
+    market,
+    state: { supplyShares: '1', supplyAssets: '1110' },
+    supplyHistory: { lastSupplyActivityTimestamp: yesterday + 100 },
+  }));
+  const settings = {
+    user: userAddress,
+    positions,
+    chainIds: [1, 8453],
+    range: { startTimestamp: yesterday, endTimestamp: yesterday + 86400 },
+    timestampGte: yesterday,
+    waiting: false,
+    ...overrides,
+  };
+  const probe = observe(t, () => usePositionEarningsHistory(settings));
+  probe.render();
+  const active = () =>
+    probe.client
+      .getQueryCache()
+      .findAll({ queryKey: ['user-transactions'] })
+      .filter((q) => q.options.enabled !== false);
+  return { ...probe, settings, active };
+}
+
+test('a same-time rebalance keeps gross amounts and makes no raw request on either chain', async (t) => {
+  const { render, active } = dailyHistoryProbe(t);
+  const request = t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    const { variables } = JSON.parse(init.body);
+    assert.deepEqual(variables.chainIds, [1, 8453]);
+    return Response.json({
+      data: {
+        PositionDailyFlow: [dailyFlow({ withdrawnAssets: '1000', netSupplyAssets: '0' }), dailyFlow({ id: 'second', chainId: 8453 })],
+      },
+    });
+  });
+  assert.equal(active().length, 1);
+  await active()[0].fetch();
+  const result = render();
+  assert.equal(active().length, 1);
+  assert.equal(request.mock.callCount(), 1);
+  assert.equal(result.isLoading, false);
+  assert.deepEqual(
+    result.changesByMarket.get(`1:${id}`).map((t) => t.data.assets),
+    ['1000', '1000'],
+  );
+  assert.equal(result.changesByMarket.get(`8453:${id}`).length, 1);
+  assert.deepEqual(result.data.items, []);
+});
+
+test('intraday APY uses one bounded supply query and never publishes a blended timestamp as an exact rate', async (t) => {
+  const { render, active, settings } = dailyHistoryProbe(t);
+  let complete = true;
+  const first = yesterday + 100;
+  const last = yesterday + 5000;
+  const event = (timestamp, assets) => ({
+    id: `1_${timestamp}_1`,
+    chainId: 1,
+    market_id: id,
+    timestamp,
+    assets,
+    shares: '1',
+    txHash: '0xabc',
+  });
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    const { query, variables } = JSON.parse(init.body);
+    if (query.includes('PositionDailyFlow'))
+      return Response.json({
+        data: {
+          PositionDailyFlow: [
+            dailyFlow({ lastActivityTimestamp: String(last), withdrawnAssets: '250', netSupplyAssets: '750' }),
+            dailyFlow({ id: 'second', chainId: 8453 }),
+          ],
+        },
+      });
+    assert.ok(!query.includes('Morpho_Borrow'));
+    assert.deepEqual(variables.chainIds, [1]);
+    assert.equal(variables.timestampGte, first);
+    assert.equal(variables.timestampLte, last);
+    return Response.json({ data: { supplies: [event(first, '1000')], withdraws: complete ? [event(last, '250')] : [] } });
+  });
+  await active()[0].fetch();
+  const early = render();
+  assert.ok(early.amountsOnly);
+  const { calculateEarningsFromSnapshot } = require('../src/utils/interest');
+  const calculate = (changes) => calculateEarningsFromSnapshot(860n, 100n, changes, yesterday, yesterday + 86400);
+  assert.equal(calculate(early.changesByMarket.get(`1:${id}`)).earned, 10n);
+  const history = active().at(-1);
+  await history.fetch();
+  const result = render();
+  const changes = result.changesByMarket.get(`1:${id}`);
+  assert.equal(result.amountsOnly, false);
+  assert.deepEqual(calculate(changes), calculate(result.data.items));
+  assert.notEqual(calculate(changes).apy, calculate(early.changesByMarket.get(`1:${id}`)).apy);
+  settings.starts = { 1: { timestamp: first } };
+  const atBoundary = render();
+  assert.equal(
+    calculateEarningsFromSnapshot(860n, 1100n, atBoundary.changesByMarket.get(`1:${id}`), first, yesterday + 86400).totalDeposits,
+    0n,
+  );
+  complete = false;
+  await history.fetch();
+  const partial = render();
+  assert.match(partial.data.error, /activity changed/);
+  assert.deepEqual(partial.data.failedChainIds, [1]);
+  assert.equal(partial.changesByMarket.get(`8453:${id}`).length, 1);
+});
+
+test('when daily rows are missing for a known active position, keep the original history path', async (t) => {
+  const { render, active } = dailyHistoryProbe(t);
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: { PositionDailyFlow: [] } }));
+  await active()[0].fetch();
+  const result = render();
+  assert.equal(result.data, undefined);
+  assert.equal(active().length, 2);
+  assert.deepEqual(active().at(-1).queryKey[4], [1, 8453]);
+});
+
+test('yesterday uses both UTC blocks while the balance stays live, and 24h keeps a rolling start', async (t) => {
+  const now = yesterday + 86400 + 7000;
+  t.mock.method(Date, 'now', () => now * 1000);
+  const { usePositionsFilters } = require('../src/stores/usePositionsFilters');
+  assert.equal(usePositionsFilters.getInitialState().period, 'yesterday');
+  let period = 'yesterday';
+  const { render, client, query } = observe(t, () =>
+    useSummary(userAddress, period, [1], { marketHints: [marketHints[0]], sourceMarketKeysProvided: true }),
+  );
+  // Each server render remounts observers. Keep the seeded snapshots stable.
+  client.setQueryDefaults(['all-position-snapshots'], { refetchOnMount: false });
+  const first = render();
+  assert.equal(first.periodStart, yesterday);
+  assert.equal(first.periodEnd, yesterday + 86400);
+  await query('positions').fetch();
+  render();
+  const position = {
+    market: marketHints[0].market,
+    supplyHistory: { lastSupplyActivityTimestamp: yesterday + 100 },
+    state: { supplyAssets: '9000', supplyShares: '1', borrowAssets: '0', borrowShares: '0', collateral: '0' },
+  };
+  client.setQueryData(query('enhanced-positions').queryKey, { positions: [position], incomplete: false });
+  render();
+  const blocks = client.getQueryCache().findAll({ queryKey: ['blocks-at-timestamps', 1] });
+  assert.equal(blocks.length, 2);
+  for (const block of blocks)
+    client.setQueryData(block.queryKey, { chainId: 1, block: block.queryKey[2] === yesterday ? 11 : 12, timestamp: block.queryKey[2] + 3 });
+  render();
+  for (const q of client.getQueryCache().findAll({ queryKey: ['all-position-snapshots'] })) {
+    const height = q.queryKey[1][1];
+    if (height) client.setQueryData(q.queryKey, { 1: new Map([[id, { supplyAssets: height === 11 ? '100' : '1110' }]]) });
+  }
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: { PositionDailyFlow: [dailyFlow()] } }));
+  await query('user-transactions').fetch();
+  const result = render();
+  assert.equal(result.positions[0].earned, '10');
+  assert.equal(result.positions[0].state.supplyAssets, '9000');
+  assert.equal(result.earningsRangesByChain[1].endTimestamp, yesterday + 86403);
+  assert.equal(result.isEarningsLoading, false);
+  period = 'day';
+  const rolling = render();
+  assert.equal(rolling.periodStart, now - 86400);
+  assert.equal(rolling.periodEnd, undefined);
+});
+
+test('vault returns for yesterday use closing shares and closing price in the same RPC batch', async (t) => {
+  const { useVaultHistoricalApy } = require('../src/hooks/useVaultHistoricalApy');
+  const { decodeFunctionData, encodeFunctionResult, multicall3Abi } = require('viem');
+  const { vaultv2Abi } = require('../src/abis/vaultv2');
+  const vaults = [{ networkId: 1, address: userAddress, balance: 123456789n }];
+  const { client, render, query } = observe(t, () => useVaultHistoricalApy(vaults, yesterday, yesterday + 86400, userAddress));
+  render();
+  for (const q of client.getQueryCache().findAll({ queryKey: ['blocks-at-timestamps', 1] }))
+    client.setQueryData(q.queryKey, { chainId: 1, block: q.queryKey[2] === yesterday ? 0x100000b : 0x100000c, timestamp: q.queryKey[2] });
+  render();
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    const { params, id: requestId } = JSON.parse(init.body);
+    const {
+      args: [batch],
+    } = decodeFunctionData({ abi: multicall3Abi, data: params[0].data });
+    const results = batch.map(({ callData }) => {
+      const { functionName } = decodeFunctionData({ abi: vaultv2Abi, data: callData });
+      calls.push([params[1], functionName]);
+      const result = functionName === 'balanceOf' ? 2n * 10n ** 18n : params[1] === '0x100000b' ? 1000000n : 1000100n;
+      return { success: true, returnData: encodeFunctionResult({ abi: vaultv2Abi, functionName, result }) };
+    });
+    const result = encodeFunctionResult({ abi: multicall3Abi, functionName: 'aggregate3', result: results });
+    return Response.json({ jsonrpc: '2.0', id: requestId, result });
+  });
+  const data = await query('vault-historical-apy').fetch();
+  const [v] = data.values();
+  assert.equal(v.periodSeconds, 86400);
+  assert.equal(v.earnedAssets, 200n);
+  assert.equal(v.periodEndAssets, 2000200n);
+  assert.deepEqual(calls.sort(), [
+    ['0x100000b', 'convertToAssets'],
+    ['0x100000c', 'balanceOf'],
+    ['0x100000c', 'convertToAssets'],
+  ]);
+});

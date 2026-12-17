@@ -71,14 +71,20 @@ type SuppliedMorphoBlueGroupedTableProps = {
   refetch: (onSuccess?: () => void) => Promise<void>;
   isRefetching: boolean;
   isEarningsLoading: boolean;
+  isInterestLoading: boolean;
   actualBlockData: Record<number, { block: number; timestamp: number }>;
   snapshotsByChain: Record<number, Map<string, PositionSnapshot>>;
+  earningsRangesByChain: Record<number, { endTimestamp: number }>;
+  endSnapshotsByChain?: Record<number, Map<string, PositionSnapshot>>;
+  endSnapshotsByAccount?: Record<string, Record<number, Map<string, PositionSnapshot>>>;
   snapshotsByAccount?: Record<string, Record<number, Map<string, PositionSnapshot>>>;
   showAccount?: boolean;
 };
 
 type SuppliedMarketPositionsTableProps = {
   positions: AccountMarketPosition[];
+  endTimestamps: Record<number, number>;
+  isInterestLoading: boolean;
   periodLabel: string;
   rateLabel: string;
   hideEmptyPositions: boolean;
@@ -102,6 +108,7 @@ type InterestAccruedDisplayProps = {
   isEarningsLoading: boolean;
   showEarningsInUsd: boolean;
   prices: Map<string, number>;
+  periodEnd?: number;
   blockData?: { block: number; timestamp: number };
 };
 
@@ -115,6 +122,7 @@ function InterestAccruedDisplay({
   showEarningsInUsd,
   prices,
   blockData,
+  periodEnd,
 }: InterestAccruedDisplayProps) {
   const timeZone = useResolvedTimeZone();
 
@@ -143,7 +151,7 @@ function InterestAccruedDisplay({
         if (!blockData) return 'Loading timestamp data...';
 
         const startTimestamp = blockData.timestamp * 1000;
-        const endTimestamp = Date.now();
+        const endTimestamp = periodEnd ? periodEnd * 1000 : Date.now();
         const exactTokenAmount = `${earningsPreview.full} ${assetSymbol}`;
 
         return (
@@ -280,6 +288,8 @@ function GroupedSupplyRateCell({
 function SuppliedMarketPositionsTable({
   positions,
   periodLabel,
+  endTimestamps,
+  isInterestLoading,
   rateLabel,
   hideEmptyPositions,
   isEarningsLoading,
@@ -399,7 +409,7 @@ function SuppliedMarketPositionsTable({
                       content={
                         <TooltipContent
                           title={`Historical ${rateLabel}`}
-                          detail={`Annualized yield from this market position over the last ${periodLabel}.`}
+                          detail={`Annualized yield from this market position for ${periodLabel}.`}
                         />
                       }
                     >
@@ -419,9 +429,10 @@ function SuppliedMarketPositionsTable({
                     assetSymbol={position.market.loanAsset.symbol}
                     assetAddress={position.market.loanAsset.address}
                     chainId={chainId}
-                    isEarningsLoading={isEarningsLoading}
+                    isEarningsLoading={isInterestLoading}
                     showEarningsInUsd={showEarningsInUsd}
                     prices={prices}
+                    periodEnd={endTimestamps[chainId]}
                     blockData={actualBlockData[chainId]}
                   />
                 </div>
@@ -466,7 +477,11 @@ export function SuppliedMorphoBlueGroupedTable({
   isEarningsLoading,
   actualBlockData,
   snapshotsByChain,
+  isInterestLoading,
   snapshotsByAccount,
+  earningsRangesByChain,
+  endSnapshotsByAccount,
+  endSnapshotsByChain,
   showAccount = false,
 }: SuppliedMorphoBlueGroupedTableProps) {
   const { address } = useConnection();
@@ -493,6 +508,10 @@ export function SuppliedMorphoBlueGroupedTable({
 
   const selectedPeriodLabel = getPositionsPeriodShortLabel(period);
 
+  const endTimestamps = useMemo(
+    () => Object.fromEntries(Object.entries(earningsRangesByChain).map(([id, range]) => [id, range.endTimestamp])),
+    [earningsRangesByChain],
+  );
   const supplyPositions = useMemo(() => positions.filter(hasSupplyPositionHistory), [positions]);
   const visiblePositions = useMemo(
     () => (hideClosedPositions ? supplyPositions.filter(hasActiveSupplyPosition) : supplyPositions),
@@ -509,12 +528,12 @@ export function SuppliedMorphoBlueGroupedTable({
     }
 
     return Array.from(positionsByAccount.values()).flatMap(({ account: owner, positions: ownerPositions }) =>
-      processCollaterals(groupPositionsByLoanAsset(ownerPositions, actualBlockData)).map((position) => ({
+      processCollaterals(groupPositionsByLoanAsset(ownerPositions, actualBlockData, endTimestamps)).map((position) => ({
         ...position,
         account: owner,
       })),
     );
-  }, [account, actualBlockData, visiblePositions]);
+  }, [account, actualBlockData, visiblePositions, endTimestamps]);
   const marketPositions = useMemo(
     () =>
       [...visiblePositions].sort((a, b) => {
@@ -735,12 +754,12 @@ export function SuppliedMorphoBlueGroupedTable({
                               color="#f45f2d"
                               margin={3}
                             />
-                          ) : (
+                          ) : groupedPosition.markets.some((position) => position.effectiveTime > 0) ? (
                             <Tooltip
                               content={
                                 <TooltipContent
                                   title={`Historical ${rateLabel}`}
-                                  detail={`Annualized yield from interest earned over the last ${selectedPeriodLabel}, weighted by your balance over time.`}
+                                  detail={`Annualized yield from interest earned for ${selectedPeriodLabel}, weighted by your balance over time.`}
                                 />
                               }
                             >
@@ -751,6 +770,8 @@ export function SuppliedMorphoBlueGroupedTable({
                                 %
                               </span>
                             </Tooltip>
+                          ) : (
+                            <span className="font-medium text-secondary">-</span>
                           )}
                         </div>
                       </TableCell>
@@ -764,9 +785,10 @@ export function SuppliedMorphoBlueGroupedTable({
                             assetSymbol={groupedPosition.loanAsset}
                             assetAddress={groupedPosition.loanAssetAddress}
                             chainId={groupedPosition.chainId}
-                            isEarningsLoading={isEarningsLoading}
+                            isEarningsLoading={isInterestLoading}
                             showEarningsInUsd={showEarningsInUsd}
                             prices={prices}
+                            periodEnd={endTimestamps[groupedPosition.chainId]}
                             blockData={actualBlockData[groupedPosition.chainId]}
                           />
                         </div>
@@ -844,6 +866,8 @@ export function SuppliedMorphoBlueGroupedTable({
                                   snapshotsByAccount ? (snapshotsByAccount[rowAccount.toLowerCase()] ?? {}) : snapshotsByChain
                                 }
                                 chainBlockData={actualBlockData}
+                                endTimestamp={period === 'yesterday' ? endTimestamps[groupedPosition.chainId] : undefined}
+                                endSnapshotsByChain={endSnapshotsByAccount?.[rowAccount.toLowerCase()] ?? endSnapshotsByChain}
                                 isEarningsLoading={isEarningsLoading}
                                 isOwner={isOwner}
                                 useDailyBuckets={period === 'all'}
@@ -861,6 +885,8 @@ export function SuppliedMorphoBlueGroupedTable({
         ) : (
           <SuppliedMarketPositionsTable
             positions={marketPositions}
+            isInterestLoading={isInterestLoading}
+            endTimestamps={endTimestamps}
             periodLabel={selectedPeriodLabel}
             rateLabel={rateLabel}
             hideEmptyPositions={hideClosedPositions}

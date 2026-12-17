@@ -69,6 +69,7 @@ export type UserVaultV2 = VaultV2Details & {
   actualApy?: number;
   earnedAssets?: bigint;
   earningsPeriodSeconds?: number;
+  periodEndAssets?: bigint;
 };
 
 type MonarchVaultAllocator = {

@@ -103,7 +103,7 @@ export const envioUserPositionForMarketQuery = `
 export const buildEnvioPositionDailyFlowsPageQuery = (afterCursor: boolean): string => `
   query EnvioPositionDailyFlowsPage(
     $user: String!
-    $chainId: Int!
+    $chainIds: [Int!]!
     $marketIds: [String!]!
     $startBucket: numeric!
     $endBucket: numeric!
@@ -113,7 +113,7 @@ export const buildEnvioPositionDailyFlowsPageQuery = (afterCursor: boolean): str
     PositionDailyFlow(
       where: {
         user: { _eq: $user }
-        chainId: { _eq: $chainId }
+        chainId: { _in: $chainIds }
         marketId: { _in: $marketIds }
         bucketStart: { _gte: $startBucket, _lt: $endBucket }
         ${
@@ -130,8 +130,12 @@ export const buildEnvioPositionDailyFlowsPageQuery = (afterCursor: boolean): str
     ) {
       id
       marketId
+      chainId
       bucketStart
+      firstActivityTimestamp
       lastActivityTimestamp
+      suppliedAssets
+      withdrawnAssets
       netSupplyAssets
     }
   }
@@ -288,11 +292,13 @@ export const buildEnvioUserTransactionsPageQuery = ({
   useMarketFilter,
   useTimestampGte,
   useTimestampLte,
+  supplyOnly = false,
 }: {
   useHashFilter: boolean;
   useMarketFilter: boolean;
   useTimestampGte: boolean;
   useTimestampLte: boolean;
+  supplyOnly?: boolean;
 }): string => {
   const variableDeclarations = ['$chainIds: [Int!]!', '$userAddresses: [String!]!', '$limit: Int!', '$offset: Int!'];
 
@@ -370,7 +376,10 @@ export const buildEnvioUserTransactionsPageQuery = ({
         assets
         shares
       }
-      borrows: Morpho_Borrow(
+      ${
+        supplyOnly
+          ? ''
+          : `borrows: Morpho_Borrow(
         where: { ${buildWhere('onBehalf')} }
         limit: $limit
         offset: $offset
@@ -436,6 +445,7 @@ export const buildEnvioUserTransactionsPageQuery = ({
         timestamp
         market_id
         repaidAssets
+      }`
       }
     }
   `;

@@ -32,6 +32,7 @@ type PositionDetailContentProps = {
 };
 
 const PERIOD_LABELS: Record<EarningsPeriod, string> = {
+  yesterday: 'Yesterday (UTC)',
   day: '24h',
   week: '7d',
   month: '30d',

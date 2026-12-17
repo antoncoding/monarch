@@ -12,6 +12,7 @@ type PeriodOption = {
 };
 
 export const POSITIONS_PERIOD_OPTIONS: readonly PeriodOption[] = [
+  { value: 'yesterday', label: 'Yesterday (UTC)', shortLabel: 'Yesterday UTC' },
   { value: 'day', label: '24 hours', shortLabel: '24H' },
   { value: 'week', label: '7 days', shortLabel: '7D' },
   { value: 'month', label: '30 days', shortLabel: '30D' },

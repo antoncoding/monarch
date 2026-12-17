@@ -71,7 +71,7 @@ function VaultInterestAccruedDisplay({
       content={
         <TooltipContent
           title={`Interest accrued (${periodLabel})`}
-          detail="Estimated from vault share price change over the selected period and current vault shares."
+          detail="Estimated from vault share price change over the selected period and shares held at its close."
         />
       }
     >
@@ -293,7 +293,7 @@ export function UserVaultsTable({
                               content={
                                 <TooltipContent
                                   title={`Historical ${rateLabel}`}
-                                  detail={`Annualized yield derived from share price change over the last ${selectedPeriodLabel}.`}
+                                  detail={`Annualized yield derived from share price change for ${selectedPeriodLabel}.`}
                                 />
                               }
                             >

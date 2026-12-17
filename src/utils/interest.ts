@@ -1,3 +1,4 @@
+import type { SupplyChange } from './position-earnings-history';
 import { type SupplyPositionHistory, type UserTransaction, UserTxTypes } from './types';
 
 export type EarningsCalculation = {
@@ -22,7 +23,7 @@ const calculateApy = (earned: bigint, averageSuppliedAssets: bigint, effectiveTi
 export function calculateEarningsFromSnapshot(
   endingBalance: bigint,
   startingBalance: bigint,
-  transactions: UserTransaction[],
+  transactions: SupplyChange[],
   start: number,
   end: number = Math.floor(Date.now() / 1000),
 ): EarningsCalculation {

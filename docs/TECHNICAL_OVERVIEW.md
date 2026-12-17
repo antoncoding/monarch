@@ -252,7 +252,7 @@ Hooks omitted from this matrix are local-state hooks or pure view/composition he
 | `useUserPositions` | Discover all current and exited markets where a user has positions, then attach lifetime supply aggregates and live balances | Monarch batched `Position` discovery/aggregates + RPC balances and oracle reads, targeted market batches and Morpho REST discovery fallback | Backfill missing token metadata for all indexed markets |
 | `useUserPosition` | Single-market user position | Caller-supplied market with RPC snapshot, then Monarch position state and finally Morpho REST shares | Same market-registry/detail gap as `useUserPositions` |
 | `useUserTransactionsQuery` / `fetchUserTransactions` | User history across one or many chains | Monarch user-event tables across requested chains with a per-chain fallback for missing adapter history or an outage | Replace remaining GraphQL outage and adapter fallbacks |
-| `useUserPositionsSummaryData` | Portfolio earnings summary for current and exited supply positions | Lifetime `Position` aggregates plus cursor-filtered recent events for all time; bounded period events + RPC boundary snapshots otherwise | Inherits the remaining `useUserPositions` and `useUserTransactionsQuery` gaps; the aggregate path requires the earnings-enabled Envio schema |
+| `useUserPositionsSummaryData` | Portfolio earnings summary for current and exited supply positions | Lifetime aggregates and cursor-filtered recent events for all time. Presets use boundary snapshots, daily supply flows and exact events for intraday timing. Custom ranges use raw events. | Inherits the remaining `useUserPositions` and `useUserTransactionsQuery` gaps; the aggregate path requires the earnings-enabled Envio schema |
 | `usePositionReport` | Asset-scoped earnings/report generation | `fetchAllUserTransactions` by selected chain and loan-asset market IDs, including exits, plus RPC snapshots | Same fallback gap as wallet history |
 | `usePositionHistoryChart` | Derive chart points for one asset/market group | Daily net-flow buckets for all time; bounded period transactions and boundary snapshots otherwise | The daily path requires Envio `PositionDailyFlow`; a data-API join could further reduce multi-market payloads |
 
@@ -306,8 +306,10 @@ Split: allMarkets vs whitelistedMarkets
 2. Fetch on-chain snapshots per market (`usePositionSnapshots`)
 3. Combine live balances with market hints and fresh cached details. `fetchMarketShells` batches missing chain and market pairs through Monarch, then Morpho.
 4. Group by loan asset
-5. Calculate all-time earnings from lifetime aggregates plus events strictly after the indexed block/log cursor; use boundary snapshots and bounded event windows for shorter periods
-6. Build all-time charts from completed sparse `PositionDailyFlow` buckets, with current balances as the live endpoint
+5. Calculate all-time earnings from lifetime aggregates plus events strictly after the indexed block/log cursor.
+6. Default to yesterday UTC unless a saved period exists. Use the actual blocks at both boundaries for completed periods and live balances for rolling periods.
+7. Use gross daily deposits and withdrawals for earnings. Fetch exact events for days that cross a cutoff or have multiple activity times for APY. Keep raw history for receipt reconciliation, chains without historical reads and incomplete daily coverage.
+8. Build all-time charts from completed sparse `PositionDailyFlow` buckets, with current balances as the live endpoint
 ```
 
 **Vault Data Flow:**

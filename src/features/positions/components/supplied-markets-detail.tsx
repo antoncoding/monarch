@@ -23,6 +23,8 @@ type SuppliedMarketsDetailProps = {
   account: string;
   groupedPosition: GroupedPosition;
   snapshotsByChain: Record<number, Map<string, PositionSnapshot>>;
+  endSnapshotsByChain?: Record<number, Map<string, PositionSnapshot>>;
+  endTimestamp?: number;
   chainBlockData: Record<number, { block: number; timestamp: number }>;
   isEarningsLoading: boolean;
   isOwner: boolean;
@@ -165,6 +167,8 @@ export function SuppliedMarketsDetail({
   groupedPosition,
   snapshotsByChain,
   chainBlockData,
+  endSnapshotsByChain,
+  endTimestamp,
   isEarningsLoading,
   isOwner,
   useDailyBuckets,
@@ -177,9 +181,16 @@ export function SuppliedMarketsDetail({
   } = usePositionChartTransactions({
     account,
     groupedPosition,
+    endTimestamp,
     startTimestamp: chainBlockData[groupedPosition.chainId]?.timestamp,
     useDailyBuckets,
   });
+
+  const missingClose =
+    endTimestamp !== undefined &&
+    groupedPosition.markets.some(
+      (position) => !endSnapshotsByChain?.[groupedPosition.chainId]?.has(position.market.uniqueKey.toLowerCase()),
+    );
 
   // Sort markets by size
   const sortedMarkets = [...groupedPosition.markets].sort(
@@ -211,7 +222,7 @@ export function SuppliedMarketsDetail({
               margin={4}
             />
           </div>
-        ) : transactionError ? (
+        ) : transactionError || missingClose ? (
           <div
             role="alert"
             className="flex min-h-[180px] items-center justify-center text-sm text-secondary"
@@ -225,6 +236,9 @@ export function SuppliedMarketsDetail({
             transactions={transactions}
             snapshotsByChain={snapshotsByChain}
             chainBlockData={chainBlockData}
+            endTimestamp={endTimestamp}
+            requiresEndSnapshots={endTimestamp !== undefined}
+            endSnapshotsByChain={endSnapshotsByChain}
           />
         )}
 

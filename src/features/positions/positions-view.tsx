@@ -44,12 +44,15 @@ export default function Positions() {
     isPositionsLoading,
     positions: marketPositions,
     periodStart,
+    periodEnd,
+    endSnapshotsByChain,
     error: positionsError,
     holdingsError,
     earningsError,
     refetch: refetchPositions,
     isRefetching: isPositionsRefetching,
     isEarningsLoading,
+    isInterestLoading,
     actualBlockData,
     snapshotsByChain,
     earningsRangesByChain,
@@ -65,7 +68,11 @@ export default function Positions() {
   } = useUserVaultsV2Query({ userAddress: account as Address, enabled: shouldFetchNativeAccountData, includePositions: true });
 
   // Fetch historical APY for vaults
-  const { data: vaultApyData, isLoading: isVaultApyLoading, error: vaultApyError } = useVaultHistoricalApy(vaults, periodStart);
+  const {
+    data: vaultApyData,
+    isLoading: isVaultApyLoading,
+    error: vaultApyError,
+  } = useVaultHistoricalApy(vaults, periodStart, periodEnd, account as Address);
 
   // Merge APY data into vaults
   const vaultsWithApy = useMemo(() => {
@@ -77,6 +84,7 @@ export default function Positions() {
         ...vault,
         actualApy: periodData?.actualApy,
         earnedAssets: periodData?.earnedAssets,
+        periodEndAssets: periodData?.periodEndAssets,
         earningsPeriodSeconds: periodData?.periodSeconds,
       };
     });
@@ -192,8 +200,11 @@ export default function Positions() {
               refetch={refetchPositions}
               isRefetching={isPositionsRefetching}
               isEarningsLoading={isEarningsLoading}
+              isInterestLoading={isInterestLoading}
               actualBlockData={actualBlockData}
               snapshotsByChain={snapshotsByChain}
+              earningsRangesByChain={earningsRangesByChain}
+              endSnapshotsByChain={endSnapshotsByChain}
             />
           )}
           {!loading && hasBorrowPositions && (

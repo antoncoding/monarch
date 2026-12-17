@@ -56,7 +56,7 @@ export function usePositionChartTransactions({
 
       return fetchPositionDailyFlows({
         userAddress: account,
-        chainId,
+        chainIds: [chainId],
         marketIds: marketUniqueKeys,
         startTimestamp,
         endTimestamp: effectiveEndTimestamp,

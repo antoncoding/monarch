@@ -25,6 +25,7 @@ type UseUserTransactionsQueryOptions = {
   paginate?: boolean;
   /** Page size for pagination (default 1000) */
   pageSize?: number;
+  supplyOnly?: boolean;
 };
 
 /**
@@ -53,11 +54,12 @@ export const useUserTransactionsQuery = (options: UseUserTransactionsQueryOption
       filters.hash,
       paginate,
       pageSize,
+      ...(options.supplyOnly ? ['supply-only'] : []),
     ],
     queryFn: async ({ client, queryKey, signal }) => {
       if (paginate) {
         const chainIds = filters.chainIds ?? (filters.chainId ? [filters.chainId] : ALL_SUPPORTED_NETWORKS);
-        const result = await fetchAllUserTransactions(filters, chainIds, pageSize, signal);
+        const result = await fetchAllUserTransactions(filters, chainIds, pageSize, signal, options.supplyOnly);
         // Keep the previous complete page on a failed refresh. On first load
         // still let healthy chains calculate earnings independently.
         const previous = client.getQueryData<TransactionResponse>(queryKey);

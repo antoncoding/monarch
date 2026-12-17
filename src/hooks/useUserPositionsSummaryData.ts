@@ -1,10 +1,10 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { SupportedNetworks } from '@/utils/networks';
 import useUserPositions, { positionKeys, type UserPositionMarketHint } from './useUserPositions';
 import { useBlocksAtTimestamps } from './queries/useBlocksAtTimestamps';
 import { usePositionSnapshots } from './queries/usePositionSnapshots';
-import { useUserTransactionsQuery } from './queries/useUserTransactionsQuery';
+import { usePositionEarningsHistory } from './queries/usePositionEarningsHistory';
 import { usePositionsWithEarnings, getPeriodTimestamp, type EarningsTimeRange } from './usePositionsWithEarnings';
 import { mergeUserTransactionsWithRecentCache, reconcileUserTransactionHistoryCache } from '@/utils/user-transaction-history-cache';
 import type { EarningsPeriod } from '@/stores/usePositionsFilters';
@@ -71,9 +71,26 @@ const useUserPositionsSummaryData = (
     return null;
   }, [customRange?.startTimestamp, customRange?.endTimestamp]);
 
+  const yesterday = period === 'yesterday' && !validatedCustomRange;
+  const [dayStart, setDayStart] = useState(() => Math.floor(Date.now() / 86_400_000) * 86_400);
+  useEffect(() => {
+    if (!yesterday || !enabled) return;
+    const advance = () => {
+      if (!document.hidden) setDayStart(Math.floor(Date.now() / 86_400_000) * 86_400);
+    };
+    advance();
+    document.addEventListener('visibilitychange', advance);
+    const timer = window.setTimeout(advance, Math.max(0, (dayStart + 86_400) * 1000 - Date.now()));
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', advance);
+    };
+  }, [dayStart, enabled, yesterday]);
+
   const selectedRange = useMemo((): EarningsTimeRange => {
     const nowTimestamp = Math.floor(Date.now() / 1000);
 
+    if (yesterday) return { startTimestamp: getPeriodTimestamp(period, dayStart), endTimestamp: dayStart };
     if (validatedCustomRange) {
       return validatedCustomRange;
     }
@@ -82,10 +99,10 @@ const useUserPositionsSummaryData = (
       startTimestamp: getPeriodTimestamp(period, nowTimestamp),
       endTimestamp: nowTimestamp,
     };
-  }, [period, validatedCustomRange]);
+  }, [period, validatedCustomRange, yesterday, dayStart]);
 
-  const hasCustomRange = Boolean(validatedCustomRange);
-  const isAllTime = period === 'all' && !hasCustomRange;
+  const requiresEndSnapshot = yesterday || Boolean(validatedCustomRange);
+  const isAllTime = period === 'all' && !requiresEndSnapshot;
   const requiresFullAllTimeHistory =
     isAllTime &&
     Boolean(
@@ -98,9 +115,9 @@ const useUserPositionsSummaryData = (
   }, [enabled, isAllTime, selectedRange.startTimestamp, uniqueChainIds]);
 
   const endTargetTimestamps = useMemo(() => {
-    if (!enabled || !hasCustomRange) return {};
+    if (!enabled || !requiresEndSnapshot) return {};
     return Object.fromEntries(uniqueChainIds.map((chainId) => [chainId, selectedRange.endTimestamp]));
-  }, [enabled, hasCustomRange, selectedRange.endTimestamp, uniqueChainIds]);
+  }, [enabled, requiresEndSnapshot, selectedRange.endTimestamp, uniqueChainIds]);
 
   const {
     data: actualBlockData,
@@ -138,21 +155,23 @@ const useUserPositionsSummaryData = (
   // The block lookup can move the boundary by a few seconds. Starting with
   // the provisional timestamp replays the whole history under a second key.
   // A failed lookup still falls back to the requested range above.
-  const waitingForHistoryStart = !isAllTime && isLoadingBlockTimestamps;
+  const waitingForHistoryStart = !isAllTime && (isLoadingBlockTimestamps || isLoadingEndBlockTimestamps);
   const {
     data: txData,
     error: historyError,
     isLoading: isLoadingTransactions,
     isFetching: isFetchingTransactions,
-  } = useUserTransactionsQuery({
-    filters: {
-      userAddress: activeUser ? [activeUser] : [],
-      marketUniqueKeys: positions?.map((p) => p.market.uniqueKey) ?? [],
-      chainIds: uniqueChainIds,
-      timestampGte: transactionTimestampGte,
-    },
-    paginate: true,
-    enabled: positions.length > 0 && !!activeUser && !waitingForHistoryStart,
+    changesByMarket,
+    amountsOnly,
+  } = usePositionEarningsHistory({
+    user: activeUser,
+    positions,
+    chainIds: uniqueChainIds,
+    timestampGte: transactionTimestampGte,
+    waiting: waitingForHistoryStart,
+    range: isAllTime || validatedCustomRange ? undefined : selectedRange,
+    starts: actualBlockData,
+    ends: endBlockData,
   });
 
   const mergedTransactions = useMemo(
@@ -229,8 +248,10 @@ const useUserPositionsSummaryData = (
     endSnapshotsByChain: endSnapshots ?? {},
     endBlockData: endBlockData ?? {},
     fallbackEndTimestamp: selectedRange.endTimestamp,
-    requiresEndSnapshots: hasCustomRange,
+    requiresEndSnapshots: requiresEndSnapshot,
     useLifetimeHistory: isAllTime,
+    changesByMarket,
+    amountsOnly,
   });
 
   const earningsRangesByChain = useMemo(() => {
@@ -295,6 +316,9 @@ const useUserPositionsSummaryData = (
       isFetchingBlockTimestamps ||
       isLoadingEndBlockTimestamps ||
       isFetchingEndBlockTimestamps);
+  const isInterestLoading = amountsOnly
+    ? isLoadingSnapshots || isFetchingSnapshots || isLoadingEndSnapshots || isFetchingEndSnapshots
+    : isEarningsLoading;
 
   const loadingStates = {
     positions: positionsLoading,
@@ -305,8 +329,10 @@ const useUserPositionsSummaryData = (
   return {
     positions: positionsWithEarnings,
     periodStart: selectedRange.startTimestamp,
+    periodEnd: requiresEndSnapshot ? selectedRange.endTimestamp : undefined,
     isPositionsLoading: positionsLoading,
     isEarningsLoading,
+    isInterestLoading,
     isRefetching: isRefetching || isFetchingTransactions,
     error: positionsError ?? earningsError,
     holdingsError: incomplete || !positions.length ? positionsError : null,
