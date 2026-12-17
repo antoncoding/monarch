@@ -56,16 +56,12 @@ export const useUserTransactionsQuery = (options: UseUserTransactionsQueryOption
       pageSize,
       ...(options.supplyOnly ? ['supply-only'] : []),
     ],
-    queryFn: async ({ client, queryKey, signal }) => {
+    queryFn: async ({ signal }) => {
       if (paginate) {
         const chainIds = filters.chainIds ?? (filters.chainId ? [filters.chainId] : ALL_SUPPORTED_NETWORKS);
         const result = await fetchAllUserTransactions(filters, chainIds, pageSize, signal, options.supplyOnly);
-        // Keep the previous complete page on a failed refresh. On first load
-        // still let healthy chains calculate earnings independently.
-        const previous = client.getQueryData<TransactionResponse>(queryKey);
-        if (result.error && ((previous && !previous.error) || result.failedChainIds?.length === chainIds.length)) {
-          throw new Error(result.error);
-        }
+        // A partial refresh carries fresh rows and explicitly names the missing chains.
+        if (result.error && result.failedChainIds?.length === chainIds.length) throw new Error(result.error);
         return result;
       }
 

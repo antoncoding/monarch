@@ -237,6 +237,7 @@ const useUserPositions = (
   // 1. Query for relevant market keys, seeded from local cache so refreshes do not block first paint.
   const {
     data: initialData,
+    refetch: refetchInitialData,
     isLoading: isLoadingInitialData,
     isRefetching: isRefetchingInitialData,
     error: initialError,
@@ -305,7 +306,9 @@ const useUserPositions = (
   // 2. Query for enhanced position data (snapshots), dependent on initialData
   const {
     data: enhanced,
+    dataUpdatedAt: balancesUpdatedAt,
     error: enhancedError,
+    isPlaceholderData,
     isLoading: isLoadingEnhanced,
     isRefetching: isRefetchingEnhanced,
   } = useQuery<EnhancedPositions>({
@@ -461,18 +464,18 @@ const useUserPositions = (
   const refetch = useCallback(
     async (onSuccess?: () => void) => {
       try {
-        await queryClient.invalidateQueries({
-          queryKey: positionKeys.initialData(user ?? ''),
-        });
-        await queryClient.invalidateQueries({
-          queryKey: ['enhanced-positions', user],
-        });
+        const { data } = await refetchInitialData({ cancelRefetch: false });
+        // A new deposit can change the balance key. Refresh only the new
+        // scope and share any read already started by the observer.
+        if (data) {
+          await queryClient.invalidateQueries({ queryKey: positionKeys.enhanced(user, data, showEmpty) }, { cancelRefetch: false });
+        }
         onSuccess?.();
       } catch (error) {
         console.error('[Positions] Error during manual refetch:', error);
       }
     },
-    [queryClient, user],
+    [queryClient, user, showEmpty, refetchInitialData],
   );
 
   const enhancedPositions = enhanced?.positions;
@@ -488,6 +491,9 @@ const useUserPositions = (
 
   return {
     data: visiblePositions,
+    balancesUpdatedAt,
+    balanceError: enhancedError,
+    isPlaceholderData,
     loading,
     isRefetching,
     incomplete: Boolean(enhanced?.incomplete),

@@ -70,7 +70,7 @@ export const buildAllTimePositionBoundary = (positions: MarketPosition[], transa
 
 const isTransactionInBoundaryWindow = (transaction: UserTransaction, start: number, end: number): boolean => {
   const timestamp = Number(transaction.timestamp);
-  return timestamp > start && timestamp < end;
+  return timestamp > start && timestamp <= end;
 };
 
 const sumShares = (transactions: UserTransaction[], type: UserTxTypes): bigint =>

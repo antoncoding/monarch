@@ -15,7 +15,7 @@ const MAX_FALLBACK_PAGES = 50;
 const MAX_MORPHO_MARKET_FILTER = 100;
 
 // Resolve empty adapter histories in one lookup, without querying every empty chain.
-async function getAdapterChains(users: string[], chains: number[], signal?: AbortSignal): Promise<number[]> {
+async function getAdapterChains(users: string[], chains: number[], signal?: AbortSignal): Promise<number[] | null> {
   const addresses = [...new Set(users.map((address) => address.toLowerCase()).filter(Boolean))];
   if (!addresses.length || !chains.length) return [];
   try {
@@ -31,7 +31,7 @@ async function getAdapterChains(users: string[], chains: number[], signal?: Abor
   } catch (error) {
     signal?.throwIfAborted();
     console.warn('Adapter metadata unavailable', error);
-    return [];
+    return null;
   }
 }
 
@@ -74,10 +74,11 @@ export async function fetchUserTransactions(filters: TransactionFilters, signal?
   try {
     const response = await fetchMonarchUserTransactions(filters, [chainId], signal);
     signal?.throwIfAborted();
-    const shouldFallbackOnEmpty =
-      !response.error && response.items.length === 0 && (await getAdapterChains(filters.userAddress, [chainId], signal)).length > 0;
-    if (!response.error && !shouldFallbackOnEmpty) {
-      return response;
+    if (!response.error) {
+      if (response.items.length) return response;
+      const adapters = await getAdapterChains(filters.userAddress, [chainId], signal);
+      if (!adapters) return emptyTransactionResponse('Adapter metadata unavailable');
+      if (!adapters.length) return response;
     }
   } catch (monarchError) {
     signal?.throwIfAborted();
@@ -99,29 +100,42 @@ export async function fetchAllUserTransactions(
   if (!networks.every(isSupportedChain)) throw new Error('Unsupported transaction chain');
   const frozen = { ...filters, first: undefined, skip: 0, timestampLte: filters.timestampLte ?? Math.floor(Date.now() / 1000) };
   let indexed: TransactionResponse | undefined;
+  let canIsolate = false;
   try {
     indexed = await fetchMonarchUserTransactions(frozen, networks, signal, supplyOnly);
+    canIsolate = !!indexed.error;
   } catch (error) {
     signal?.throwIfAborted();
+    canIsolate = error instanceof Error && (error.name === 'TimeoutError' || error.message.startsWith('Monarch API request failed: 504'));
     console.warn('Monarch user activity unavailable, checking fallback', error);
   }
   // Account activity is paged once across chains. Preserve the adapter fallback
   // only where that chain has no matching events.
   const items = indexed?.error ? [] : (indexed?.items ?? []);
-  const populated = new Set(items.map((item) => item.chainId));
   let error: string | null = null;
   const failedChainIds: number[] = [];
-  const fallbackChains =
-    indexed && !indexed.error
-      ? await getAdapterChains(
-          filters.userAddress,
-          networks.filter((id) => !populated.has(id)),
-          signal,
-        )
-      : networks;
+  let fallbackChains = networks;
+  if (indexed && !indexed.error) {
+    const populated = new Set(items.map((item) => item.chainId));
+    const empty = networks.filter((id) => !populated.has(id));
+    const adapters = await getAdapterChains(filters.userAddress, empty, signal);
+    if (!adapters) {
+      failedChainIds.push(...empty);
+      error = 'Adapter metadata unavailable';
+    }
+    fallbackChains = adapters ?? [];
+  }
   for (const chainId of fallbackChains) {
     signal?.throwIfAborted();
-    const fallback = await fetchMorphoHistory({ ...frozen, chainId }, signal, pageSize);
+    // Etherlink has no Morpho fallback. Allow one page after a batch
+    // timeout or page limit. A full page is incomplete, never a partial success.
+    const fallback =
+      canIsolate && networks.length > 1 && !supportsMorphoApiChainId(chainId)
+        ? await fetchMonarchUserTransactions(frozen, [chainId], signal, supplyOnly, 1).catch(() => {
+            signal?.throwIfAborted();
+            return emptyTransactionResponse('Monarch transaction history unavailable');
+          })
+        : await fetchMorphoHistory({ ...frozen, chainId }, signal, pageSize);
     if (fallback.error) {
       failedChainIds.push(chainId);
       error ??= fallback.error;

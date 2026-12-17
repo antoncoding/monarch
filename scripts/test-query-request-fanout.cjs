@@ -691,6 +691,88 @@ test('one indexer history query keeps identical market IDs separate by chain and
   assert.ok(result.items.every((tx) => tx.blockNumber === 123 && tx.logIndex === 3));
 });
 
+test('a timed-out batch isolates only the indexer-only chain and never replays after a 429', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(console, 'error', () => {});
+  const calls = [];
+  let status = 504;
+  let full = false;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (url !== 'https://indexer.invalid') return new Response(null, { status: 503 });
+    const { variables } = JSON.parse(init.body);
+    calls.push(variables.chainIds);
+    if (variables.chainIds.length > 1) return new Response(null, { status });
+    assert.deepEqual(variables.marketIds, [id]);
+    assert.equal(variables.timestampGte, 100);
+    assert.equal(variables.timestampLte, 200);
+    const supply = { id: '42793_5_1', chainId: 42793, market_id: id, txHash: id, timestamp: 150, assets: '1', shares: '1' };
+    const supplies = full ? new Array(variables.limit).fill(supply) : [supply];
+    return Response.json({
+      data: { supplies, withdraws: [], borrows: [], repays: [], supplyCollateral: [], withdrawCollateral: [], liquidations: [] },
+    });
+  });
+  const load = () =>
+    fetchAllUserTransactions({ userAddress: [userAddress], marketUniqueKeys: [id], timestampGte: 100, timestampLte: 200 }, [1, 42793]);
+  const partial = await load();
+  assert.deepEqual(partial.failedChainIds, [1]);
+  assert.deepEqual(
+    partial.items.map((item) => item.chainId),
+    [42793],
+  );
+  full = true;
+  assert.deepEqual((await load()).failedChainIds, [1, 42793]);
+  t.mock.method(Date, 'now', () => 1_000);
+  status = 429;
+  assert.deepEqual((await load()).failedChainIds, [1, 42793]);
+  assert.deepEqual(calls, [[1, 42793], [42793], [1, 42793], [42793], [1, 42793]]);
+});
+
+test('a daily-history 429 blocks queued indexer reads across reloads and leaves the data API available', async (t) => {
+  const path = require.resolve('../src/data-sources/monarch-api/fetchers');
+  const { monarchGraphqlFetcher, fetchMonarchData } = require(path);
+  let now = 100_000;
+  t.mock.method(Date, 'now', () => now);
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    calls.push(url);
+    if (calls.length === 1) return new Response(null, { status: 429, headers: { 'Retry-After': '120' } });
+    return Response.json({ data: {} });
+  });
+  await Promise.all([assert.rejects(monarchGraphqlFetcher('daily'), /429/), assert.rejects(monarchGraphqlFetcher('history'), /cooldown/)]);
+  const original = require.cache[path];
+  delete require.cache[path];
+  t.after(() => {
+    require.cache[path] = original;
+  });
+  const reloaded = require(path);
+  now += 119_000;
+  await assert.rejects(reloaded.monarchGraphqlFetcher('history'), /cooldown/);
+  await fetchMonarchData('/v1/tokens');
+  now += 1_000;
+  await reloaded.monarchGraphqlFetcher('history');
+  assert.deepEqual(calls, ['https://indexer.invalid', 'https://data.invalid/v1/tokens', 'https://indexer.invalid']);
+});
+
+test('failed adapter verification marks only the empty chains unavailable without more reads', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const request = t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    const { query, variables } = JSON.parse(init.body);
+    if (query.includes('AdaptersByAddress')) {
+      assert.deepEqual(variables.chainIds, [8453]);
+      return Response.json({ errors: [{ message: 'Unavailable' }] });
+    }
+    const supply = { id: '1_5_1', chainId: 1, market_id: id, txHash: id, timestamp: 150, assets: '1', shares: '1' };
+    return Response.json({
+      data: { supplies: [supply], withdraws: [], borrows: [], repays: [], supplyCollateral: [], withdrawCollateral: [], liquidations: [] },
+    });
+  });
+  const result = await fetchAllUserTransactions({ userAddress: [userAddress] }, [1, 8453]);
+  assert.equal(request.mock.callCount(), 2);
+  assert.deepEqual(result.failedChainIds, [8453]);
+  assert.equal(result.items[0].chainId, 1);
+  assert.match(result.error, /Adapter/);
+});
+
 test('oversized fallback history filters locally across pages without leaking excluded markets', async (t) => {
   t.mock.method(console, 'warn', () => {});
   const excluded = `0x${'ff'.repeat(32)}`;
@@ -1045,8 +1127,9 @@ test('a cross-chain history outage cannot turn a missing deposit into earnings',
   render();
   const before = new Map([[id, { supplyAssets: '100' }]]);
   client.setQueryData(query('all-position-snapshots').queryKey, { 1: before, 8453: before });
+  let outage = false;
   t.mock.method(globalThis, 'fetch', async (url, init) => {
-    if (url === 'https://indexer.invalid' || JSON.parse(init.body).variables.where.chainId_in[0] === 8453)
+    if (outage || url.endsWith('.invalid') || JSON.parse(init.body).variables.where.chainId_in[0] === 8453)
       return new Response(null, { status: 503 });
     return Response.json({
       data: {
@@ -1085,7 +1168,21 @@ test('a cross-chain history outage cannot turn a missing deposit into earnings',
   client.setQueryData(holdings.queryKey, { positions: beforeDeposit, incomplete: false });
   client.setQueryData(history.queryKey, { items: [], pageInfo: { count: 0, countTotal: 0 }, error: null });
   assert.ok(render().positions.every((p) => p.earned === '0'));
+  // First the history advances, but the balance refresh fails.
+  await assert.rejects(holdings.fetch(), /position balances/);
+  await history.fetch();
+  const stale = render();
+  assert.match(stale.earningsError.message, /position balances/);
+  assert.equal(stale.positions[0].state.supplyAssets, '100');
+  assert.equal(stale.positions[0].earned, '0');
+  assert.equal(stale.positions[0].effectiveTime, 0);
+  // A complete cached page must not suppress fresh activity on the healthy chain.
   client.setQueryData(holdings.queryKey, { positions, incomplete: false });
+  client.setQueryData(history.queryKey, { items: [], pageInfo: { count: 0, countTotal: 0 }, error: null });
+  await history.fetch();
+  assert.equal(render().positions[0].totalDeposits, '1000');
+  assert.equal(render().positions[1].effectiveTime, 0);
+  outage = true;
   await assert.rejects(history.fetch(), /503/);
   const after = render();
   assert.ok(after.earningsError);
@@ -1422,6 +1519,15 @@ test('intraday APY uses one bounded supply query and never publishes a blended t
   assert.match(partial.data.error, /activity changed/);
   assert.deepEqual(partial.data.failedChainIds, [1]);
   assert.equal(partial.changesByMarket.get(`8453:${id}`).length, 1);
+
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(console, 'error', () => {});
+  globalThis.fetch.mock.mockImplementation(async () => new Response(null, { status: 503 }));
+  await assert.rejects(history.fetch());
+  const outage = render();
+  assert.deepEqual(outage.data.failedChainIds, [1]);
+  assert.equal(outage.data.items.length, 0);
+  assert.equal(outage.changesByMarket.get(`8453:${id}`).length, 1);
 });
 
 test('when daily rows are missing for a known active position, keep the original history path', async (t) => {
@@ -1452,7 +1558,7 @@ test('yesterday uses both UTC blocks while the balance stays live, and 24h keeps
   render();
   const position = {
     market: marketHints[0].market,
-    supplyHistory: { lastSupplyActivityTimestamp: yesterday + 100 },
+    supplyHistory: { lastSupplyActivityTimestamp: yesterday + 86403 },
     state: { supplyAssets: '9000', supplyShares: '1', borrowAssets: '0', borrowShares: '0', collateral: '0' },
   };
   client.setQueryData(query('enhanced-positions').queryKey, { positions: [position], incomplete: false });
@@ -1464,12 +1570,22 @@ test('yesterday uses both UTC blocks while the balance stays live, and 24h keeps
   render();
   for (const q of client.getQueryCache().findAll({ queryKey: ['all-position-snapshots'] })) {
     const height = q.queryKey[1][1];
-    if (height) client.setQueryData(q.queryKey, { 1: new Map([[id, { supplyAssets: height === 11 ? '100' : '1110' }]]) });
+    if (height) client.setQueryData(q.queryKey, { 1: new Map([[id, { supplyAssets: height === 11 ? '100' : '1160' }]]) });
   }
-  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: { PositionDailyFlow: [dailyFlow()] } }));
+  // The closing block includes the first deposit of the next UTC bucket.
+  const closing = dailyFlow({
+    id: 'closing',
+    bucketStart: String(yesterday + 86400),
+    firstActivityTimestamp: String(yesterday + 86403),
+    lastActivityTimestamp: String(yesterday + 86403),
+    suppliedAssets: '50',
+    netSupplyAssets: '50',
+  });
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: { PositionDailyFlow: [dailyFlow(), closing] } }));
   await query('user-transactions').fetch();
   const result = render();
   assert.equal(result.positions[0].earned, '10');
+  assert.equal(result.positions[0].totalDeposits, '1050');
   assert.equal(result.positions[0].state.supplyAssets, '9000');
   assert.equal(result.earningsRangesByChain[1].endTimestamp, yesterday + 86403);
   assert.equal(result.isEarningsLoading, false);
@@ -1477,6 +1593,14 @@ test('yesterday uses both UTC blocks while the balance stays live, and 24h keeps
   const rolling = render();
   assert.equal(rolling.periodStart, now - 86400);
   assert.equal(rolling.periodEnd, undefined);
+  client.setQueryData(
+    query('enhanced-positions').queryKey,
+    { positions: [position], incomplete: false },
+    { updatedAt: (now + 180) * 1000 },
+  );
+  assert.equal(render().periodStart, now + 180 - 86400);
+  period = 'yesterday';
+  assert.equal(render().periodEnd, yesterday + 86400);
 });
 
 test('vault returns for yesterday use closing shares and closing price in the same RPC batch', async (t) => {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { SupportedNetworks } from '@/utils/networks';
-import useUserPositions, { positionKeys, type UserPositionMarketHint } from './useUserPositions';
+import { type SupportedNetworks, supportsHistoricalStateRead } from '@/utils/networks';
+import useUserPositions, { type UserPositionMarketHint } from './useUserPositions';
 import { useBlocksAtTimestamps } from './queries/useBlocksAtTimestamps';
 import { usePositionSnapshots } from './queries/usePositionSnapshots';
 import { usePositionEarningsHistory } from './queries/usePositionEarningsHistory';
@@ -34,9 +34,14 @@ const useUserPositionsSummaryData = (
   const enabled = options.enabled ?? true;
   const activeUser = enabled ? user : undefined;
   const customRange = options.customRange;
+  const [refreshing, setRefreshing] = useState(false);
 
   const {
     data: positions,
+    refetch: refetchPositions,
+    balancesUpdatedAt,
+    balanceError,
+    isPlaceholderData,
     loading: positionsLoading,
     isRefetching,
     positionsError,
@@ -47,7 +52,7 @@ const useUserPositionsSummaryData = (
   });
 
   const uniqueChainIds = useMemo(
-    () => chainIds ?? [...new Set(positions?.map((p) => p.market.morphoBlue.chain.id as SupportedNetworks) ?? [])],
+    () => chainIds ?? [...new Set(positions.map((p) => p.market.morphoBlue.chain.id as SupportedNetworks))],
     [chainIds, positions],
   );
 
@@ -88,21 +93,19 @@ const useUserPositionsSummaryData = (
   }, [dayStart, enabled, yesterday]);
 
   const selectedRange = useMemo((): EarningsTimeRange => {
-    const nowTimestamp = Math.floor(Date.now() / 1000);
-
     if (yesterday) return { startTimestamp: getPeriodTimestamp(period, dayStart), endTimestamp: dayStart };
-    if (validatedCustomRange) {
-      return validatedCustomRange;
-    }
+    if (validatedCustomRange) return validatedCustomRange;
 
-    return {
-      startTimestamp: getPeriodTimestamp(period, nowTimestamp),
-      endTimestamp: nowTimestamp,
-    };
-  }, [period, validatedCustomRange, yesterday, dayStart]);
+    // A rolling window advances with its closing balance, including on manual refresh.
+    const endTimestamp = Math.floor((balancesUpdatedAt || Date.now()) / 1000);
+    return { startTimestamp: getPeriodTimestamp(period, endTimestamp), endTimestamp };
+  }, [period, validatedCustomRange, yesterday, dayStart, balancesUpdatedAt]);
 
   const requiresEndSnapshot = yesterday || Boolean(validatedCustomRange);
   const isAllTime = period === 'all' && !requiresEndSnapshot;
+  // A manual refresh can change both the markets and the rolling cutoff.
+  // Wait for those inputs before reading blocks or raw events for the new window.
+  const waitingForBalances = refreshing || isPlaceholderData;
   const requiresFullAllTimeHistory =
     isAllTime &&
     Boolean(
@@ -110,9 +113,9 @@ const useUserPositionsSummaryData = (
     );
 
   const startTargetTimestamps = useMemo(() => {
-    if (!enabled || isAllTime) return {};
+    if (!enabled || isAllTime || (waitingForBalances && !requiresEndSnapshot)) return {};
     return Object.fromEntries(uniqueChainIds.map((chainId) => [chainId, selectedRange.startTimestamp]));
-  }, [enabled, isAllTime, selectedRange.startTimestamp, uniqueChainIds]);
+  }, [enabled, isAllTime, waitingForBalances, requiresEndSnapshot, selectedRange.startTimestamp, uniqueChainIds]);
 
   const endTargetTimestamps = useMemo(() => {
     if (!enabled || !requiresEndSnapshot) return {};
@@ -155,7 +158,7 @@ const useUserPositionsSummaryData = (
   // The block lookup can move the boundary by a few seconds. Starting with
   // the provisional timestamp replays the whole history under a second key.
   // A failed lookup still falls back to the requested range above.
-  const waitingForHistoryStart = !isAllTime && (isLoadingBlockTimestamps || isLoadingEndBlockTimestamps);
+  const waitingForHistoryStart = waitingForBalances || (!isAllTime && (isLoadingBlockTimestamps || isLoadingEndBlockTimestamps));
   const {
     data: txData,
     error: historyError,
@@ -222,12 +225,19 @@ const useUserPositionsSummaryData = (
   // An unavailable history cannot be interpreted as zero deposits. Preserve
   // balances but withhold earnings for any chain without a complete history.
   const startBlockData = allTimeBoundary?.blockData ?? actualBlockData ?? {};
+  // A retained balance can predate a deposit already visible in history.
+  // Fixed windows with two independent archive reads don't need a live balance.
+  const staleChains = useMemo(
+    () => (balanceError ? uniqueChainIds.filter((id) => !requiresEndSnapshot || !supportsHistoricalStateRead(id)) : []),
+    [balanceError, uniqueChainIds, requiresEndSnapshot],
+  );
   const earningsBlockData = useMemo(() => {
     if (!txData || historyError) return {};
     const data = { ...startBlockData };
+    for (const id of staleChains) delete data[id];
     for (const id of txData.failedChainIds ?? []) delete data[id];
     return data;
-  }, [txData, historyError, startBlockData]);
+  }, [txData, historyError, startBlockData, staleChains]);
   const startSnapshotsByChain = allTimeBoundary?.snapshotsByChain ?? allSnapshots ?? {};
 
   const {
@@ -277,33 +287,30 @@ const useUserPositionsSummaryData = (
     }
 
     try {
-      await queryClient.invalidateQueries({
-        queryKey: positionKeys.initialData(activeUser),
-      });
-      await queryClient.invalidateQueries({
-        queryKey: ['enhanced-positions', activeUser],
-      });
-      await queryClient.invalidateQueries({
-        queryKey: ['all-position-snapshots'],
-      });
-      await queryClient.invalidateQueries({
-        queryKey: ['user-transactions'],
-      });
-      await queryClient.invalidateQueries({
-        queryKey: ['blocks-at-timestamps'],
-      });
-      await queryClient.invalidateQueries({
-        queryKey: ['block-timestamps'],
-      });
+      setRefreshing(true);
+      await refetchPositions();
+      await queryClient.invalidateQueries({ queryKey: ['user-transactions'] }, { cancelRefetch: false });
+      // Confirmed historical blocks are immutable. Retry failed lookups
+      // without repeating every successful chain or cancelling a new window.
+      await queryClient.invalidateQueries({ queryKey: ['blocks-at-timestamps'], predicate: (q) => q.state.status === 'error' });
+      await queryClient.invalidateQueries({ queryKey: ['all-position-snapshots'] }, { cancelRefetch: false });
 
       onSuccess?.();
     } catch (refetchError) {
       console.error('Error refetching positions:', refetchError);
+    } finally {
+      setRefreshing(false);
     }
   };
 
   const earningsError =
-    historyError ?? startError ?? endError ?? snapshotsError ?? endSnapshotsError ?? (txData?.error ? new Error(txData.error) : null);
+    (staleChains.length ? balanceError : null) ??
+    historyError ??
+    startError ??
+    endError ??
+    snapshotsError ??
+    endSnapshotsError ??
+    (txData?.error ? new Error(txData.error) : null);
   const isEarningsLoading =
     enabled &&
     (isLoadingSnapshots ||
@@ -333,7 +340,7 @@ const useUserPositionsSummaryData = (
     isPositionsLoading: positionsLoading,
     isEarningsLoading,
     isInterestLoading,
-    isRefetching: isRefetching || isFetchingTransactions,
+    isRefetching: refreshing || isRefetching || isFetchingTransactions,
     error: positionsError ?? earningsError,
     holdingsError: incomplete || !positions.length ? positionsError : null,
     earningsError,

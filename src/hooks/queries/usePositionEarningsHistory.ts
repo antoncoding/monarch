@@ -88,16 +88,19 @@ export function usePositionEarningsHistory({
     for (const p of positions) {
       const id = p.market.morphoBlue.chain.id;
       const last = p.supplyHistory?.lastSupplyActivityTimestamp;
-      if (!ranges[id] || !last || last <= ranges[id].startTimestamp || last >= ranges[id].endTimestamp) continue;
+      if (!ranges[id] || !last || last <= ranges[id].startTimestamp || last > ranges[id].endTimestamp) continue;
       const rows = result.byMarket.get(supplyMarketKey(id, p.market.uniqueKey));
       if (!rows?.some((row) => row.lastActivityTimestamp >= last)) return null;
     }
     return result;
   }, [daily.data, daily.error, eligible, ends, pending, positions, range, starts, useDaily]);
 
-  const fullChains = plan ? chainIds.filter((id) => !eligible.includes(id)) : chainIds;
+  const fullChains = useMemo(() => (plan ? chainIds.filter((id) => !eligible.includes(id)) : chainIds), [plan, chainIds, eligible]);
   const timed = plan?.timed ?? [];
-  const rawChains = [...new Set([...fullChains, ...timed.map((f) => f.chainId)])];
+  const rawChains = useMemo(
+    () => (plan ? [...new Set([...fullChains, ...plan.timed.map((f) => f.chainId)])] : fullChains),
+    [fullChains, plan],
+  );
   const rawMarkets = plan
     ? [
         ...new Set([
@@ -128,8 +131,12 @@ export function usePositionEarningsHistory({
   const needsRaw = rawChains.length > 0;
   const loading = pending || (needsRaw && raw.isLoading);
   const amountsOnly = !!plan && !plan.needsSplit && supplyOnly && raw.isLoading;
-  const data = pending ? undefined : needsRaw && !amountsOnly ? raw.data : EMPTY_HISTORY;
   const history = useMemo(() => {
+    // Raw history may cover only a subset of the portfolio. Never reuse
+    // retained events on error or discard unrelated daily-only earnings.
+    if (pending) return { data: undefined };
+    const events = raw.error ? { ...emptyTransactionResponse(raw.error.message), failedChainIds: rawChains } : raw.data;
+    const data = needsRaw && !amountsOnly ? events : EMPTY_HISTORY;
     if (!plan || !data) return { data };
     const failed = new Set(data.failedChainIds);
     const byMarket = new Map<string, UserTransaction[]>();
@@ -161,11 +168,11 @@ export function usePositionEarningsHistory({
             }
           : data,
     };
-  }, [amountsOnly, data, plan]);
+  }, [amountsOnly, needsRaw, pending, plan, raw.data, raw.error, rawChains]);
   return {
     ...history,
     amountsOnly,
-    error: needsRaw ? raw.error : null,
+    error: needsRaw && !plan ? raw.error : null,
     isLoading: loading,
     isFetching: (useDaily && daily.isFetching) || (needsRaw && raw.isFetching),
   };

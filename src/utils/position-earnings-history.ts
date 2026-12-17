@@ -13,14 +13,14 @@ export function planSupplyHistory(flows: PositionDailyFlow[], ranges: Record<num
   let needsSplit = false;
   for (const flow of flows) {
     const range = ranges[flow.chainId];
-    if (!range || flow.lastActivityTimestamp <= range.startTimestamp || flow.firstActivityTimestamp >= range.endTimestamp) continue;
+    if (!range || flow.lastActivityTimestamp <= range.startTimestamp || flow.firstActivityTimestamp > range.endTimestamp) continue;
     const key = supplyMarketKey(flow.chainId, flow.marketId);
     const market = byMarket.get(key) ?? [];
     market.push(flow);
     byMarket.set(key, market);
     if (flow.firstActivityTimestamp !== flow.lastActivityTimestamp) {
       timed.push(flow);
-      if (flow.firstActivityTimestamp <= range.startTimestamp || flow.lastActivityTimestamp >= range.endTimestamp) needsSplit = true;
+      if (flow.firstActivityTimestamp <= range.startTimestamp || flow.lastActivityTimestamp > range.endTimestamp) needsSplit = true;
     }
   }
   return { byMarket, timed, needsSplit };
