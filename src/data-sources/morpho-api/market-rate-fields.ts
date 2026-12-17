@@ -1,5 +1,5 @@
 import { supportsMorphoApi } from '@/config/dataSources';
-import { marketsRateFieldsQuery } from '@/graphql/morpho-api-queries';
+import { marketsRateFieldsQuery, MORPHO_MARKET_SELECTOR_LIMIT } from '@/graphql/morpho-api-queries';
 import type { SupportedNetworks } from '@/utils/networks';
 import type { Market } from '@/utils/types';
 import { morphoGraphqlFetcher } from './fetchers';
@@ -31,8 +31,6 @@ type MarketsRateFieldsGraphQLResponse = {
   errors?: { message: string }[];
 };
 
-// The selector_in limit is lower than the unfiltered markets page size.
-const MORPHO_RATE_FIELDS_PAGE_SIZE = 100;
 const MORPHO_RATE_FIELDS_TIMEOUT_MS = 20_000;
 
 const getMorphoRateFieldsKey = (network: SupportedNetworks, uniqueKey: string): string => `${network}:${uniqueKey.toLowerCase()}`;
@@ -60,9 +58,10 @@ export const fetchMorphoMarketRateEnrichments = async (
     return enrichments;
   }
 
+  let hasRows = false;
   const marketIds = [...new Set(ids.map((id) => id.toLowerCase()))];
-  for (let start = 0; start < marketIds.length; start += MORPHO_RATE_FIELDS_PAGE_SIZE) {
-    const selectors = marketIds.slice(start, start + MORPHO_RATE_FIELDS_PAGE_SIZE).map((marketId) => ({ chainId: network, marketId }));
+  for (let start = 0; start < marketIds.length; start += MORPHO_MARKET_SELECTOR_LIMIT) {
+    const selectors = marketIds.slice(start, start + MORPHO_MARKET_SELECTOR_LIMIT).map((marketId) => ({ chainId: network, marketId }));
     const response = await morphoGraphqlFetcher<MarketsRateFieldsGraphQLResponse>(
       marketsRateFieldsQuery,
       {
@@ -82,13 +81,13 @@ export const fetchMorphoMarketRateEnrichments = async (
       throw new Error(`Incomplete Morpho rolling rates for network ${network}.`);
     }
 
-    const before = enrichments.size;
+    hasRows ||= items.length > 0;
     for (const item of items) {
       if (!item?.uniqueKey || !item.state) continue;
       enrichments.set(getMorphoRateFieldsKey(network, item.uniqueKey), toMorphoRateFields(item.state));
     }
-    if (items.length && before === enrichments.size) throw new Error('Invalid Morpho rate entries');
   }
+  if (hasRows && !enrichments.size) throw new Error('Invalid Morpho rate entries');
 
   return enrichments;
 };

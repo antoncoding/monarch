@@ -1,3 +1,4 @@
+import { canRefreshPages, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { useEffect } from 'react';
 import { usePersistedApiResponse } from '@/hooks/usePersistedApiResponse';
 import { useQuery } from '@tanstack/react-query';
@@ -34,8 +35,8 @@ export const useAllMorphoVaultsQuery = (options?: UseAllMorphoVaultsQueryOptions
     queryFn: fetchAllMorphoVaults,
     enabled: enabled && isReady,
     staleTime: 5 * 60 * 1000, // Data is fresh for 5 minutes
-    retry: false,
-    refetchOnWindowFocus: true, // Refetch when user returns to tab
+    ...paginatedQueryOptions,
+    refetchOnWindowFocus: canRefreshPages, // Refetch when user returns to tab
   });
   useEffect(() => {
     if (query.isSuccess && query.isFetchedAfterMount && query.dataUpdatedAt > (entry?.updatedAt ?? 0)) {

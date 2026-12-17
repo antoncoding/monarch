@@ -1,5 +1,6 @@
 // biome-ignore-all lint/style/noDoneCallback: node:test passes TestContext, not a completion callback.
 'use strict';
+process.env.NEXT_PUBLIC_MONARCH_API_NEW = 'https://indexer.invalid';
 require('tsx/cjs');
 for (const extension of ['.png', '.svg', '.webp', '.jpg']) {
   require.extensions[extension] = (module) => {
@@ -57,6 +58,117 @@ test('production retry policy does not amplify a rate-limited CORS preflight', a
   assert.equal(retry(0, new Error('Temporary RPC error')), true);
   assert.equal(retry(2, new Error('Temporary RPC error')), false);
   client.clear();
+});
+
+function marketRegistryQuery(t) {
+  const { CustomRpcProvider } = require('../src/components/providers/CustomRpcProvider');
+  const { useMarketsQuery } = require('../src/hooks/queries/useMarketsQuery');
+  let client;
+  function Probe() {
+    client = useQueryClient();
+    useMarketsQuery();
+    return null;
+  }
+  renderToString(React.createElement(QueryProvider, null, React.createElement(CustomRpcProvider, null, React.createElement(Probe))));
+  t.after(() => client.clear());
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(console, 'error', () => {});
+  return client.getQueryCache().find({ queryKey: ['markets'], exact: false });
+}
+
+test('a late registry failure keeps cached markets without replaying pages or scanning Morpho', async (t) => {
+  const query = marketRegistryQuery(t);
+  const cached = { markets: [{ uniqueKey: 'cached' }], robinhoodRows: [], tokenMetadataUnavailable: false };
+  query.setData(cached);
+  const offsets = [];
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    const { variables } = JSON.parse(init.body);
+    offsets.push(variables.offset);
+    if (variables.offset === 0) return Response.json({ data: { Market: new Array(variables.limit).fill({}) } });
+    return new Response(null, { status: 504 });
+  });
+  await assert.rejects(query.fetch(), /504/);
+  assert.deepEqual(offsets, [0, 1000]);
+  assert.deepEqual(query.state.data, cached);
+  assert.equal(query.options.refetchOnWindowFocus(query), false);
+  assert.equal(query.options.refetchOnReconnect(query), false);
+  assert.equal(query.options.refetchOnMount(query), false);
+});
+
+test('a cold registry outage tries supported chains once and surfaces the error', async (t) => {
+  const query = marketRegistryQuery(t);
+  const { MORPHO_API_SUPPORTED_NETWORKS } = require('../src/config/dataSources');
+  const chains = [];
+  const fetch = t.mock.method(globalThis, 'fetch', async (_, init) => {
+    const { variables } = JSON.parse(init.body);
+    if (variables.where) chains.push(...variables.where.chainId_in);
+    return new Response(null, { status: 503 });
+  });
+  await assert.rejects(query.fetch(), /503/);
+  assert.equal(fetch.mock.callCount(), 1 + MORPHO_API_SUPPORTED_NETWORKS.length);
+  assert.deepEqual(chains.sort(), [...MORPHO_API_SUPPORTED_NETWORKS].sort());
+  assert.equal(query.state.data, undefined);
+});
+
+test('indexer pagination parks the next page while hidden, resumes once and drops cancelled queries', async (t) => {
+  const { fetchMonarchMarkets } = require('../src/data-sources/monarch-api/markets');
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  const original = globalThis.document;
+  globalThis.document = doc;
+  t.after(() => {
+    globalThis.document = original;
+  });
+  const offsets = [];
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    const {
+      variables: { offset, limit },
+    } = JSON.parse(init.body);
+    offsets.push(offset);
+    doc.visibilityState = 'hidden';
+    if (offset) return new Response(null, { status: 504 });
+    return Response.json({ data: { Market: new Array(limit).fill({}) } });
+  });
+  const load = assert.rejects(fetchMonarchMarkets(), /504/);
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  assert.deepEqual(offsets, [0]);
+  const controller = new AbortController();
+  const cancelled = fetchMonarchMarkets(undefined, {}, { signal: controller.signal });
+  controller.abort();
+  await assert.rejects(cancelled, { name: 'AbortError' });
+  doc.visibilityState = 'visible';
+  doc.dispatchEvent(new Event('visibilitychange'));
+  await load;
+  assert.deepEqual(offsets, [0, 1000]);
+});
+
+test('cancelling paginated history prevents later pages and fallback after a hidden tab resumes', async (t) => {
+  const { fetchAllUserTransactions } = require('../src/hooks/queries/fetchUserTransactions');
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  const original = globalThis.document;
+  globalThis.document = doc;
+  t.after(() => {
+    globalThis.document = original;
+  });
+  const request = t.mock.method(globalThis, 'fetch', async (_, init) => {
+    const {
+      variables: { limit },
+    } = JSON.parse(init.body);
+    doc.visibilityState = 'hidden';
+    const event = { id: '1_123_1', txHash: '0x123', market_id: '0x123', assets: '1', timestamp: 123 };
+    return Response.json({ data: { supplies: new Array(limit).fill(event) } });
+  });
+  const controller = new AbortController();
+  const history = fetchAllUserTransactions(
+    { userAddress: ['0x1111111111111111111111111111111111111111'], chainId: 1 },
+    1000,
+    controller.signal,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  controller.abort();
+  doc.visibilityState = 'visible';
+  doc.dispatchEvent(new Event('visibilitychange'));
+  await assert.rejects(history, { name: 'AbortError' });
+  assert.equal(request.mock.callCount(), 1);
 });
 
 test('an unavailable position fallback preserves the fetch error so it cannot trigger wrapper retries', async (t) => {
@@ -117,6 +229,85 @@ test('rolling rates target only distinct requested markets in batches of at most
   assert.equal((await fetchMorphoMarketRateEnrichments(1, [])).size, 0);
   assert.equal((await fetchMorphoMarketRateEnrichments(42793, ids)).size, 0);
   assert.equal(requests.length, 2);
+});
+
+test('targeted position shells use the same selector cap and exclude unsupported chains', async (t) => {
+  const { fetchMorphoMarketsByIds } = require('../src/data-sources/morpho-api/market');
+  const keys = Array.from({ length: 101 }, (_, i) => ({ chainId: 1, marketUniqueKey: `0x${i.toString(16).padStart(64, '0')}` }));
+  const batches = [];
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    batches.push(JSON.parse(init.body).variables.where.selector_in);
+    return Response.json({ data: { markets: { items: [] } } });
+  });
+  await fetchMorphoMarketsByIds([...keys, keys[0], { ...keys[1], chainId: 42793 }]);
+  assert.deepEqual(
+    batches.map((batch) => batch.length),
+    [100, 1],
+  );
+  assert.deepEqual(
+    batches.flat(),
+    keys.map(({ chainId, marketUniqueKey }) => ({ chainId, marketId: marketUniqueKey })),
+  );
+});
+
+test('a failed or malformed Morpho page stops the scan before later offsets are sent', async (t) => {
+  const { fetchMorphoMarkets } = require('../src/data-sources/morpho-api/market');
+  const { fetchMorphoUserPositionMarketsForNetworks } = require('../src/data-sources/morpho-api/positions');
+  const skips = [];
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    const {
+      query,
+      variables: { first, skip },
+    } = JSON.parse(init.body);
+    skips.push(skip);
+    const positions = query.includes('getUserPositionMarkets');
+    if (positions && skip) return new Response(null, { status: 503 });
+    const items = skip ? null : new Array(first).fill(null);
+    return Response.json({ data: { [positions ? 'marketPositions' : 'markets']: { items, pageInfo: { countTotal: 1851 } } } });
+  });
+  await assert.rejects(fetchMorphoMarkets(1), /Incomplete/);
+  await assert.rejects(fetchMorphoUserPositionMarketsForNetworks('0x123', [1, 8453]), /503/);
+  assert.deepEqual(skips, [0, 500, 0, 500]);
+});
+
+test('an unavailable rate batch stays quiet across toggles and can recover after cooldown', async (t) => {
+  const { QueryObserver } = require('@tanstack/react-query');
+  const { FAILURE_COOLDOWN_MS } = require('../src/utils/paginatedQueryOptions');
+  const { useMarketRateEnrichmentQuery } = require('../src/hooks/queries/useMarketRateEnrichmentQuery');
+  const { CustomRpcProvider } = require('../src/components/providers/CustomRpcProvider');
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  t.mock.method(console, 'warn', () => {});
+  const now = Date.now();
+  const clock = t.mock.method(Date, 'now', () => now);
+  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }));
+  function Probe() {
+    useMarketRateEnrichmentQuery([{ uniqueKey: `0x${'b'.repeat(64)}`, morphoBlue: { chain: { id: 1 } } }]);
+    return null;
+  }
+  renderToString(
+    React.createElement(QueryClientProvider, { client }, React.createElement(CustomRpcProvider, null, React.createElement(Probe))),
+  );
+  const query = client.getQueryCache().find({ queryKey: ['market-rate-enrichment'], exact: false });
+  const options = query.options;
+  await assert.rejects(query.fetch(), /unavailable/);
+  const observer = new QueryObserver(client, options);
+  const unsubscribe = observer.subscribe(() => {});
+  observer.setOptions({ ...options, enabled: false });
+  observer.setOptions(options);
+  query.onFocus();
+  query.onOnline();
+  assert.equal(query.state.fetchStatus, 'idle');
+  assert.equal(fetch.mock.callCount(), 1);
+  unsubscribe();
+  clock.mock.mockImplementation(() => now + FAILURE_COOLDOWN_MS);
+  fetch.mock.mockImplementation(async () => Response.json({ data: { markets: { items: [], pageInfo: { countTotal: 0 } } } }));
+  const stop = observer.subscribe(() => {});
+  assert.equal(query.state.fetchStatus, 'fetching');
+  await query.promise;
+  stop();
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(query.state.status, 'success');
 });
 
 test('a failed chain does not hide healthy rolling rates or poison the next refresh', async (t) => {
@@ -254,4 +445,96 @@ test('a not-found price alias retains other chains, but missing data is unavaila
   assert.deepEqual(await fetchTokenPrices(tokens), new Map([[getTokenPriceKey(address, 8453), 2]]));
   get.mock.mockImplementation(async () => Response.json({ data }));
   await assert.rejects(fetchTokenPrices(tokens), /unavailable/);
+});
+
+function positionDiscovery(t, chainIds, showEmpty = true) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: 2, retryDelay: 0 } } });
+  t.after(() => client.clear());
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(console, 'error', () => {});
+  function Probe() {
+    useUserPositions('0x1111111111111111111111111111111111111111', showEmpty, chainIds);
+    return null;
+  }
+  renderToString(React.createElement(QueryClientProvider, { client }, React.createElement(Probe)));
+  return client.getQueryCache().find({ queryKey: ['positions', 'initialData'], exact: false });
+}
+
+test('an outage during position discovery does not replay both providers across every chain', async (t) => {
+  const query = positionDiscovery(t);
+  const calls = [];
+  const request = t.mock.method(globalThis, 'fetch', async (_, init) => {
+    calls.push(JSON.parse(init.body).query.match(/query (\w+)/)[1]);
+    return new Response(null, { status: 503 });
+  });
+  await assert.rejects(query.fetch(), /503/);
+  assert.deepEqual(calls, ['EnvioUserPositionsPage', 'getUserPositionMarkets']);
+  assert.equal(query.state.data, undefined);
+
+  const { useUserMarketsCacheStore } = require('../src/stores/useUserMarketsCache');
+  const row = { chainId: 1, marketId: `0x${'d'.repeat(64)}`, firstSupplyTimestamp: '1', lastSupplyActivityTimestamp: '2' };
+  request.mock.mockImplementation(async () => Response.json({ data: { Position: [row] } }));
+  const previous = await query.fetch();
+  assert.ok(previous.finalMarketKeys[0].supplyHistory);
+  useUserMarketsCacheStore.getState().addUserMarkets(query.queryKey[2], [{ chainId: 1, marketUniqueKey: row.marketId }]);
+  t.after(() => useUserMarketsCacheStore.getState().setAll({ cache: {} }));
+  request.mock.mockImplementation(async () => {
+    throw new TypeError('Failed to fetch');
+  });
+  await assert.rejects(query.fetch(), /Failed to fetch/);
+  assert.equal(query.state.data, previous);
+  assert.equal(request.mock.callCount(), 5);
+});
+
+test('a blocked Morpho preflight still allows independent Monarch history to recover exited positions', async (t) => {
+  const query = positionDiscovery(t, [1, 8453]);
+  const id = `0x${'e'.repeat(64)}`;
+  const request = t.mock.method(globalThis, 'fetch', async (_, init) => {
+    const { query: operation, variables } = JSON.parse(init.body);
+    if (operation.includes('EnvioUserPositionsPage')) return Response.json({ errors: [{ message: 'Position unavailable' }] });
+    if (operation.includes('EnvioUserTransactionsPage')) {
+      const event = { id: `${variables.chainId}_123_1`, txHash: id, market_id: id, assets: '5', timestamp: 123 };
+      return Response.json({ data: { withdraws: [event] } });
+    }
+    throw new TypeError('Failed to fetch');
+  });
+  const { finalMarketKeys, sourceError } = await query.fetch();
+  assert.deepEqual(
+    finalMarketKeys.map((market) => [market.chainId, market.marketUniqueKey, market.hasSupplyHistory]),
+    [
+      [1, id, true],
+      [8453, id, true],
+    ],
+  );
+  assert.ok(sourceError instanceof TypeError);
+  assert.ok(query.options.staleTime(query) > 0);
+  assert.equal(request.mock.callCount(), 4);
+});
+
+test('an empty active market list cannot hide unavailable position history', async (t) => {
+  const query = positionDiscovery(t, [1]);
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    if (JSON.parse(init.body).query.includes('getUserPositionMarkets')) {
+      return Response.json({ data: { marketPositions: { items: [], pageInfo: { countTotal: 0 } } } });
+    }
+    return new Response(null, { status: 503 });
+  });
+  await assert.rejects(query.fetch(), /503/);
+});
+
+test('a chain-specific position error preserves results on healthy chains', async (t) => {
+  const query = positionDiscovery(t, [1, 8453, 10], false);
+  const market = { uniqueKey: `0x${'f'.repeat(64)}`, morphoBlue: { chain: { id: 1 } } };
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    const { variables } = JSON.parse(init.body);
+    if (variables.chainId === 1) return Response.json({ data: { userByAddress: { marketPositions: [{ market }] } } });
+    if (variables.chainId === 8453) return Response.json({ data: null, errors: [{ status: 'NOT_FOUND' }] });
+    return Response.json({ errors: [{ message: 'Position unavailable' }] });
+  });
+  const { finalMarketKeys, sourceError } = await query.fetch();
+  assert.deepEqual(
+    finalMarketKeys.map((row) => row.chainId),
+    [1],
+  );
+  assert.equal(sourceError.network, 10);
 });

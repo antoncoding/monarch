@@ -8,6 +8,7 @@ import { fetchMorphoUserPositionMarkets, fetchMorphoUserPositionMarketsForNetwor
 import { getMarketIdentityKey } from '@/utils/market-identity';
 import { getMarketDetailCacheKey } from '@/utils/marketDetailCacheKey';
 import { ALL_SUPPORTED_NETWORKS, type SupportedNetworks } from '@/utils/networks';
+import { FAILURE_COOLDOWN_MS, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { fetchLatestPositionSnapshotsWithOraclePrices, type PositionSnapshot, type PositionMarketOracleInput } from '@/utils/positions';
 import { getClient } from '@/utils/rpc';
 import type { Market, MarketPosition, SupplyPositionHistory } from '@/utils/types';
@@ -70,7 +71,7 @@ type InitialDataResponse = {
 
 type PositionMarketSourceResult = {
   markets: PositionMarket[];
-  includesSupplyHistory: boolean;
+  needsTransactionHistory: boolean;
   error?: Error;
 };
 
@@ -141,7 +142,7 @@ const appendFulfilledPositionMarkets = (
 ): void => {
   for (const result of results) {
     if (result.status === 'fulfilled') {
-      sourcePositionMarkets.push(...result.value);
+      for (const market of result.value) sourcePositionMarkets.push(market);
       continue;
     }
 
@@ -149,17 +150,28 @@ const appendFulfilledPositionMarkets = (
   }
 };
 
+// A transport outage affects every chain. A GraphQL error may only affect the batch.
+const unavailableResponse =
+  /^(?:Monarch API request failed|Network response was not ok from Morpho API): (?:401|403|429|5\d\d|timeout|browser request limit)/;
+const isProviderUnavailable = (error: unknown): error is Error =>
+  error instanceof TypeError || (error instanceof Error && (error.name === 'TimeoutError' || unavailableResponse.test(error.message)));
+
 // Fetches market keys only from Monarch and Morpho API sources.
-const fetchSourceMarketKeys = async (user: string, chainIds?: SupportedNetworks[]): Promise<PositionMarketSourceResult> => {
+const fetchSourceMarketKeys = async (
+  user: string,
+  chainIds: SupportedNetworks[] | undefined,
+  signal: AbortSignal,
+): Promise<PositionMarketSourceResult> => {
   const networksToFetch = chainIds ?? ALL_SUPPORTED_NETWORKS;
   let monarchError: Error;
 
   try {
     return {
-      markets: await fetchMonarchUserPositionMarketsForNetworks(user, networksToFetch),
-      includesSupplyHistory: true,
+      markets: await fetchMonarchUserPositionMarketsForNetworks(user, networksToFetch, signal),
+      needsTransactionHistory: false,
     };
   } catch (error) {
+    signal.throwIfAborted();
     console.error('[Positions] Failed batched Monarch position lookup, falling back to Morpho API strategy:', error);
     monarchError = error instanceof Error ? error : new Error(String(error));
   }
@@ -171,7 +183,7 @@ const fetchSourceMarketKeys = async (user: string, chainIds?: SupportedNetworks[
   if (morphoApiNetworks.length > 0) {
     const startedAt = Date.now();
     try {
-      sourcePositionMarkets.push(...(await fetchMorphoUserPositionMarketsForNetworks(user, morphoApiNetworks)));
+      sourcePositionMarkets.push(...(await fetchMorphoUserPositionMarketsForNetworks(user, morphoApiNetworks, signal)));
 
       if (process.env.NODE_ENV !== 'production') {
         console.info(
@@ -179,6 +191,11 @@ const fetchSourceMarketKeys = async (user: string, chainIds?: SupportedNetworks[
         );
       }
     } catch (error) {
+      signal.throwIfAborted();
+      if (isProviderUnavailable(error)) {
+        // History can still recover closed positions if Monarch only failed its position query.
+        return { markets: [], needsTransactionHistory: !isProviderUnavailable(monarchError), error };
+      }
       console.error('[Positions] Failed batched Morpho position lookup, falling back to per-network strategy:', error);
       const morphoResults = await Promise.allSettled(morphoApiNetworks.map((network) => fetchSourceMarketKeysForNetwork(user, network)));
       appendFulfilledPositionMarkets(morphoResults, sourcePositionMarkets, fetchErrors);
@@ -187,7 +204,7 @@ const fetchSourceMarketKeys = async (user: string, chainIds?: SupportedNetworks[
 
   return {
     markets: sourcePositionMarkets,
-    includesSupplyHistory: false,
+    needsTransactionHistory: true,
     error: fetchErrors[0] ?? (morphoApiNetworks.length < networksToFetch.length ? monarchError : undefined),
   };
 };
@@ -206,16 +223,24 @@ const appendUniquePositionMarkets = (markets: PositionMarket[], positionMarkets:
 
 const getPositionMarketKey = (market: PositionMarket): string => `${market.marketUniqueKey.toLowerCase()}-${market.chainId}`;
 
-const fetchSupplyTransactionMarketKeys = async (user: string, chainIds?: SupportedNetworks[]): Promise<PositionMarket[]> => {
+const fetchSupplyTransactionMarketKeys = async (
+  user: string,
+  chainIds: SupportedNetworks[] | undefined,
+  signal: AbortSignal,
+): Promise<Pick<PositionMarketSourceResult, 'markets' | 'error'>> => {
   const networksToFetch = chainIds ?? ALL_SUPPORTED_NETWORKS;
   // Closed supply positions have zero current state, so all-time supply/withdraw history is
   // the durable source of exited market IDs before the transaction query can be scoped by positions.
   const transactionResults = await Promise.allSettled(
     networksToFetch.map(async (chainId) => {
-      const response = await fetchAllUserTransactions({
-        userAddress: [user],
-        chainId,
-      });
+      const response = await fetchAllUserTransactions(
+        {
+          userAddress: [user],
+          chainId,
+        },
+        undefined,
+        signal,
+      );
 
       if (response.error && response.items.length === 0) {
         throw new Error(response.error);
@@ -234,35 +259,28 @@ const fetchSupplyTransactionMarketKeys = async (user: string, chainIds?: Support
   );
 
   const markets: PositionMarket[] = [];
-  for (const result of transactionResults) {
-    if (result.status === 'fulfilled') {
-      for (const market of result.value) {
-        markets.push(market);
-      }
-      continue;
-    }
-
-    console.warn('[Positions] Failed to discover historical position markets from transactions:', result.reason);
-  }
-
-  return markets;
+  const errors: Error[] = [];
+  appendFulfilledPositionMarkets(transactionResults, markets, errors);
+  return { markets, error: errors[0] };
 };
 
 const fetchPositionMarketShells = async (
   marketInfos: PositionMarket[],
   customRpcUrls: Partial<Record<SupportedNetworks, string>>,
+  signal: AbortSignal,
 ): Promise<Market[]> => {
   let markets: Market[] = [];
   try {
-    markets = await fetchMonarchMarketsByIds(marketInfos, customRpcUrls);
+    markets = await fetchMonarchMarketsByIds(marketInfos, customRpcUrls, signal);
   } catch (error) {
+    signal.throwIfAborted();
     console.warn('[Positions] Failed to fetch Monarch market shells:', error);
   }
 
   const foundKeys = new Set(markets.map((market) => getMarketIdentityKey(market.morphoBlue.chain.id, market.uniqueKey)));
   const missing = marketInfos.filter((market) => !foundKeys.has(getMarketIdentityKey(market.chainId, market.marketUniqueKey)));
   try {
-    markets.push(...(await fetchMorphoMarketsByIds(missing)));
+    markets.push(...(await fetchMorphoMarketsByIds(missing, signal)));
   } catch (error) {
     if (markets.length === 0) throw error;
     console.warn('[Positions] Failed to fetch fallback market shells:', error);
@@ -346,33 +364,37 @@ const useUserPositions = (
       showBlacklistedPositions ? 'include-blacklisted-markets' : 'exclude-blacklisted-markets',
       blacklistedPositionKeysSignature,
     ],
-    queryFn: async () => {
+    queryFn: async ({ queryKey, signal }) => {
       if (!user) throw new Error('Assertion failed: User should be defined here.');
 
       let sourceMarketKeys: PositionMarket[];
-      let transactionMarketKeys: PositionMarket[];
+      let transactionMarketKeys: PositionMarket[] = [];
       let sourceError: Error | undefined;
 
       if (options.sourceMarketKeysProvided) {
         sourceMarketKeys = marketHints;
-        transactionMarketKeys = [];
       } else if (hasMarketHints) {
-        const sourceResult = await fetchSourceMarketKeys(user, chainIds);
+        const sourceResult = await fetchSourceMarketKeys(user, chainIds, signal);
         sourceError = sourceResult.error;
         const hintedMarketKeys = new Set(marketHints.map(getPositionMarketKey));
         sourceMarketKeys = [...marketHints, ...sourceResult.markets.filter((market) => hintedMarketKeys.has(getPositionMarketKey(market)))];
-        transactionMarketKeys = [];
       } else {
-        const sourceResult = await fetchSourceMarketKeys(user, chainIds);
+        const sourceResult = await fetchSourceMarketKeys(user, chainIds, signal);
         sourceError = sourceResult.error;
         sourceMarketKeys = sourceResult.markets;
-        transactionMarketKeys =
-          showEmpty && !sourceResult.includesSupplyHistory ? await fetchSupplyTransactionMarketKeys(user, chainIds) : [];
+        if (showEmpty && sourceResult.needsTransactionHistory) {
+          const history = await fetchSupplyTransactionMarketKeys(user, chainIds, signal);
+          transactionMarketKeys = history.markets;
+          sourceError ??= history.error;
+        }
       }
 
+      signal.throwIfAborted();
       const uniqueMarketsMap = new Map<string, PositionMarket>();
       appendUniquePositionMarkets(sourceMarketKeys, uniqueMarketsMap);
       appendUniquePositionMarkets(transactionMarketKeys, uniqueMarketsMap);
+      // A failed refresh must not replace lifetime aggregates with ID-only local hints.
+      if (sourceError && !uniqueMarketsMap.size && queryClient.getQueryData(queryKey)) throw sourceError;
       appendUniquePositionMarkets(readCachedPositionMarkets(), uniqueMarketsMap);
 
       const finalMarketKeys = filterBlacklistedPositionMarkets(Array.from(uniqueMarketsMap.values()));
@@ -386,8 +408,9 @@ const useUserPositions = (
       return finalMarketKeys.length > 0 ? { finalMarketKeys } : undefined;
     },
     initialDataUpdatedAt: 0,
-    refetchOnMount: 'always',
-    staleTime: 0,
+    ...paginatedQueryOptions,
+    // Partial rows are a query success, but their source failed too.
+    staleTime: ({ state }) => (state.data?.sourceError ? FAILURE_COOLDOWN_MS : 0),
   });
 
   // 2. Query for enhanced position data (snapshots), dependent on initialData
@@ -398,7 +421,7 @@ const useUserPositions = (
     isRefetching: isRefetchingEnhanced,
   } = useQuery<EnhancedMarketPosition[]>({
     queryKey: positionKeys.enhanced(user, initialData, showEmpty),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!initialData || !user) throw new Error('Assertion failed: initialData/user should be defined here.');
 
       const { finalMarketKeys } = initialData;
@@ -442,7 +465,8 @@ const useUserPositions = (
       );
 
       if (missingMarketKeys.length > 0) {
-        const fetchedMarkets = await fetchPositionMarketShells(missingMarketKeys, customRpcUrls);
+        const fetchedMarkets = await fetchPositionMarketShells(missingMarketKeys, customRpcUrls, signal);
+        signal.throwIfAborted();
         for (const market of fetchedMarkets) {
           marketDataMap.set(getMarketIdentityKey(market.morphoBlue.chain.id, market.uniqueKey), market);
           setCachedMarketDetail(getMarketDetailCacheKey(market.morphoBlue.chain.id, market.uniqueKey), market);
@@ -527,6 +551,7 @@ const useUserPositions = (
 
       return validPositions;
     },
+    ...paginatedQueryOptions,
     enabled: !!initialData && !!user,
     placeholderData: (previousData, previousQuery) => {
       // Keep mounted rows during same-account market-key refreshes, but never across account changes.

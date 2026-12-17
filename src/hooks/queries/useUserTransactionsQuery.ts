@@ -1,3 +1,4 @@
+import { paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { useQuery } from '@tanstack/react-query';
 import { fetchAllUserTransactions, fetchUserTransactions } from './fetchUserTransactions';
 import { ALL_SUPPORTED_NETWORKS } from '@/utils/networks';
@@ -54,7 +55,7 @@ export const useUserTransactionsQuery = (options: UseUserTransactionsQueryOption
       paginate,
       pageSize,
     ],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (paginate) {
         const chainIds = filters.chainIds ?? (filters.chainId ? [filters.chainId] : ALL_SUPPORTED_NETWORKS);
         const results = await Promise.all(
@@ -65,6 +66,7 @@ export const useUserTransactionsQuery = (options: UseUserTransactionsQueryOption
                 chainId,
               },
               pageSize,
+              signal,
             ),
           ),
         );
@@ -88,12 +90,16 @@ export const useUserTransactionsQuery = (options: UseUserTransactionsQueryOption
       }
 
       // Simple case: fetch once with limit
-      return fetchUserTransactions({
-        ...filters,
-        chainId: filters.chainId,
-        first: filters.first ?? pageSize,
-      });
+      return fetchUserTransactions(
+        {
+          ...filters,
+          chainId: filters.chainId,
+          first: filters.first ?? pageSize,
+        },
+        signal,
+      );
     },
+    ...(paginate && paginatedQueryOptions),
     enabled: enabled && filters.userAddress.length > 0,
     staleTime: 60 * 1000,
     refetchOnWindowFocus: false,

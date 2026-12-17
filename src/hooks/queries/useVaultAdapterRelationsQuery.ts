@@ -1,3 +1,4 @@
+import { paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { useQuery } from '@tanstack/react-query';
 import { fetchMonarchVaultAdapterRelations, type VaultAdapterRelation } from '@/data-sources/monarch-api/vaults';
 
@@ -16,6 +17,6 @@ export const useVaultAdapterRelationsQuery = (options?: UseVaultAdapterRelations
     staleTime: VAULT_ADAPTER_RELATIONS_STALE_TIME_MS,
     gcTime: VAULT_ADAPTER_RELATIONS_GC_TIME_MS,
     refetchOnWindowFocus: false,
-    retry: false,
+    ...paginatedQueryOptions,
   });
 };

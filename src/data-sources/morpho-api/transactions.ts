@@ -59,7 +59,7 @@ const toUserTransaction = (transaction: MorphoMarketTransaction, chainId: number
   };
 };
 
-export const fetchMorphoTransactions = async (filters: TransactionFilters): Promise<TransactionResponse> => {
+export const fetchMorphoTransactions = async (filters: TransactionFilters, signal?: AbortSignal): Promise<TransactionResponse> => {
   // Conditionally construct the 'where' object
   const whereClause: Record<string, unknown> = {
     userAddress_in: filters.userAddress, // Assuming this is always required
@@ -84,11 +84,15 @@ export const fetchMorphoTransactions = async (filters: TransactionFilters): Prom
   }
 
   try {
-    const result = await morphoGraphqlFetcher<MorphoTransactionsApiResponse>(userTransactionsQuery, {
-      where: whereClause,
-      first: filters.first ?? 1000,
-      skip: filters.skip ?? 0,
-    });
+    const result = await morphoGraphqlFetcher<MorphoTransactionsApiResponse>(
+      userTransactionsQuery,
+      {
+        where: whereClause,
+        first: filters.first ?? 1000,
+        skip: filters.skip ?? 0,
+      },
+      { signal },
+    );
 
     // Handle NOT_FOUND - return empty result
     if (!result) {
@@ -114,6 +118,7 @@ export const fetchMorphoTransactions = async (filters: TransactionFilters): Prom
       error: null,
     };
   } catch (err) {
+    signal?.throwIfAborted();
     console.error('Error fetching Morpho API transactions:', err);
     return {
       items: [],

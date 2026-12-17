@@ -1,3 +1,4 @@
+import { canRefreshPages, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { useMemo } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { useCustomRpcContext } from '@/components/providers/CustomRpcProvider';
@@ -14,7 +15,7 @@ const EMPTY_PENDING_CHAIN_IDS = new Set<number>();
 const EMPTY_FAILED_CHAIN_IDS = new Set<number>();
 const EMPTY_MARKETS_BY_CHAIN: [SupportedNetworks, Market[]][] = [];
 
-export const useMarketRateEnrichmentQuery = (markets: Market[]) => {
+export const useMarketRateEnrichmentQuery = (markets: Market[], enabled = true) => {
   const { customRpcUrls } = useCustomRpcContext();
   const marketsByChain = useMemo(() => {
     if (markets.length === 0) {
@@ -47,8 +48,8 @@ export const useMarketRateEnrichmentQuery = (markets: Market[]) => {
           }
           return result;
         },
-        retry: false,
-        enabled: chainMarkets.length > 0,
+        ...paginatedQueryOptions,
+        enabled: enabled && canRefreshPages,
         staleTime: 15 * 60 * 1000,
         gcTime: 30 * 60 * 1000,
         refetchOnWindowFocus: false,

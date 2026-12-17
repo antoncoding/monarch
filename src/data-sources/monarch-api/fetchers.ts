@@ -1,3 +1,4 @@
+import { createReadQueue } from '@/utils/read-queue';
 import { getMonarchApiAuthHeaders } from '@/utils/monarchApiAuth';
 
 type GraphQLVariables = Record<string, unknown>;
@@ -8,9 +9,21 @@ type GraphQLError = {
 
 type MonarchGraphqlFetcherOptions = {
   signal?: AbortSignal;
+  timeoutMs?: number;
 };
 
 const MONARCH_GRAPHQL_API_ENDPOINT = process.env.NEXT_PUBLIC_MONARCH_API_NEW;
+
+// Polling guards only stop the next interval. Gate every page, including
+// continuations of a request that started before the tab was hidden.
+export const monarchRead = createReadQueue(4, 50);
+const DEFAULT_READ_TIMEOUT_MS = 30_000;
+
+// A stalled read must not hold one of the queue's slots indefinitely.
+export function monarchReadSignal(signal?: AbortSignal, timeoutMs = DEFAULT_READ_TIMEOUT_MS) {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
 
 export const monarchGraphqlFetcher = async <T extends Record<string, unknown>>(
   query: string,
@@ -26,31 +39,33 @@ export const monarchGraphqlFetcher = async <T extends Record<string, unknown>>(
     ...getMonarchApiAuthHeaders(),
   };
 
-  const response = await fetch(MONARCH_GRAPHQL_API_ENDPOINT, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      query,
-      variables,
-    }),
-    cache: 'no-store',
-    signal: options.signal,
-  });
+  return monarchRead(async () => {
+    const response = await fetch(MONARCH_GRAPHQL_API_ENDPOINT, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        query,
+        variables,
+      }),
+      cache: 'no-store',
+      signal: monarchReadSignal(options.signal, options.timeoutMs),
+    });
 
-  if (!response.ok) {
-    throw new Error(`Monarch API request failed: ${response.status} ${response.statusText}`);
-  }
+    if (!response.ok) {
+      throw new Error(`Monarch API request failed: ${response.status} ${response.statusText}`);
+    }
 
-  const result = (await response.json()) as T & { errors?: GraphQLError[] };
+    const result = (await response.json()) as T & { errors?: GraphQLError[] };
 
-  if (result.errors && result.errors.length > 0) {
-    const message =
-      result.errors
-        .map((error) => error.message)
-        .filter(Boolean)
-        .join('; ') || 'Unknown Monarch GraphQL error';
-    throw new Error(message);
-  }
+    if (result.errors && result.errors.length > 0) {
+      const message =
+        result.errors
+          .map((error) => error.message)
+          .filter(Boolean)
+          .join('; ') || 'Unknown Monarch GraphQL error';
+      throw new Error(message);
+    }
 
-  return result;
+    return result;
+  }, options.signal);
 };

@@ -1,3 +1,4 @@
+import { canRefreshPages, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { useQuery } from '@tanstack/react-query';
 import type { Address } from 'viem';
 import { useConnection } from 'wagmi';
@@ -126,6 +127,7 @@ export const useUserVaultsV2Query = (options: UseUserVaultsV2Options = {}) => {
     },
     enabled: enabled && Boolean(userAddress),
     staleTime: 60_000, // 60 seconds - complex multi-step fetch
-    refetchOnWindowFocus: true,
+    ...paginatedQueryOptions,
+    refetchOnWindowFocus: canRefreshPages,
   });
 };

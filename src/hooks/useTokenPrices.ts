@@ -1,3 +1,4 @@
+import { canRefreshPages, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { useMemo, useSyncExternalStore } from 'react';
 import { focusManager, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { fetchTokenPrices, getTokenPriceKey, type TokenPriceInput } from '@/data-sources/morpho-api/prices';
@@ -32,6 +33,7 @@ type UseTokenPricesReturn = {
   directPriceKeys: Set<string>;
   isLoading: boolean;
   error: Error | null;
+  refetch: () => Promise<boolean>;
 };
 
 type UseTokenPricesOptions = {
@@ -163,12 +165,12 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
 
       return entries;
     },
-    enabled: visible && tokensToFetch.length > 0,
-    retry: false,
+    ...paginatedQueryOptions,
+    enabled: visible && tokensToFetch.length > 0 && canRefreshPages,
     staleTime: TOKEN_PRICE_STALE_TIME,
     gcTime: TOKEN_PRICE_GC_TIME,
-    ...(options?.refetchOnWindowFocus === undefined ? {} : { refetchOnWindowFocus: options.refetchOnWindowFocus }),
-    ...(options?.refetchOnReconnect === undefined ? {} : { refetchOnReconnect: options.refetchOnReconnect }),
+    refetchOnWindowFocus: options?.refetchOnWindowFocus ? canRefreshPages : false,
+    refetchOnReconnect: options?.refetchOnReconnect === false ? false : canRefreshPages,
   });
 
   const priceEntries = useMemo(() => {
@@ -285,5 +287,6 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
     directPriceKeys,
     isLoading: tokensWithPegRefs.length > 0 && hasUncachedTokens && (!visible || batchPriceQuery.isLoading),
     error: batchPriceQuery.error ?? null,
+    refetch: async () => (await batchPriceQuery.refetch({ cancelRefetch: false })).isSuccess,
   };
 };

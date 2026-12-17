@@ -12,7 +12,6 @@ import {
 } from '@/utils/user-transactions';
 
 const MAX_FALLBACK_PAGES = 50;
-const FALLBACK_PARALLEL_PAGE_BATCH_SIZE = 5;
 
 const canUseMonarchTransactions = (filters: TransactionFilters): boolean => !filters.assetIds?.length;
 
@@ -43,7 +42,7 @@ const shouldFallbackOnEmptyMonarchHistory = async (filters: TransactionFilters):
   }
 };
 
-const fetchMorphoFallbackTransactions = async (filters: TransactionFilters): Promise<TransactionResponse> => {
+const fetchMorphoFallbackTransactions = async (filters: TransactionFilters, signal?: AbortSignal): Promise<TransactionResponse> => {
   const { chainId } = filters;
 
   if (!supportsMorphoApiChainId(chainId)) {
@@ -51,8 +50,9 @@ const fetchMorphoFallbackTransactions = async (filters: TransactionFilters): Pro
   }
 
   try {
-    return await fetchMorphoTransactions(filters);
+    return await fetchMorphoTransactions(filters, signal);
   } catch (morphoError) {
+    signal?.throwIfAborted();
     const errorMsg = `Failed to fetch transactions from Morpho API: ${(morphoError as Error)?.message ?? 'Unknown error'}`;
     console.warn(`Morpho API failed for chain ${chainId}:`, morphoError);
     return emptyTransactionResponse(errorMsg);
@@ -66,7 +66,7 @@ const fetchMorphoFallbackTransactions = async (filters: TransactionFilters): Pro
  * @param filters - Transaction filters (chainId is required)
  * @returns Promise resolving to transaction response
  */
-export async function fetchUserTransactions(filters: TransactionFilters): Promise<TransactionResponse> {
+export async function fetchUserTransactions(filters: TransactionFilters, signal?: AbortSignal): Promise<TransactionResponse> {
   const { chainId } = filters;
 
   if (filters.userAddress.length === 0) {
@@ -80,20 +80,26 @@ export async function fetchUserTransactions(filters: TransactionFilters): Promis
 
   if (canUseMonarchTransactions(filters)) {
     try {
-      const response = await fetchMonarchUserTransactions(filters);
+      const response = await fetchMonarchUserTransactions(filters, signal);
+      signal?.throwIfAborted();
       const shouldFallbackOnEmpty = !response.error && response.items.length === 0 && (await shouldFallbackOnEmptyMonarchHistory(filters));
       if (!response.error && !shouldFallbackOnEmpty) {
         return response;
       }
     } catch (monarchError) {
+      signal?.throwIfAborted();
       console.warn(`Monarch API failed for chain ${chainId}, falling back to Morpho API:`, monarchError);
     }
   }
 
-  return fetchMorphoFallbackTransactions(filters);
+  return fetchMorphoFallbackTransactions(filters, signal);
 }
 
-export async function fetchAllUserTransactions(filters: TransactionFilters, pageSize = 1000): Promise<TransactionResponse> {
+export async function fetchAllUserTransactions(
+  filters: TransactionFilters,
+  pageSize = 1000,
+  signal?: AbortSignal,
+): Promise<TransactionResponse> {
   const frozenFilters: TransactionFilters = {
     ...filters,
     timestampLte: filters.timestampLte ?? Math.floor(Date.now() / 1000),
@@ -111,17 +117,22 @@ export async function fetchAllUserTransactions(filters: TransactionFilters, page
 
   if (canUseMonarchTransactions(frozenFilters)) {
     try {
-      const response = await fetchMonarchUserTransactions({
-        ...frozenFilters,
-        first: undefined,
-        skip: 0,
-      });
+      const response = await fetchMonarchUserTransactions(
+        {
+          ...frozenFilters,
+          first: undefined,
+          skip: 0,
+        },
+        signal,
+      );
+      signal?.throwIfAborted();
       const shouldFallbackOnEmpty =
         !response.error && response.items.length === 0 && (await shouldFallbackOnEmptyMonarchHistory(frozenFilters));
       if (!response.error && !shouldFallbackOnEmpty) {
         return response;
       }
     } catch (monarchError) {
+      signal?.throwIfAborted();
       console.warn(`Monarch API failed for chain ${chainId}, falling back to Morpho API:`, monarchError);
     }
   }
@@ -132,7 +143,7 @@ export async function fetchAllUserTransactions(filters: TransactionFilters, page
     first: pageSize,
     skip: 0,
   };
-  const firstPage = await fetchMorphoFallbackTransactions(firstPageFilters);
+  const firstPage = await fetchMorphoFallbackTransactions(firstPageFilters, signal);
 
   if (firstPage.error && firstPage.items.length === 0) {
     return firstPage;
@@ -145,25 +156,17 @@ export async function fetchAllUserTransactions(filters: TransactionFilters, page
     return emptyTransactionResponse(`Fallback transaction history exceeded the safe pagination limit (${totalPages} pages)`);
   }
 
-  for (let startPage = 1; startPage < totalPages; startPage += FALLBACK_PARALLEL_PAGE_BATCH_SIZE) {
-    const endPage = Math.min(startPage + FALLBACK_PARALLEL_PAGE_BATCH_SIZE, totalPages);
-    const batchPages = Array.from({ length: endPage - startPage }, (_, index) => startPage + index);
-    const batchResponses = await Promise.all(
-      batchPages.map((page) =>
-        fetchMorphoFallbackTransactions({
-          ...frozenFilters,
-          first: pageSize,
-          skip: page * pageSize,
-        }),
-      ),
+  for (let page = 1; page < totalPages; page++) {
+    const result = await fetchMorphoFallbackTransactions(
+      {
+        ...frozenFilters,
+        first: pageSize,
+        skip: page * pageSize,
+      },
+      signal,
     );
-
-    const failedResponse = batchResponses.find((response) => response.error);
-    if (failedResponse) {
-      return emptyTransactionResponse(failedResponse.error);
-    }
-
-    allItems.push(...batchResponses.flatMap((response) => response.items));
+    if (result.error) return emptyTransactionResponse(result.error);
+    allItems.push(...result.items);
   }
 
   allItems.sort(compareUserTransactions);

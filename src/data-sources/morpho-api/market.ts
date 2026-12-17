@@ -1,6 +1,6 @@
 import { Market as BlueMarket, MarketParams as BlueMarketParams } from '@morpho-org/blue-sdk';
 import { supportsMorphoApi, supportsMorphoApiChainId } from '@/config/dataSources';
-import { marketDetailQuery, marketsQuery } from '@/graphql/morpho-api-queries';
+import { marketDetailQuery, marketsQuery, MORPHO_MARKET_SELECTOR_LIMIT } from '@/graphql/morpho-api-queries';
 import { isMarketRegistryEntryAllowed } from '@/utils/markets';
 import type { SupportedNetworks } from '@/utils/networks';
 import type { Market } from '@/utils/types';
@@ -52,7 +52,6 @@ type MorphoMarketsPage = {
 
 const MORPHO_MARKETS_PAGE_SIZE = 500;
 const MORPHO_MARKETS_TIMEOUT_MS = 20_000;
-const MORPHO_MARKETS_PAGE_BATCH_SIZE = 4;
 
 const computeApyAtTarget = (market: MorphoApiMarket, state: MorphoApiMarketState): number => {
   if (state.apyAtTarget != null) {
@@ -151,7 +150,12 @@ export const fetchMorphoMarket = async (uniqueKey: string, network: SupportedNet
   return filterRegistryMarkets([market])[0] ?? null;
 };
 
-const fetchMorphoMarketsPage = async (network: SupportedNetworks, skip: number, pageSize: number): Promise<MorphoMarketsPage | null> => {
+const fetchMorphoMarketsPage = async (
+  network: SupportedNetworks,
+  skip: number,
+  pageSize: number,
+  signal?: AbortSignal,
+): Promise<MorphoMarketsPage> => {
   const response = await morphoGraphqlFetcher<MarketsGraphQLResponse>(
     marketsQuery,
     {
@@ -163,20 +167,18 @@ const fetchMorphoMarketsPage = async (network: SupportedNetworks, skip: number, 
     },
     {
       timeoutMs: MORPHO_MARKETS_TIMEOUT_MS,
+      signal,
     },
   );
 
-  if (!response?.data?.markets?.pageInfo) {
-    throw new Error(`Morpho markets response missing pageInfo for network ${network} at skip ${skip}.`);
-  }
-
-  if (!Array.isArray(response.data.markets.items)) {
-    console.warn(`[Markets] Skipping failed page at skip=${skip} for network ${network}`);
-    return null;
+  if (response === null && skip === 0) return { fetchedCount: 0, items: [], totalCount: 0 };
+  const { items: rows, pageInfo } = response?.data?.markets ?? {};
+  if (!Array.isArray(rows) || !pageInfo || !Number.isInteger(pageInfo.countTotal) || (!rows.length && skip < pageInfo.countTotal)) {
+    throw new Error(`Incomplete Morpho market page for network ${network} at skip ${skip}.`);
   }
 
   const items: Market[] = [];
-  for (const market of response.data.markets.items) {
+  for (const market of rows) {
     const processedMarket = processMarketData(market);
     if (processedMarket) {
       items.push(processedMarket);
@@ -184,65 +186,34 @@ const fetchMorphoMarketsPage = async (network: SupportedNetworks, skip: number, 
   }
 
   return {
-    fetchedCount: response.data.markets.items.length,
+    fetchedCount: rows.length,
     items,
-    totalCount: response.data.markets.pageInfo.countTotal,
+    totalCount: pageInfo.countTotal,
   };
 };
 
 // Fetcher for multiple markets from Morpho API with pagination
-export const fetchMorphoMarkets = async (network: SupportedNetworks): Promise<Market[]> => {
+export const fetchMorphoMarkets = async (network: SupportedNetworks, signal?: AbortSignal): Promise<Market[]> => {
   if (!supportsMorphoApi(network)) {
     return [];
   }
 
   const allMarkets: Market[] = [];
-  const pageSize = MORPHO_MARKETS_PAGE_SIZE;
-
-  const firstPage = await fetchMorphoMarketsPage(network, 0, pageSize);
-  if (!firstPage) {
-    return [];
+  // Do not enqueue the rest of the chain before the current page succeeds.
+  let skip = 0;
+  for (;;) {
+    const page = await fetchMorphoMarketsPage(network, skip, MORPHO_MARKETS_PAGE_SIZE, signal);
+    allMarkets.push(...page.items);
+    skip += page.fetchedCount;
+    if (skip >= page.totalCount) return filterRegistryMarkets(allMarkets);
   }
-
-  allMarkets.push(...firstPage.items);
-
-  const firstPageCount = firstPage.fetchedCount;
-  const totalCount = firstPage.totalCount;
-  if (firstPageCount === 0 && totalCount > 0) {
-    console.warn('Received 0 items in the first page, but total count is positive. Returning first-page result only.');
-    return filterRegistryMarkets(allMarkets);
-  }
-
-  const remainingOffsets: number[] = [];
-  for (let nextSkip = firstPageCount; nextSkip < totalCount; nextSkip += pageSize) {
-    remainingOffsets.push(nextSkip);
-  }
-
-  for (let index = 0; index < remainingOffsets.length; index += MORPHO_MARKETS_PAGE_BATCH_SIZE) {
-    const offsetBatch = remainingOffsets.slice(index, index + MORPHO_MARKETS_PAGE_BATCH_SIZE);
-    const settledPages = await Promise.allSettled(offsetBatch.map((skip) => fetchMorphoMarketsPage(network, skip, pageSize)));
-
-    const successfulPages: MorphoMarketsPage[] = [];
-
-    for (const settledPage of settledPages) {
-      if (settledPage.status === 'rejected') {
-        throw settledPage.reason;
-      }
-      if (settledPage.value) {
-        successfulPages.push(settledPage.value);
-      }
-    }
-
-    successfulPages.forEach((page) => {
-      allMarkets.push(...page.items);
-    });
-  }
-
-  return filterRegistryMarkets(allMarkets);
 };
 
 /** Batch only shells missing from Monarch; selectors keep chain and market paired. */
-export const fetchMorphoMarketsByIds = async (marketKeys: { chainId: number; marketUniqueKey: string }[]): Promise<Market[]> => {
+export const fetchMorphoMarketsByIds = async (
+  marketKeys: { chainId: number; marketUniqueKey: string }[],
+  signal?: AbortSignal,
+): Promise<Market[]> => {
   const selectors = new Map<string, { chainId: number; marketId: string }>();
   for (const { chainId, marketUniqueKey } of marketKeys) {
     if (!supportsMorphoApiChainId(chainId)) continue;
@@ -251,8 +222,8 @@ export const fetchMorphoMarketsByIds = async (marketKeys: { chainId: number; mar
   }
   const requested = Array.from(selectors.values());
   const markets: Market[] = [];
-  for (let offset = 0; offset < requested.length; offset += MORPHO_MARKETS_PAGE_SIZE) {
-    const batch = requested.slice(offset, offset + MORPHO_MARKETS_PAGE_SIZE);
+  for (let offset = 0; offset < requested.length; offset += MORPHO_MARKET_SELECTOR_LIMIT) {
+    const batch = requested.slice(offset, offset + MORPHO_MARKET_SELECTOR_LIMIT);
     const response = await morphoGraphqlFetcher<MarketsGraphQLResponse>(
       marketsQuery,
       {
@@ -260,7 +231,7 @@ export const fetchMorphoMarketsByIds = async (marketKeys: { chainId: number; mar
         skip: 0,
         where: { selector_in: batch },
       },
-      { timeoutMs: MORPHO_MARKETS_TIMEOUT_MS },
+      { timeoutMs: MORPHO_MARKETS_TIMEOUT_MS, signal },
     );
     if (response === null) continue;
     const items = response.data?.markets?.items;

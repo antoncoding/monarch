@@ -82,6 +82,9 @@ export const marketsFragment = `
   }
 `;
 
+// Morpho caps selector_in separately from unfiltered pagination.
+export const MORPHO_MARKET_SELECTOR_LIMIT = 100;
+
 export const marketsQuery = `
   query getMarkets($first: Int, $skip: Int, $where: MarketFilters) {
     markets(first: $first, skip: $skip, where: $where) {

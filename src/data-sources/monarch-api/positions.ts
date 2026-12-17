@@ -72,6 +72,7 @@ const getSupplyHistory = (position: MonarchUserPositionRow): SupplyPositionHisto
 export const fetchMonarchUserPositionMarketsForNetworks = async (
   userAddress: string,
   networks: SupportedNetworks[],
+  signal?: AbortSignal,
 ): Promise<MonarchPositionMarket[]> => {
   if (networks.length === 0) {
     return [];
@@ -83,14 +84,19 @@ export const fetchMonarchUserPositionMarketsForNetworks = async (
   let offset = 0;
 
   while (true) {
-    const response = await monarchGraphqlFetcher<MonarchUserPositionsPageResponse>(envioUserPositionsPageQuery, {
-      user: userAddress.toLowerCase(),
-      chainIds: networks,
-      limit: MONARCH_POSITION_MARKETS_PAGE_SIZE,
-      offset,
-    });
+    const response = await monarchGraphqlFetcher<MonarchUserPositionsPageResponse>(
+      envioUserPositionsPageQuery,
+      {
+        user: userAddress.toLowerCase(),
+        chainIds: networks,
+        limit: MONARCH_POSITION_MARKETS_PAGE_SIZE,
+        offset,
+      },
+      { signal },
+    );
 
-    const positions = response.data?.Position ?? [];
+    const positions = response.data?.Position;
+    if (!Array.isArray(positions)) throw new Error('Monarch position markets unavailable');
 
     for (const position of positions) {
       const chainId = position.chainId as SupportedNetworks;

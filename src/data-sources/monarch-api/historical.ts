@@ -134,11 +134,6 @@ export const fetchMonarchMarketHistoricalData = async (
   chainId: SupportedNetworks,
   options: TimeseriesOptions,
 ): Promise<HistoricalDataSuccessResult | null> => {
-  const controller = new AbortController();
-  const timeoutId = globalThis.setTimeout(() => {
-    controller.abort();
-  }, MONARCH_HISTORICAL_TIMEOUT_MS);
-
   const variables = {
     chainId,
     marketId: marketId.toLowerCase(),
@@ -149,21 +144,10 @@ export const fetchMonarchMarketHistoricalData = async (
 
   const query = options.interval === 'HOUR' ? envioMarketHourlySnapshotsQuery : envioMarketDailySnapshotsQuery;
 
-  try {
-    const response = await monarchGraphqlFetcher<MonarchHistoricalSnapshotsResponse>(query, variables, {
-      signal: controller.signal,
-    });
-    const snapshots =
-      options.interval === 'HOUR' ? (response.data?.MarketHourlySnapshot ?? []) : (response.data?.MarketDailySnapshot ?? []);
+  const response = await monarchGraphqlFetcher<MonarchHistoricalSnapshotsResponse>(query, variables, {
+    timeoutMs: MONARCH_HISTORICAL_TIMEOUT_MS,
+  });
+  const snapshots = options.interval === 'HOUR' ? (response.data?.MarketHourlySnapshot ?? []) : (response.data?.MarketDailySnapshot ?? []);
 
-    return transformSnapshotsToHistoricalResult(snapshots);
-  } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') {
-      throw new Error(`Monarch historical request timed out after ${MONARCH_HISTORICAL_TIMEOUT_MS}ms`);
-    }
-
-    throw error;
-  } finally {
-    globalThis.clearTimeout(timeoutId);
-  }
+  return transformSnapshotsToHistoricalResult(snapshots);
 };

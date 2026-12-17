@@ -1,3 +1,4 @@
+import { canRefreshPages, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useCustomRpcContext } from '@/components/providers/CustomRpcProvider';
@@ -75,7 +76,7 @@ export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
     queryKey: isPersistedCacheReady
       ? ['markets', rpcIdentity, includeUnknownTokens, registryTokens.length, listedRevision]
       : ['markets', 'persisted-cache-loading', marketsCacheKey],
-    queryFn: async () => {
+    queryFn: async ({ client, queryKey, signal }) => {
       const fetchErrors: Error[] = [];
       let tokenMetadataUnavailable = false;
       let robinhoodRows = cachedData?.robinhoodRows ?? [];
@@ -113,6 +114,7 @@ export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
           resolveUnknownTokens: includeUnknownTokens,
           trustedTokens: registryTokens,
           previousMarkets,
+          signal,
         });
         tokenMetadataUnavailable = result.tokenMetadataUnavailable;
         robinhoodRows = result.robinhoodRows;
@@ -122,51 +124,28 @@ export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
           setMarketsForChain(network, markets);
         }
       } catch (error) {
+        signal.throwIfAborted();
+        // A failed refresh must not replace a complete registry with a partial
+        // scan of every chain. Cold loads still have the Morpho fallback.
+        if (client.getQueryData<MarketsSnapshot>(queryKey)?.markets.length) throw error;
         const monarchError = toError(error);
         tokenMetadataUnavailable = monarchError instanceof TokenMetadataUnavailableError;
         console.warn('Monarch multi-chain markets fetch failed. Falling back per chain to Morpho API.', monarchError);
         fetchErrors.push(monarchError);
       }
 
-      const fetchFallbackMarketsForNetwork = async (
-        network: SupportedNetworks,
-      ): Promise<{ network: SupportedNetworks; markets: Market[] }> => {
-        if (supportsMorphoApi(network)) {
-          try {
-            const morphoMarkets = await fetchMorphoMarkets(network);
-            if (morphoMarkets.length > 0) {
-              return {
-                network,
-                markets: morphoMarkets,
-              };
-            }
+      signal.throwIfAborted();
+      const fallbackNetworks = Array.from(missingNetworks).filter(supportsMorphoApi);
+      const results = await Promise.allSettled(fallbackNetworks.map((network) => fetchMorphoMarkets(network, signal)));
 
-            console.warn(`Morpho markets returned empty for network ${network}.`);
-          } catch (error) {
-            console.warn(`Morpho markets failed for network ${network}.`, error);
-            throw error;
-          }
-        }
-
-        return {
-          network,
-          markets: [],
-        };
-      };
-
-      const fallbackNetworks = Array.from(missingNetworks);
-      const results = await Promise.allSettled(fallbackNetworks.map((network) => fetchFallbackMarketsForNetwork(network)));
-
-      results.forEach((result, index) => {
+      signal.throwIfAborted();
+      for (const [index, result] of results.entries()) {
         if (result.status === 'fulfilled') {
-          setMarketsForChain(result.value.network, result.value.markets);
+          setMarketsForChain(fallbackNetworks[index], result.value);
         } else {
-          const network = fallbackNetworks[index];
-          const error = toError(result.reason);
-          console.error(`Failed to fetch markets for network ${network}:`, error);
-          fetchErrors.push(error);
+          fetchErrors.push(toError(result.reason));
         }
-      });
+      }
 
       const combinedMarkets = Array.from(marketsByChain.values()).flat();
       const dedupedMarkets = Array.from(
@@ -194,8 +173,9 @@ export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
     },
     staleTime: 5 * 60 * 1000, // Data is fresh for 5 minutes
     refetchInterval: options?.refetchInterval ?? 5 * 60 * 1000, // Auto-refetch every 5 minutes while visible by default
-    refetchOnMount: true,
-    refetchOnWindowFocus: options?.refetchOnWindowFocus ?? true, // Refetch when user returns to tab by default
+    ...paginatedQueryOptions,
+    retryOnMount: false,
+    refetchOnWindowFocus: options?.refetchOnWindowFocus === false ? false : canRefreshPages,
     initialData:
       enabled && isPersistedCacheReady && previousMarkets
         ? { markets: previousMarkets, robinhoodRows: cachedData?.robinhoodRows ?? [], tokenMetadataUnavailable: false }

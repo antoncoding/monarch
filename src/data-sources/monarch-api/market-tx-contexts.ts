@@ -847,45 +847,30 @@ const fetchMarketTxContextsPage = async (
   offset: number,
   ceiling?: MarketTxContextCursor,
 ): Promise<MonarchMarketTxContextRow[]> => {
-  const controller = new AbortController();
-  const timeoutId = globalThis.setTimeout(() => {
-    controller.abort();
-  }, MONARCH_MARKET_TX_CONTEXTS_TIMEOUT_MS);
+  const response = await monarchGraphqlFetcher<MonarchMarketTxContextsPageResponse>(
+    ceiling ? envioMarketTxContextsPageWithinSnapshotQuery : envioMarketTxContextsPageQuery,
+    ceiling
+      ? {
+          chainId,
+          marketId,
+          limit,
+          offset,
+          ceilingTimestamp: ceiling.timestamp.toString(),
+          ceilingTxHash: ceiling.hash,
+          ceilingContextId: ceiling.contextId,
+        }
+      : {
+          chainId,
+          marketId,
+          limit,
+          offset,
+        },
+    {
+      timeoutMs: MONARCH_MARKET_TX_CONTEXTS_TIMEOUT_MS,
+    },
+  );
 
-  try {
-    const response = await monarchGraphqlFetcher<MonarchMarketTxContextsPageResponse>(
-      ceiling ? envioMarketTxContextsPageWithinSnapshotQuery : envioMarketTxContextsPageQuery,
-      ceiling
-        ? {
-            chainId,
-            marketId,
-            limit,
-            offset,
-            ceilingTimestamp: ceiling.timestamp.toString(),
-            ceilingTxHash: ceiling.hash,
-            ceilingContextId: ceiling.contextId,
-          }
-        : {
-            chainId,
-            marketId,
-            limit,
-            offset,
-          },
-      {
-        signal: controller.signal,
-      },
-    );
-
-    return response.data?.MarketTxContext ?? [];
-  } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') {
-      throw new Error(`Monarch market pro activity request timed out after ${MONARCH_MARKET_TX_CONTEXTS_TIMEOUT_MS}ms`);
-    }
-
-    throw error;
-  } finally {
-    globalThis.clearTimeout(timeoutId);
-  }
+  return response.data?.MarketTxContext ?? [];
 };
 
 const normalizeMarketTxContextRow = (row: MonarchMarketTxContextRow, marketId: string, chainId: number): MarketProActivity => {

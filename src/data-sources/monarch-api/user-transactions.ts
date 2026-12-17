@@ -111,30 +111,6 @@ const shouldContinuePaging = (response: MonarchUserTransactionsPageResponse, lim
   );
 };
 
-const fetchMonarchUserTransactionsPage = async (
-  query: string,
-  variables: Record<string, unknown>,
-): Promise<MonarchUserTransactionsPageResponse> => {
-  const controller = new AbortController();
-  const timeoutId = globalThis.setTimeout(() => {
-    controller.abort();
-  }, MONARCH_USER_TRANSACTIONS_TIMEOUT_MS);
-
-  try {
-    return await monarchGraphqlFetcher<MonarchUserTransactionsPageResponse>(query, variables, {
-      signal: controller.signal,
-    });
-  } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') {
-      throw new Error(`Monarch user transaction request timed out after ${MONARCH_USER_TRANSACTIONS_TIMEOUT_MS}ms`);
-    }
-
-    throw error;
-  } finally {
-    globalThis.clearTimeout(timeoutId);
-  }
-};
-
 const getUserAddressVariants = (userAddresses: string[]): string[] => {
   const variants = new Set<string>();
 
@@ -154,7 +130,7 @@ const getUserAddressVariants = (userAddresses: string[]): string[] => {
   return Array.from(variants);
 };
 
-export const fetchMonarchUserTransactions = async (filters: TransactionFilters): Promise<TransactionResponse> => {
+export const fetchMonarchUserTransactions = async (filters: TransactionFilters, signal?: AbortSignal): Promise<TransactionResponse> => {
   const effectiveTimestampLte = filters.timestampLte ?? Math.floor(Date.now() / 1000);
   const requestedSkip = filters.skip ?? 0;
   const requestedFirst = filters.first;
@@ -195,7 +171,10 @@ export const fetchMonarchUserTransactions = async (filters: TransactionFilters):
   for (let page = 0; page < pageCount; page++) {
     variables.offset = page * MONARCH_USER_TRANSACTIONS_BATCH_SIZE;
 
-    const response = await fetchMonarchUserTransactionsPage(query, variables);
+    const response = await monarchGraphqlFetcher<MonarchUserTransactionsPageResponse>(query, variables, {
+      signal,
+      timeoutMs: MONARCH_USER_TRANSACTIONS_TIMEOUT_MS,
+    });
     const data = response.data;
 
     allTransactions.push(

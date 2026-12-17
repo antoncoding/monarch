@@ -1,3 +1,4 @@
+import { canRefreshPages, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { MORPHO_API_SUPPORTED_NETWORKS } from '@/config/dataSources';
 import { useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -32,12 +33,12 @@ export const useMorphoWhitelistStatusQuery = (options?: UseMorphoWhitelistStatus
   const query = useQuery({
     queryKey: isPersistedCacheReady ? MORPHO_MARKET_METADATA_QUERY_KEY : [...MORPHO_MARKET_METADATA_QUERY_KEY, 'persisted-cache-loading'],
     queryFn: fetchListedMarkets,
-    retry: false,
+    ...paginatedQueryOptions,
+    retryOnMount: false,
     enabled: enabled && isPersistedCacheReady,
     staleTime: MORPHO_MARKET_METADATA_STALE_TIME,
     refetchInterval: enabled ? (options?.refetchInterval ?? MORPHO_MARKET_METADATA_STALE_TIME) : false,
-    refetchOnMount: true,
-    refetchOnWindowFocus: enabled ? (options?.refetchOnWindowFocus ?? true) : false,
+    refetchOnWindowFocus: enabled && options?.refetchOnWindowFocus !== false ? canRefreshPages : false,
     initialData: enabled ? cachedMetadata?.data : undefined,
     initialDataUpdatedAt: enabled ? cachedMetadata?.updatedAt : undefined,
   });

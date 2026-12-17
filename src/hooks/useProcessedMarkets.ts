@@ -84,7 +84,15 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
     refetchOnWindowFocus: options?.marketsRefetchOnWindowFocus,
     includeUnknownTokens: options?.includeUnknownTokens,
   });
-  const { whitelistLookup, supplyingVaultsLookup, availableWhitelistChainIds, vaultError, refetchVaults } = useMorphoWhitelistStatusQuery({
+  const {
+    whitelistLookup,
+    supplyingVaultsLookup,
+    availableWhitelistChainIds,
+    vaultError,
+    refetchVaults,
+    isError: listingsFailed,
+    refetch: refetchListings,
+  } = useMorphoWhitelistStatusQuery({
     enabled: enabled && enableMorphoMetadata,
   });
   const customBlacklistedMarkets = useBlacklistedMarkets((state) => state.customBlacklistedMarkets);
@@ -171,7 +179,12 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
     availableWhitelistChainIds,
   ]);
 
-  const { markets: allMarketsWithUsd, isLoading: isUsdEnrichmentLoading } = useUsdEnrichedMarkets(processedData.allMarkets, {
+  const {
+    markets: allMarketsWithUsd,
+    isLoading: isUsdEnrichmentLoading,
+    priceError,
+    refetchPrices,
+  } = useUsdEnrichedMarkets(processedData.allMarkets, {
     enabled: enabled && enableUsdEnrichment,
   });
 
@@ -193,6 +206,10 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
     markets, // Computed from setting (backward compatible with old context)
     dataUpdatedAt,
     isUsdEnrichmentLoading,
+    priceError,
+    refetchPrices,
+    listingsFailed,
+    refetchListings,
     vaultError,
     refetchVaults,
     loading: isLoading,

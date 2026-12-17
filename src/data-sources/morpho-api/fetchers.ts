@@ -60,6 +60,31 @@ function reserveRead(): boolean {
   return true;
 }
 
+// A cooldown, cancellation or visibility change may arrive while waiting for
+// another tab. Check them and start fetch synchronously on grant. Returning
+// void from the lock callback releases the lock before the network settles.
+async function queueMorphoRead<T>(read: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  const dispatch = async () => {
+    signal?.throwIfAborted();
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    return { value: await read() };
+  };
+  const run = () => {
+    if (typeof document === 'undefined' || typeof navigator === 'undefined' || !navigator.locks) return dispatch();
+    return new Promise<{ value: T } | undefined>((resolve) => {
+      const start = () => {
+        resolve(dispatch());
+      };
+      void navigator.locks.request(READ_WINDOW_KEY, start).catch(start);
+    });
+  };
+  // Return the slot to the queue if the tab hid during lock acquisition.
+  for (;;) {
+    const result = await morphoRead(run, signal);
+    if (result) return result.value;
+  }
+}
+
 // GraphQL and REST share an IP quota. Keep the server's cooldown across routes,
 // tabs and reloads; storage is only a browser hint, never required for requests.
 async function fetchMorphoApi(url: string, init?: RequestInit): Promise<Response> {
@@ -94,13 +119,8 @@ async function fetchMorphoApi(url: string, init?: RequestInit): Promise<Response
     if (Date.now() < graphqlBackoffUntil) throw new TypeError('Morpho GraphQL temporarily unreachable');
   }
 
-  if (typeof document !== 'undefined') {
-    // Serialize only the short read/modify/write, never the network request.
-    const allowed =
-      typeof navigator !== 'undefined' && navigator.locks
-        ? await navigator.locks.request(READ_WINDOW_KEY, reserveRead).catch(reserveRead)
-        : reserveRead();
-    if (!allowed) throw new Error('Network response was not ok from Morpho API: browser request limit reached');
+  if (typeof document !== 'undefined' && !reserveRead()) {
+    throw new Error('Network response was not ok from Morpho API: browser request limit reached');
   }
   let response: Response;
   try {
@@ -137,7 +157,7 @@ async function fetchMorphoApi(url: string, init?: RequestInit): Promise<Response
  * Empty lists are confirmed absence; HTTP, decoding and schema failures reject.
  */
 export async function morphoReadApiFetcher(path: string, params: URLSearchParams): Promise<unknown> {
-  return morphoRead(async () => {
+  return queueMorphoRead(async () => {
     const response = await fetchMorphoApi(`${MORPHO_READ_API_URL}${path}?${params}`, { signal: AbortSignal.timeout(15_000) });
     return response.json();
   });
@@ -186,12 +206,7 @@ export const morphoGraphqlFetcher = <T extends Record<string, unknown>>(
   query: string,
   variables: Record<string, unknown>,
   options: MorphoGraphqlFetcherOptions = {},
-): Promise<T | null> =>
-  morphoRead(() => {
-    // A superseded table or price query may have waited behind other reads.
-    options.signal?.throwIfAborted();
-    return requestGraphql<T>(query, variables, options.timeoutMs);
-  });
+): Promise<T | null> => queueMorphoRead(() => requestGraphql<T>(query, variables, options.timeoutMs), options.signal);
 
 async function requestGraphql<T extends Record<string, unknown>>(
   query: string,
