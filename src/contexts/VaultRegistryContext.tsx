@@ -107,7 +107,7 @@ const adapterRelationToVaultIdentity = (relation: AdapterVaultRelation, morphoVa
 });
 
 export function VaultRegistryProvider({ children }: { children: ReactNode }) {
-  const { data: vaults = [], error: vaultsError } = useAllMorphoVaultsQuery();
+  const { data: vaults = [], error: vaultsError } = useAllMorphoVaultsQuery({ poll: true });
   const { data: adapterRelations = [], isLoading: adapterRelationsLoading, error: adapterRelationsError } = useVaultAdapterRelationsQuery();
 
   const vaultsByScopedAddress = useMemo(() => {

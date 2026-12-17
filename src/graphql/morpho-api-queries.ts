@@ -158,28 +158,6 @@ export const marketsQuery = `
   }
 `;
 
-export const marketsWhitelistStatusQuery = `
-  query getMarketsWhitelistStatus($first: Int, $skip: Int, $where: MarketFilters) {
-    markets(first: $first, skip: $skip, where: $where) {
-      items {
-        uniqueKey: marketId
-        listed
-        supplyingVaults {
-          address
-        }
-        morphoBlue {
-          chain {
-            id
-          }
-        }
-      }
-      pageInfo {
-        countTotal
-      }
-    }
-  }
-`;
-
 export const marketsRateFieldsQuery = `
   query getMarketsRateFields($first: Int, $skip: Int, $where: MarketFilters) {
     markets(first: $first, skip: $skip, where: $where) {

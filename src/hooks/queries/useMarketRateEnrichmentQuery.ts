@@ -39,7 +39,15 @@ export const useMarketRateEnrichmentQuery = (markets: Market[]) => {
 
       return {
         queryKey: ['market-rate-enrichment', chainId, marketIdentity, customRpcUrl ?? null],
-        queryFn: async () => fetchMarketRateEnrichmentWithStatus(chainMarkets, customRpcUrl ? { [chainId]: customRpcUrl } : {}),
+        queryFn: async () => {
+          const result = await fetchMarketRateEnrichmentWithStatus(chainMarkets, customRpcUrl ? { [chainId]: customRpcUrl } : {});
+          // Keep last-good values on refresh. A failed load must not become a fresh 15-minute empty result.
+          if (result.morphoRateFailedChainIds.has(chainId) && !result.enrichments.size) {
+            throw new Error(`Rolling rates unavailable for chain ${chainId}`);
+          }
+          return result;
+        },
+        retry: false,
         enabled: chainMarkets.length > 0,
         staleTime: 15 * 60 * 1000,
         gcTime: 30 * 60 * 1000,
@@ -116,6 +124,11 @@ export const useMarketRateEnrichmentQuery = (markets: Market[]) => {
 
   return {
     data,
+    refetchFailed: async () => {
+      const failed = enrichmentQueries.filter((_, index) => morphoRateFailedChainIds.has(marketsByChain[index][0]));
+      const results = await Promise.all(failed.map((q) => q.refetch({ cancelRefetch: false })));
+      return results.every((r) => r.isSuccess && !r.data.morphoRateFailedChainIds.size);
+    },
     pendingChainIds,
     morphoRateFailedChainIds,
     isLoading,

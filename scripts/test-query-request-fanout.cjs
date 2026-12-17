@@ -87,3 +87,141 @@ test('an unavailable position fallback preserves the fetch error so it cannot tr
     .find((q) => q.options.enabled);
   await assert.rejects(enhanced.fetch(), (error) => error === failure);
 });
+
+const { fetchMorphoMarketRateEnrichments } = require('../src/data-sources/morpho-api/market-rate-fields');
+const { fetchMarketRateEnrichmentWithStatus, getMarketRateEnrichmentKey } = require('../src/utils/market-rate-enrichment');
+
+test('rolling rates target only distinct requested markets in batches of at most 100', async (t) => {
+  const ids = Array.from({ length: 101 }, (_, i) => `0x${i.toString(16).padStart(64, '0')}`);
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    const { variables } = JSON.parse(init.body);
+    requests.push(variables);
+    const items = variables.where.selector_in.map(({ marketId }) => ({
+      uniqueKey: marketId,
+      state: { dailySupplyApy: 0.04, weeklyBorrowApy: 0.05, monthlySupplyApy: 0 },
+    }));
+    return Response.json({ data: { markets: { items, pageInfo: { countTotal: items.length } } } });
+  });
+  const result = await fetchMorphoMarketRateEnrichments(1, [...ids, ids[10].toUpperCase()]);
+  assert.deepEqual(
+    requests.map((r) => r.first),
+    [100, 1],
+  );
+  assert.deepEqual(
+    requests.flatMap((r) => r.where.selector_in),
+    ids.map((marketId) => ({ chainId: 1, marketId })),
+  );
+  assert.equal(result.size, ids.length);
+  assert.equal(result.get(`1:${ids[0]}`).monthlySupplyApy, 0);
+  assert.equal((await fetchMorphoMarketRateEnrichments(1, [])).size, 0);
+  assert.equal((await fetchMorphoMarketRateEnrichments(42793, ids)).size, 0);
+  assert.equal(requests.length, 2);
+});
+
+test('a failed chain does not hide healthy rolling rates or poison the next refresh', async (t) => {
+  const id = `0x${'a'.repeat(64)}`;
+  const market = (chainId) => ({ uniqueKey: id, morphoBlue: { chain: { id: chainId } } });
+  let fail = true;
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    const { where } = JSON.parse(init.body).variables;
+    const { chainId } = where.selector_in[0];
+    if (fail && chainId === 1) return Response.json({ errors: [{ status: 'INTERNAL_SERVER_ERROR' }] });
+    const items = [null, { uniqueKey: id, state: { dailySupplyApy: chainId === 1 ? 0.05 : 0.03 } }];
+    return Response.json({ data: { markets: { items, pageInfo: { countTotal: items.length } } } });
+  });
+  const result = await fetchMarketRateEnrichmentWithStatus([market(1), market(8453), market(42793)]);
+  assert.deepEqual([...result.morphoRateFailedChainIds], [1]);
+  assert.equal(result.enrichments.get(getMarketRateEnrichmentKey(id, 8453)).dailySupplyApy, 0.03);
+  fail = false;
+  const retry = await fetchMarketRateEnrichmentWithStatus([market(1)]);
+  assert.equal(retry.enrichments.get(getMarketRateEnrichmentKey(id, 1)).dailySupplyApy, 0.05);
+});
+
+test('rate lookups distinguish confirmed absence from incomplete pages', async (t) => {
+  const id = `0x${'d'.repeat(64)}`;
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ data: null, errors: [{ status: 'NOT_FOUND' }] }));
+  assert.equal((await fetchMorphoMarketRateEnrichments(1, [id])).size, 0);
+  fetch.mock.mockImplementation(async () => Response.json({ data: { markets: { items: [], pageInfo: { countTotal: 1 } } } }));
+  await assert.rejects(fetchMorphoMarketRateEnrichments(1, [id]), /incomplete/i);
+  assert.equal(fetch.mock.callCount(), 2);
+});
+
+test('a queued Morpho read gets its full timeout after admission', async (t) => {
+  const { morphoGraphqlFetcher } = require('../src/data-sources/morpho-api/fetchers');
+  const calls = t.mock.method(globalThis, 'fetch', async (_, init) => {
+    init.signal.throwIfAborted();
+    return Response.json({ data: { value: 1 } });
+  });
+  await Promise.all([1, 2, 3].map((i) => morphoGraphqlFetcher('query Rate { value }', { i }, { timeoutMs: 50 })));
+  assert.equal(calls.mock.callCount(), 3);
+});
+
+test('a hidden or restored page holds reads until visible and spaces them on resume', async (t) => {
+  const { createReadQueue } = require('../src/utils/read-queue');
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'hidden' });
+  const original = globalThis.document;
+  globalThis.document = doc;
+  t.after(() => {
+    globalThis.document = original;
+  });
+  const starts = [];
+  const queue = createReadQueue(2, 25);
+  const jobs = [1, 2, 3].map(() => queue(async () => starts.push(performance.now())));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(starts.length, 0);
+  doc.visibilityState = 'visible';
+  doc.dispatchEvent(new Event('visibilitychange'));
+  await Promise.all(jobs);
+  assert.equal(starts.length, 3);
+  assert.ok(starts[2] - starts[0] >= 48);
+});
+
+test('listed market refresh follows cursors and keeps unavailable chains distinct from empty ones', async (t) => {
+  const { fetchListedMarkets } = require('../src/data-sources/morpho-api/market-whitelist-status');
+  const id = `0x${'b'.repeat(64)}`;
+  const cursors = [];
+  const fetch = t.mock.method(globalThis, 'fetch', async (input) => {
+    const params = new URL(input).searchParams;
+    assert.equal(params.get('listed'), 'true');
+    cursors.push(params.get('cursor'));
+    return Response.json(
+      params.has('cursor')
+        ? { data: [{ chain_id: 1, market_id: id }], cursor: null }
+        : {
+            data: [
+              { chain_id: 8453, market_id: null },
+              { chain_id: 42793, market_id: id },
+            ],
+            cursor: 'opaque/+',
+          },
+    );
+  });
+  const result = await fetchListedMarkets();
+  assert.deepEqual(cursors, [null, 'opaque/+']);
+  assert.deepEqual(result.find((r) => r.network === 1).statuses, [{ chainId: 1, uniqueKey: id, listed: true }]);
+  assert.deepEqual(result.find((r) => r.network === 10).statuses, []);
+  assert.ok(!result.some((r) => r.network === 8453 || r.network === 42793));
+  fetch.mock.mockImplementation(async () => Response.json({ data: [], cursor: 'repeat' }));
+  await assert.rejects(fetchListedMarkets(), /did not advance/);
+});
+
+test('the existing vault catalog supplies zero-balance relationships with one read', async (t) => {
+  const { fetchAllMorphoVaults } = require('../src/data-sources/morpho-api/vaults');
+  const id = `0x${'c'.repeat(64)}`;
+  const address = `0x${'cc'.repeat(20)}`;
+  const get = t.mock.method(globalThis, 'fetch', async (_, init) => {
+    assert.match(JSON.parse(init.body).query, /allocation/);
+    const vault = {
+      chain: { id: 1 },
+      address,
+      name: 'Vault',
+      asset: { address, symbol: 'A' },
+      state: { totalAssets: '0', allocation: [null, { market: { marketId: id } }] },
+    };
+    return Response.json({ data: { vaults: { items: [null, vault], pageInfo: { countTotal: 2 } } } });
+  });
+  assert.deepEqual((await fetchAllMorphoVaults())[0].marketIds, [id]);
+  assert.equal(get.mock.callCount(), 1);
+});

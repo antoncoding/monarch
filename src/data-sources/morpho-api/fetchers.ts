@@ -1,4 +1,6 @@
+import { createReadQueue } from '@/utils/read-queue';
 import storage from 'local-storage-fallback';
+import { z } from 'zod';
 
 type MorphoGraphqlFetcherOptions = {
   timeoutMs?: number;
@@ -17,8 +19,14 @@ type MorphoGraphqlResponse<T> = T & {
 const MORPHO_BLUE_API_URL = 'https://blue-api.morpho.org/graphql';
 const MORPHO_READ_API_URL = 'https://api.morpho.org';
 const RATE_LIMIT_STORAGE_KEY = 'monarch_morpho_rate_limit_until';
+const GRAPHQL_NETWORK_BACKOFF_KEY = 'monarch_morpho_graphql_network_backoff_until';
+const NETWORK_BACKOFF_MS = 30_000;
+let graphqlBackoffUntil = 0;
 const DEFAULT_RETRY_AFTER_MS = 10 * 60 * 1000;
 let rateLimitedUntil = 0;
+// Admit requests before starting their timeouts and recheck the shared
+// cooldown at dispatch so a 429 also stops pending reads.
+const morphoRead = createReadQueue(2, 250);
 
 // GraphQL and REST share an IP quota. Keep the server's cooldown across routes,
 // tabs and reloads; storage is only a browser hint, never required for requests.
@@ -41,7 +49,33 @@ async function fetchMorphoApi(url: string, init?: RequestInit): Promise<Response
       // Expiry also works without storage.
     }
   }
-  const response = await fetch(url, init);
+  // A rejected preflight surfaces only as a fetch TypeError. Pause that
+  // origin briefly across tabs, without declaring a 429 or disabling REST.
+  const browserGraphql = typeof document !== 'undefined' && url === MORPHO_BLUE_API_URL;
+  if (browserGraphql) {
+    try {
+      const stored = Number(storage.getItem(GRAPHQL_NETWORK_BACKOFF_KEY));
+      if (Number.isFinite(stored)) graphqlBackoffUntil = Math.max(graphqlBackoffUntil, stored);
+    } catch {
+      // Use the in-memory deadline if storage is unavailable.
+    }
+    if (Date.now() < graphqlBackoffUntil) throw new TypeError('Morpho GraphQL temporarily unreachable');
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(url, init);
+  } catch (error) {
+    if (browserGraphql && error instanceof TypeError && !init?.signal?.aborted) {
+      graphqlBackoffUntil = Date.now() + NETWORK_BACKOFF_MS;
+      try {
+        storage.setItem(GRAPHQL_NETWORK_BACKOFF_KEY, String(graphqlBackoffUntil));
+      } catch {
+        // The in-memory deadline still applies.
+      }
+    }
+    throw error;
+  }
   if (response.status === 429) {
     const retryAfter = response.headers.get('Retry-After');
     const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
@@ -63,8 +97,29 @@ async function fetchMorphoApi(url: string, init?: RequestInit): Promise<Response
  * Empty lists are confirmed absence; HTTP, decoding and schema failures reject.
  */
 export async function morphoReadApiFetcher(path: string, params: URLSearchParams): Promise<unknown> {
-  const response = await fetchMorphoApi(`${MORPHO_READ_API_URL}${path}?${params}`);
-  return response.json();
+  return morphoRead(async () => {
+    const response = await fetchMorphoApi(`${MORPHO_READ_API_URL}${path}?${params}`, { signal: AbortSignal.timeout(15_000) });
+    return response.json();
+  });
+}
+
+const pageSchema = z.object({ data: z.array(z.unknown()), cursor: z.string().min(1).nullable() });
+
+/** A failed page cannot confirm absence. Only a terminal cursor completes a list. */
+export async function fetchMorphoList(path: string, filters: Record<string, string>): Promise<unknown[]> {
+  const params = new URLSearchParams(filters);
+  const cursors = new Set<string>();
+  const rows: unknown[] = [];
+  for (;;) {
+    const page = pageSchema.safeParse(await morphoReadApiFetcher(path, params));
+    if (!page.success) throw new Error(`Morpho list unavailable for ${path}`);
+    rows.push(...page.data.data);
+    const { cursor } = page.data;
+    if (cursor === null) return rows;
+    if (cursors.has(cursor)) throw new Error('Morpho pagination did not advance');
+    cursors.add(cursor);
+    params.set('cursor', cursor);
+  }
 }
 
 const formatGraphqlError = (error: MorphoGraphqlError): string => {
@@ -87,12 +142,17 @@ const formatGraphqlError = (error: MorphoGraphqlError): string => {
  * malformed-envelope, and other GraphQL failures reject; null never means outage.
  * Callers distinguish explicit nullable entities from missing required fields.
  */
-export const morphoGraphqlFetcher = async <T extends Record<string, unknown>>(
+export const morphoGraphqlFetcher = <T extends Record<string, unknown>>(
   query: string,
   variables: Record<string, unknown>,
   options: MorphoGraphqlFetcherOptions = {},
-): Promise<T | null> => {
-  const { timeoutMs } = options;
+): Promise<T | null> => morphoRead(() => requestGraphql<T>(query, variables, options.timeoutMs));
+
+async function requestGraphql<T extends Record<string, unknown>>(
+  query: string,
+  variables: Record<string, unknown>,
+  timeoutMs = 15_000,
+): Promise<T | null> {
   const abortController = timeoutMs ? new AbortController() : undefined;
   const timeoutId = timeoutMs
     ? globalThis.setTimeout(() => {
@@ -140,4 +200,4 @@ export const morphoGraphqlFetcher = async <T extends Record<string, unknown>>(
       globalThis.clearTimeout(timeoutId);
     }
   }
-};
+}

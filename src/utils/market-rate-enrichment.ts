@@ -16,7 +16,6 @@ const SECONDS_PER_DAY = 24 * 60 * 60;
 const BORROW_RATE_BATCH_SIZE = 100;
 const BORROW_RATE_PARALLEL_BATCHES = 2;
 const MARKET_RATE_RPC_FALLBACK_ENABLED = process.env.NEXT_PUBLIC_ENABLE_MARKET_RATE_RPC_FALLBACK?.trim().toLowerCase() === 'true';
-const MORPHO_RATE_FIELDS_CACHE_TTL_MS = 15 * 60 * 1000;
 
 const LOOKBACK_WINDOWS = [
   {
@@ -268,30 +267,6 @@ type MorphoRateFetchResult = {
   failed: boolean;
 };
 
-type CachedMorphoRateFields = Awaited<ReturnType<typeof fetchMorphoMarketRateEnrichments>>;
-const morphoRateFieldsCache = new Map<SupportedNetworks, { expiresAt: number; promise: Promise<CachedMorphoRateFields> }>();
-
-const fetchCachedMorphoMarketRateEnrichments = (chainId: SupportedNetworks): Promise<CachedMorphoRateFields> => {
-  const now = Date.now();
-  const cached = morphoRateFieldsCache.get(chainId);
-
-  if (cached && cached.expiresAt > now) {
-    return cached.promise;
-  }
-
-  const promise = fetchMorphoMarketRateEnrichments(chainId).catch((error) => {
-    morphoRateFieldsCache.delete(chainId);
-    throw error;
-  });
-
-  morphoRateFieldsCache.set(chainId, {
-    expiresAt: now + MORPHO_RATE_FIELDS_CACHE_TTL_MS,
-    promise,
-  });
-
-  return promise;
-};
-
 const fetchMorphoRateMarketsByKey = async (
   chainMarkets: RateEnrichmentMarketInput[],
   chainId: SupportedNetworks,
@@ -304,7 +279,10 @@ const fetchMorphoRateMarketsByKey = async (
   }
 
   try {
-    const morphoEnrichments = await fetchCachedMorphoMarketRateEnrichments(chainId);
+    const morphoEnrichments = await fetchMorphoMarketRateEnrichments(
+      chainId,
+      chainMarkets.map((market) => market.uniqueKey),
+    );
     return {
       enrichments: chainMarkets.reduce((acc, market) => {
         const enrichment = morphoEnrichments.get(getMorphoMarketRateFieldsKey(chainId, market.uniqueKey));

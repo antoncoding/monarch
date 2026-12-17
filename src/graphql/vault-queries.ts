@@ -16,6 +16,7 @@ export const allVaultsQuery = `
         }
         state {
           totalAssets
+          allocation { market { marketId } }
         }
         asset {
           address

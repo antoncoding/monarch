@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRobinhoodTokensQuery } from '@/hooks/queries/useRobinhoodTokensQuery';
 import { useMarketRateEnrichmentQuery } from '@/hooks/queries/useMarketRateEnrichmentQuery';
 import { useProcessedMarkets } from '@/hooks/useProcessedMarkets';
@@ -164,6 +164,8 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     loading,
     isRefetching,
     dataUpdatedAt,
+    vaultError,
+    refetchVaults,
     isUsdEnrichmentLoading,
     refetch,
   } = useProcessedMarkets({
@@ -176,18 +178,10 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
   const { findToken } = useTokensQuery();
   const { isError: robinhoodTokensFailed, refetch: refetchRobinhoodTokens } = useRobinhoodTokensQuery();
   const [isManuallyRefreshing, setIsManuallyRefreshing] = useState(false);
+  const showVaultNotice = Boolean(preferences.columnVisibility.trustedBy && vaultError);
   const showRobinhoodNotice =
     robinhoodTokensFailed &&
     (persistedFilters.selectedNetwork === null || persistedFilters.selectedNetwork === SupportedNetworks.Robinhood);
-  const refreshMarkets = useCallback(async () => {
-    setIsManuallyRefreshing(true);
-    try {
-      const [marketsResult, robinhoodResult] = await Promise.all([refetch(), robinhoodTokensFailed ? refetchRobinhoodTokens() : undefined]);
-      return marketsResult.isSuccess && !marketsResult.data.tokenMetadataUnavailable && (robinhoodResult?.isSuccess ?? true);
-    } finally {
-      setIsManuallyRefreshing(false);
-    }
-  }, [refetch, refetchRobinhoodTokens, robinhoodTokensFailed]);
   const officialTrendingKeys = useOfficialTrendingMarketKeys({ enabled: filters.trendingMode, defer: true });
   const customTagKeys = useCustomTagMarketKeys({ enabled: filters.customTagMode, defer: true });
   const discoveryPriorityMap = useMarketDiscoveryPriorityMap({
@@ -290,8 +284,16 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     [sortedCandidates, discoveryPriorityMap],
   );
 
+  // Filter rows immediately, but avoid queueing a new rate batch for every keystroke.
+  const [rateSearch, setRateSearch] = useState(filters.searchQuery);
+  useEffect(() => {
+    if (rateSearch === filters.searchQuery) return;
+    const timer = setTimeout(() => setRateSearch(filters.searchQuery), 250);
+    return () => clearTimeout(timer);
+  }, [filters.searchQuery, rateSearch]);
+
   const rateEnrichmentTargets = useMemo(() => {
-    if (!shouldEnableRateEnrichment) {
+    if (!shouldEnableRateEnrichment || rateSearch !== filters.searchQuery) {
       return [];
     }
 
@@ -315,6 +317,8 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     return discoverySortedCandidates.slice(startIndex, startIndex + preferences.entriesPerPage);
   }, [
     shouldEnableRateEnrichment,
+    rateSearch,
+    filters.searchQuery,
     shouldWaitForOracleMetadata,
     shouldWaitForRateTargetUsd,
     requiresGlobalRateSort,
@@ -326,34 +330,71 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
 
   const {
     data: marketRateEnrichments,
+    refetchFailed,
     pendingChainIds: rateEnrichmentPendingChainIds,
     morphoRateFailedChainIds,
     isLoading: isRateEnrichmentLoading,
     isFetching: isRateEnrichmentFetching,
   } = useMarketRateEnrichmentQuery(rateEnrichmentTargets);
+  const refreshMarkets = useCallback(async () => {
+    setIsManuallyRefreshing(true);
+    try {
+      const [marketsResult, robinhoodResult, ratesReady, vaultResult] = await Promise.all([
+        refetch(),
+        robinhoodTokensFailed ? refetchRobinhoodTokens() : undefined,
+        refetchFailed(),
+        showVaultNotice ? refetchVaults() : undefined,
+      ]);
+      return (
+        ratesReady &&
+        (vaultResult?.isSuccess ?? true) &&
+        marketsResult.isSuccess &&
+        !marketsResult.data.tokenMetadataUnavailable &&
+        (robinhoodResult?.isSuccess ?? true)
+      );
+    } finally {
+      setIsManuallyRefreshing(false);
+    }
+  }, [refetch, refetchRobinhoodTokens, robinhoodTokensFailed, refetchFailed, showVaultNotice, refetchVaults]);
   const rateEnrichmentLoading =
     shouldEnableRateEnrichment &&
-    (shouldWaitForOracleMetadata || shouldWaitForRateTargetUsd || isRateEnrichmentLoading || isRateEnrichmentFetching);
+    (rateSearch !== filters.searchQuery ||
+      shouldWaitForOracleMetadata ||
+      shouldWaitForRateTargetUsd ||
+      isRateEnrichmentLoading ||
+      isRateEnrichmentFetching);
 
   const marketDataNotices = useMemo<MarketDataNotice[]>(() => {
     const notices =
-      tokenMetadataUnavailable || showRobinhoodNotice
-        ? [...(tokenMetadataUnavailable ? [TOKEN_METADATA_NOTICE] : []), ...(showRobinhoodNotice ? [ROBINHOOD_TOKEN_NOTICE] : [])]
+      tokenMetadataUnavailable || showRobinhoodNotice || showVaultNotice
+        ? [
+            ...(tokenMetadataUnavailable ? [TOKEN_METADATA_NOTICE] : []),
+            ...(showRobinhoodNotice ? [ROBINHOOD_TOKEN_NOTICE] : []),
+            ...(showVaultNotice
+              ? [{ id: 'trusted-vaults', impact: 'Vault allocations could not be refreshed. Trusted By may be incomplete or out of date.' }]
+              : []),
+          ]
         : EMPTY_DATA_NOTICES;
     if (!shouldEnableRateEnrichment || morphoRateFailedChainIds.size === 0) {
       return notices;
     }
 
-    const rateNotices = Array.from(morphoRateFailedChainIds)
-      .sort((a, b) => a - b)
-      .map((chainId) => ({
-        id: `market-rate-enrichment-${chainId}`,
-        impact: `Morpho rate data is unavailable for ${getNetworkLabel(
-          chainId,
-        )}. ${rateNoticeSubject} may be missing for those markets; current Supply APY and Borrow APY still use live market data.`,
-      }));
-    return [...notices, ...rateNotices];
-  }, [morphoRateFailedChainIds, rateNoticeSubject, shouldEnableRateEnrichment, showRobinhoodNotice, tokenMetadataUnavailable]);
+    const failed = Array.from(morphoRateFailedChainIds).sort((a, b) => a - b);
+    return [
+      ...notices,
+      {
+        id: `market-rate-enrichment-${failed.join('-')}`,
+        impact: `Morpho rate data is unavailable for ${failed.map(getNetworkLabel).join(', ')}. ${rateNoticeSubject} may be missing. Current Supply APY and Borrow APY still use live market data. Refresh to retry.`,
+      },
+    ];
+  }, [
+    morphoRateFailedChainIds,
+    rateNoticeSubject,
+    shouldEnableRateEnrichment,
+    showRobinhoodNotice,
+    showVaultNotice,
+    tokenMetadataUnavailable,
+  ]);
 
   const markets = useMemo(() => {
     if (!shouldEnableRateEnrichment || marketRateEnrichments.size === 0) {

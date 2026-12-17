@@ -137,3 +137,30 @@ test('rate-limit cooldown still works when browser storage is unavailable', asyn
   await morphoGraphqlFetcher(query, {});
   assert.equal(calls, 2);
 });
+
+test('opaque preflight errors pause queued GraphQL across tabs while REST stays available', async (t) => {
+  const original = globalThis.document;
+  globalThis.document = { visibilityState: 'visible' };
+  t.after(() => {
+    globalThis.document = original;
+  });
+  const disk = new Map();
+  t.mock.method(storage, 'getItem', (key) => disk.get(key) ?? null);
+  t.mock.method(storage, 'setItem', (key, v) => disk.set(key, v));
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const get = t.mock.method(globalThis, 'fetch', async () => {
+    throw new TypeError('Failed to fetch');
+  });
+  const failed = await Promise.allSettled([1, 2, 3].map((i) => morphoGraphqlFetcher(query, { i })));
+  assert.ok(failed.every((r) => r.status === 'rejected' && r.reason instanceof TypeError));
+  delete require.cache[require.resolve('../src/data-sources/morpho-api/fetchers')];
+  const reloaded = require('../src/data-sources/morpho-api/fetchers');
+  await assert.rejects(reloaded.morphoGraphqlFetcher(query, {}), /temporarily unreachable/);
+  assert.equal(get.mock.callCount(), 1);
+  get.mock.mockImplementation(async () => Response.json({ data: { value: 1 } }));
+  await reloaded.morphoReadApiFetcher('/v0/blue/markets', new URLSearchParams());
+  now += 31000;
+  await reloaded.morphoGraphqlFetcher(query, {});
+  assert.equal(get.mock.callCount(), 3);
+});
