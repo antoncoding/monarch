@@ -1,61 +1,15 @@
-# Validation Rules
+# Verifying changes in Monarch
 
-Use this file at the end of non-trivial work. Do not front-load it at task start unless the task is specifically about validation rules.
+Use the sections relevant to the behavior at risk. Decide what would expose the failure before choosing a command. Compare the same action and data on the affected and fixed builds.
 
-## How To Apply
+## Reproducing failures
 
-1. Identify what changed: behavior, data flow, UI, transactions, persistence, docs, tests, or tooling.
-2. Read the sections below that match the changed surface.
-3. Check the change against the relevant rules from first principles.
-4. Run the narrowest commands that prove the change is correct.
-5. Report applied sections, commands run, and remaining risks in the final response.
-
-
-## Universal Validation
-
-- The change solves the user-critical failure or requested outcome.
-- The fix is at the smallest stable chokepoint, not scattered across feature-local workarounds.
-- Existing behavior is preserved unless the user explicitly requested a behavior change.
-- The implementation uses established UI components, util functions, and project patterns where possible. Do not declare ad hoc functions, always try to expand existing utilities or shared components first.
-- The final code remains accessible, performant, type-safe, and maintainable.
-- There are comments explaining "why" we do certain thing when a function is complex, or a workflow is updated and non-obvious.
-- After updating a function, check all appearances of that function across the codebase to ensure the change doesn't introduce new bugs.
-- Try to see if this change introduces too many lines of code. Always question whether all lines of code are necessary. Can we achieve the same goal with fewer lines of code or more elegantly by solving the issue at a higher level or different checkpoint?
-
-## Bug Fixes
-
-- Reproduce or otherwise ground the failure before changing behavior.
-- Prefer root-cause fixes over retries, filtering, smaller batches, silent ignores, or fallback-only masking.
-- Request-storm fixes must inspect the deployed bundle and count actual browser requests, including CORS preflights and retries; a fetcher-only success test does not prove a cold page stays within its request budget.
-- If you had multiple tries to fix the bug, remove the failed attempts and any temporary debugging code before reporting completion.
-
-## Consolidation Pass
-
-- Remove duplicated logic across files, especially repeated UI blocks and repeated data-shaping code.
-- Prefer one container-level or shared chokepoint constraint over per-component truncation or ad hoc guards.
-- Re-check the domain model so the behavior applies consistently to all valid entities, not only one vendor, chain, asset, or page.
-- Delete transitional code that was useful during debugging but increases long-term complexity.
-- Keep ABI definitions, RPC/indexer/query hooks, domain matching, unit conversion, formatting, and large UI sections in established shared or feature chokepoints.
-
-## React And TypeScript
-
-- Use function components and keep hooks at the top level.
-- Do not define components inside other components. 
-- Avoid `useEffect` hooks that cause infinite loops.
-- Use stable, unique keys for iterables instead of array indexes when an entity ID exists.
-- Reuse existing explicit types. Do not use `any` 
-- Use type narrowing instead of type assertions when practical.
-- Use meaningful constants instead of magic numbers.
-- Use `const` by default, use `for...of` loops over `.forEach()` and indexed loops.
-- Avoid spread syntax in accumulators inside loops.
-- Use top-level regex literals instead of creating regexes repeatedly in loops.
+- For an API failure, replay the actual operation and representative variables. Check both HTTP status and the response body, including GraphQL errors and deprecation warnings. Distinguish a rejected request from a provider outage.
+- For UI failures, exercise the affected route. Check that the expected data and actions stay available when an optional dependency stalls or fails. Verify an empty account separately from an unavailable one.
+- For request bursts, count actual browser requests per provider, including preflights and retries. Recreate the relevant cache age and visibility transitions. Compare time to usable rows, balances and warnings as well as request counts.
 
 ## Async And Errors
 
-- Await promises in async functions when their result or failure matters.
-- Prefer `async`/`await` over promise chains.
-- Handle errors at a meaningful boundary. Do not catch just to rethrow.
-- Throw `Error` objects with descriptive messages.
 - Define and follow API outcome contracts at the shared transport/data-source boundary: confirmed absence is `null` for a nullable entity or an empty collection; transport, timeout, decoding, malformed required fields, and unexpected GraphQL failures are errors. Never use the same `null`/empty fallback for both absence and unavailability.
 - Normalize only recognized not-found responses. Preserve valid partial data for not-found-only errors, but reject mixed not-found and other GraphQL errors. Model explicit nullable fields in TypeScript and distinguish them from missing required fields.
 - Test these contracts through the real shared fetcher with raw response envelopes: success, empty, NOT_FOUND, explicit entity null, malformed data, unexpected/mixed errors, and mixed-chain success/absence. Caller-only mocks of already-normalized results are insufficient.
@@ -156,24 +110,6 @@ Use this file at the end of non-trivial work. Do not front-load it at task start
 - Simplify wording to provide a clear call to action; remove unnecessary explanations. Focus on what a user should do and what they should see, not what you want to say.
 - Modals should let the main panel own vertical scrolling; avoid nested scroll regions inside sections unless the content needs an independent fixed context.
 
-## Verification Commands
+## Local checks
 
-Choose the narrowest useful set:
-
-- `npx ultracite fix` after code edits when formatting/lint auto-fixes are relevant.
-- `npx ultracite check` after code edits to verify formatting and lint.
-- Typecheck/build/test commands that cover the changed surface.
-
-If a relevant command cannot be run, state why and identify the residual risk.
-
-## Final Response Checklist
-
-- State the files changed.
-- State the validation sections applied.
-- State the verification commands run and whether they passed.
-- State remaining risks or say none known.
-- Is it the most elegant way to solve the problem? If not, go back and provide your feedback again to iterate on the solution.
-- For user-reported bugs in high-impact flows, also state:
-  - root cause category,
-  - why prior validation missed it,
-  - which new validation rule now prevents recurrence.
+Use the project-pinned tools. Run focused tests as you iterate and the relevant checks on the final change. `pnpm exec biome check` accepts file paths, `pnpm typecheck` checks TypeScript, and `pnpm test:contracts` exercises the offline contracts. A passing offline suite cannot establish live API compatibility or browser behavior.

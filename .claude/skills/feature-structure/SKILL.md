@@ -32,16 +32,15 @@ src/features/{feature-name}/
   /positions/[account] # User positions
   /autovault           # Vault listing + detail
   /rewards             # Rewards dashboard
-  /history/[account]   # Transaction history
-  /settings            # User settings
+  /portfolios          # Saved portfolios
   /admin/stats         # Admin stats
 /src
   /data-sources        # Data fetching layer
-    /morpho-api/       # Morpho API fetchers (14 files)
-    /subgraph/         # Subgraph fallback fetchers
-  /hooks               # 53 custom hooks
-    /queries/          # React Query hooks (13+)
-  /stores              # Zustand stores (16 total)
+    /monarch-api/      # Monarch indexer reads
+    /morpho-api/       # Morpho GraphQL and REST reads
+  /hooks               # Custom hooks
+    /queries/          # React Query hooks
+  /stores              # Zustand stores
   /features            # Feature modules (markets, positions, autovault, swap, rewards)
   /constants           # Static data (oracle cache, chain configs)
   /utils               # Utilities (types, networks, RPC, etc.)
