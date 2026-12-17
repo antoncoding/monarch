@@ -225,3 +225,33 @@ test('the existing vault catalog supplies zero-balance relationships with one re
   assert.deepEqual((await fetchAllMorphoVaults())[0].marketIds, [id]);
   assert.equal(get.mock.callCount(), 1);
 });
+
+test('price refresh packs per-chain filters into one call and discards obsolete queued work', async (t) => {
+  const { fetchTokenPrices, getTokenPriceKey } = require('../src/data-sources/morpho-api/prices');
+  const address = `0x${'cd'.repeat(20)}`;
+  const tokens = [1, 8453, 42793, 1].map((chainId) => ({ chainId, address }));
+  const get = t.mock.method(globalThis, 'fetch', async (_, init) => {
+    const { variables } = JSON.parse(init.body);
+    assert.deepEqual(variables, { p0: { address_in: [address], chainId_in: [1] }, p1: { address_in: [address], chainId_in: [8453] } });
+    return Response.json({ data: { p0: { items: [null, { address, chain: { id: 1 }, price: { usd: 0.9 } }] }, p1: { items: [] } } });
+  });
+  const c = new AbortController();
+  const read = fetchTokenPrices(tokens);
+  const obsolete = fetchTokenPrices(tokens, c.signal);
+  c.abort();
+  const failed = assert.rejects(obsolete, { name: 'AbortError' });
+  assert.deepEqual(await read, new Map([[getTokenPriceKey(address, 1), 0.9]]));
+  await failed;
+  assert.equal(get.mock.callCount(), 1);
+});
+
+test('a not-found price alias retains other chains, but missing data is unavailable', async (t) => {
+  const { fetchTokenPrices, getTokenPriceKey } = require('../src/data-sources/morpho-api/prices');
+  const address = `0x${'ab'.repeat(20)}`;
+  const tokens = [1, 8453].map((chainId) => ({ chainId, address }));
+  const data = { p0: null, p1: { items: [{ address, chain: { id: 8453 }, price: { usd: 2 } }] } };
+  const get = t.mock.method(globalThis, 'fetch', async () => Response.json({ data, errors: [{ status: 'NOT_FOUND', path: ['p0'] }] }));
+  assert.deepEqual(await fetchTokenPrices(tokens), new Map([[getTokenPriceKey(address, 8453), 2]]));
+  get.mock.mockImplementation(async () => Response.json({ data }));
+  await assert.rejects(fetchTokenPrices(tokens), /unavailable/);
+});

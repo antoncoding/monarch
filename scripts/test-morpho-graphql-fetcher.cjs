@@ -164,3 +164,25 @@ test('opaque preflight errors pause queued GraphQL across tabs while REST stays 
   await reloaded.morphoGraphqlFetcher(query, {});
   assert.equal(get.mock.callCount(), 3);
 });
+
+test('the browser read budget spans tabs, both endpoints and reloads, and expires on a rolling window', async (t) => {
+  const original = globalThis.document;
+  globalThis.document = { visibilityState: 'visible' };
+  t.after(() => {
+    globalThis.document = original;
+  });
+  let now = Date.now() + 60000;
+  t.mock.method(Date, 'now', () => now);
+  const disk = new Map([['monarch_morpho_starts_v1', JSON.stringify([now - 599999, ...new Array(348).fill(now)])]]);
+  t.mock.method(storage, 'getItem', (key) => disk.get(key) ?? null);
+  t.mock.method(storage, 'setItem', (key, value) => disk.set(key, value));
+  const get = t.mock.method(globalThis, 'fetch', async () => Response.json({ data: { value: 1 } }));
+  await morphoGraphqlFetcher(query, {});
+  delete require.cache[require.resolve('../src/data-sources/morpho-api/fetchers')];
+  const tab = require('../src/data-sources/morpho-api/fetchers');
+  await assert.rejects(tab.morphoReadApiFetcher('/v0/blue/markets', new URLSearchParams()), /browser request limit/);
+  assert.equal(get.mock.callCount(), 1);
+  now += 2;
+  await tab.morphoReadApiFetcher('/v0/blue/markets', new URLSearchParams());
+  assert.equal(get.mock.callCount(), 2);
+});

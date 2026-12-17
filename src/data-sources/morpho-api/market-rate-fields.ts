@@ -53,6 +53,7 @@ export const getMorphoMarketRateFieldsKey = getMorphoRateFieldsKey;
 export const fetchMorphoMarketRateEnrichments = async (
   network: SupportedNetworks,
   ids: string[],
+  signal?: AbortSignal,
 ): Promise<Map<string, MorphoRateFields>> => {
   const enrichments = new Map<string, MorphoRateFields>();
   if (!supportsMorphoApi(network)) {
@@ -71,6 +72,7 @@ export const fetchMorphoMarketRateEnrichments = async (
       },
       {
         timeoutMs: MORPHO_RATE_FIELDS_TIMEOUT_MS,
+        signal,
       },
     );
 

@@ -270,6 +270,7 @@ type MorphoRateFetchResult = {
 const fetchMorphoRateMarketsByKey = async (
   chainMarkets: RateEnrichmentMarketInput[],
   chainId: SupportedNetworks,
+  signal?: AbortSignal,
 ): Promise<MorphoRateFetchResult> => {
   if (!supportsMorphoApi(chainId)) {
     return {
@@ -282,6 +283,7 @@ const fetchMorphoRateMarketsByKey = async (
     const morphoEnrichments = await fetchMorphoMarketRateEnrichments(
       chainId,
       chainMarkets.map((market) => market.uniqueKey),
+      signal,
     );
     return {
       enrichments: chainMarkets.reduce((acc, market) => {
@@ -296,6 +298,7 @@ const fetchMorphoRateMarketsByKey = async (
       failed: false,
     };
   } catch (error) {
+    signal?.throwIfAborted();
     console.warn(`[market-rate-enrichment] Failed to fetch Morpho rolling rates for chain ${chainId}:`, error);
     return {
       enrichments: new Map(),
@@ -613,6 +616,7 @@ export async function fetchHistoricalMarketBoundaryStates(
 export async function fetchMarketRateEnrichmentWithStatus(
   markets: RateEnrichmentMarketInput[],
   customRpcUrls: CustomRpcUrls = {},
+  signal?: AbortSignal,
 ): Promise<MarketRateEnrichmentResult> {
   const enrichments = new Map<string, MarketRateEnrichment>();
   const morphoRateFailedChainIds = new Set<SupportedNetworks>();
@@ -633,7 +637,11 @@ export async function fetchMarketRateEnrichmentWithStatus(
   }, new Map<SupportedNetworks, RateEnrichmentMarketInput[]>());
 
   for (const [chainId, chainMarkets] of marketsByChain.entries()) {
-    const { enrichments: morphoEnrichmentsByKey, failed: morphoRateFetchFailed } = await fetchMorphoRateMarketsByKey(chainMarkets, chainId);
+    const { enrichments: morphoEnrichmentsByKey, failed: morphoRateFetchFailed } = await fetchMorphoRateMarketsByKey(
+      chainMarkets,
+      chainId,
+      signal,
+    );
 
     if (morphoRateFetchFailed) {
       morphoRateFailedChainIds.add(chainId);

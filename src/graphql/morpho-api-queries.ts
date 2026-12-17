@@ -512,20 +512,12 @@ export const marketBorrowersQuery = `
   }
 `;
 
-export const assetPricesQuery = `
-  query getAssetPrices($where: AssetsFilters) {
-    assets(where: $where) {
-      items {
-        address
-        symbol
-        decimals
-        chain {
-          id
-        }
-        price(maxLag: 24) {
-          usd
-        }
-      }
-    }
-  }
-`;
+export const assetPricesQuery = (aliases: string[]) => {
+  const params = aliases.map((alias) => `$${alias}: AssetsFilters!`);
+  const fields = aliases.map(
+    (alias) => `${alias}: assets(first: 100, where: $${alias}) {
+    items { address chain { id } price(maxLag: 24) { usd } }
+  }`,
+  );
+  return `query getAssetPrices(${params.join(', ')}) { ${fields.join(' ')} }`;
+};

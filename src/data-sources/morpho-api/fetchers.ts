@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 type MorphoGraphqlFetcherOptions = {
   timeoutMs?: number;
+  signal?: AbortSignal;
 };
 
 type MorphoGraphqlError = {
@@ -27,6 +28,37 @@ let rateLimitedUntil = 0;
 // Admit requests before starting their timeouts and recheck the shared
 // cooldown at dispatch so a 429 also stops pending reads.
 const morphoRead = createReadQueue(2, 250);
+
+// Morpho's public limit is per IP, including 834 requests in ten minutes.
+// Leave room for an OPTIONS request per read and other clients on that IP.
+const READ_WINDOW_KEY = 'monarch_morpho_starts_v1';
+const MAX_READS = 350;
+const WINDOW_MS = 10 * 60 * 1000;
+let starts: number[] = [];
+
+function reserveRead(): boolean {
+  const now = Date.now();
+  const recent = (t: number) => Number.isFinite(t) && t <= now && t > now - WINDOW_MS;
+  starts = starts.filter(recent);
+  try {
+    const stored: unknown = JSON.parse(storage.getItem(READ_WINDOW_KEY) ?? 'null');
+    if (Array.isArray(stored)) {
+      const shared = stored.filter(recent);
+      // A read-only or full store can lag behind this tab.
+      if (shared.length >= starts.length) starts = shared;
+    }
+  } catch {
+    // Keep the per-tab window when browser storage is unavailable.
+  }
+  if (starts.length >= MAX_READS) return false;
+  starts.push(now);
+  try {
+    storage.setItem(READ_WINDOW_KEY, JSON.stringify(starts));
+  } catch {
+    // The in-memory limit still applies.
+  }
+  return true;
+}
 
 // GraphQL and REST share an IP quota. Keep the server's cooldown across routes,
 // tabs and reloads; storage is only a browser hint, never required for requests.
@@ -62,6 +94,14 @@ async function fetchMorphoApi(url: string, init?: RequestInit): Promise<Response
     if (Date.now() < graphqlBackoffUntil) throw new TypeError('Morpho GraphQL temporarily unreachable');
   }
 
+  if (typeof document !== 'undefined') {
+    // Serialize only the short read/modify/write, never the network request.
+    const allowed =
+      typeof navigator !== 'undefined' && navigator.locks
+        ? await navigator.locks.request(READ_WINDOW_KEY, reserveRead).catch(reserveRead)
+        : reserveRead();
+    if (!allowed) throw new Error('Network response was not ok from Morpho API: browser request limit reached');
+  }
   let response: Response;
   try {
     response = await fetch(url, init);
@@ -146,7 +186,12 @@ export const morphoGraphqlFetcher = <T extends Record<string, unknown>>(
   query: string,
   variables: Record<string, unknown>,
   options: MorphoGraphqlFetcherOptions = {},
-): Promise<T | null> => morphoRead(() => requestGraphql<T>(query, variables, options.timeoutMs));
+): Promise<T | null> =>
+  morphoRead(() => {
+    // A superseded table or price query may have waited behind other reads.
+    options.signal?.throwIfAborted();
+    return requestGraphql<T>(query, variables, options.timeoutMs);
+  });
 
 async function requestGraphql<T extends Record<string, unknown>>(
   query: string,

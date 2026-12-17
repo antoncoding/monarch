@@ -13,8 +13,6 @@ export type TokenPriceInput = {
 // Type for asset price response from Morpho API
 type AssetPriceItem = {
   address: string;
-  symbol: string;
-  decimals: number;
   chain: {
     id: number;
   };
@@ -24,11 +22,8 @@ type AssetPriceItem = {
 };
 
 type AssetPricesResponse = {
-  data?: {
-    assets?: {
-      items?: AssetPriceItem[];
-    };
-  };
+  data: Record<string, { items: (AssetPriceItem | null)[] } | null>;
+  errors?: { path?: unknown[] }[];
 };
 
 // Create a unique key for token prices
@@ -36,96 +31,46 @@ export const getTokenPriceKey = (address: string, chainId: number): string => {
   return `${address.toLowerCase()}-${chainId}`;
 };
 
-const chunkAddresses = (addresses: string[]): string[][] => {
-  const chunks: string[][] = [];
+// Each alias has one chain and at most 100 addresses. A restored Markets
+// tab used to send all of these filters as simultaneous POST requests.
+const MAX_PRICE_FILTERS_PER_REQUEST = 16;
 
-  for (let index = 0; index < addresses.length; index += MAX_ASSET_PRICE_ADDRESSES_PER_QUERY) {
-    chunks.push(addresses.slice(index, index + MAX_ASSET_PRICE_ADDRESSES_PER_QUERY));
+export async function fetchTokenPrices(tokens: TokenPriceInput[], signal?: AbortSignal): Promise<Map<string, number>> {
+  const byChain = new Map<number, Set<string>>();
+  for (const { address, chainId } of tokens) {
+    if (!supportsMorphoApiChainId(chainId)) continue;
+    const addresses = byChain.get(chainId) ?? new Set<string>();
+    addresses.add(address.toLowerCase());
+    byChain.set(chainId, addresses);
   }
 
-  return chunks;
-};
-
-/**
- * Fetches token prices from Morpho API for a list of tokens
- * @param tokens - Array of token addresses and chain IDs
- * @returns Map of token prices keyed by address-chainId
- */
-export const fetchTokenPrices = async (tokens: TokenPriceInput[]): Promise<Map<string, number>> => {
-  if (tokens.length === 0) {
-    return new Map();
-  }
-
-  // Group tokens by chain for efficient querying
-  const tokensByChain = new Map<number, string[]>();
-  for (const token of tokens) {
-    // Morpho Blue rejects unsupported chains at GraphQL validation time.
-    if (!supportsMorphoApiChainId(token.chainId)) {
-      continue;
+  const filters: { chainId_in: number[]; address_in: string[] }[] = [];
+  for (const [chainId, set] of byChain) {
+    const addresses = Array.from(set);
+    for (let i = 0; i < addresses.length; i += MAX_ASSET_PRICE_ADDRESSES_PER_QUERY) {
+      filters.push({ chainId_in: [chainId], address_in: addresses.slice(i, i + MAX_ASSET_PRICE_ADDRESSES_PER_QUERY) });
     }
-
-    const existing = tokensByChain.get(token.chainId) ?? [];
-    // Deduplicate and lowercase addresses
-    const normalizedAddress = token.address.toLowerCase();
-    if (!existing.includes(normalizedAddress)) {
-      existing.push(normalizedAddress);
-    }
-    tokensByChain.set(token.chainId, existing);
   }
-
-  if (tokensByChain.size === 0) {
-    return new Map();
-  }
-
-  // Fetch prices for all chains in parallel
-  const priceMap = new Map<string, number>();
-
-  await Promise.all(
-    Array.from(tokensByChain.entries()).map(async ([chainId, addresses]) => {
-      try {
-        const addressChunks = chunkAddresses(addresses);
-        const responses = await Promise.allSettled(
-          addressChunks.map((addressChunk) =>
-            morphoGraphqlFetcher<AssetPricesResponse>(assetPricesQuery, {
-              where: {
-                address_in: addressChunk,
-                chainId_in: [chainId],
-              },
-            }),
-          ),
-        );
-
-        for (const responseResult of responses) {
-          if (responseResult.status === 'rejected') {
-            console.error(`Failed to fetch prices for chain ${chainId}:`, responseResult.reason);
-            continue;
-          }
-
-          const response = responseResult.value;
-
-          // Handle NOT_FOUND - skip this batch
-          if (!response) {
-            continue;
-          }
-
-          if (!response.data?.assets?.items) {
-            console.warn(`No price data returned for chain ${chainId}`);
-            continue;
-          }
-
-          // Process each asset and add to price map
-          for (const asset of response.data.assets.items) {
-            if (asset.price?.usd != null) {
-              const key = getTokenPriceKey(asset.address, asset.chain.id);
-              priceMap.set(key, asset.price.usd);
-            }
-          }
-        }
-      } catch (error) {
-        console.error(`Failed to fetch prices for chain ${chainId}:`, error);
+  const prices = new Map<string, number>();
+  for (let start = 0; start < filters.length; start += MAX_PRICE_FILTERS_PER_REQUEST) {
+    const batch = filters.slice(start, start + MAX_PRICE_FILTERS_PER_REQUEST);
+    const aliases = batch.map((_, i) => `p${i}`);
+    const variables = Object.fromEntries(aliases.map((alias, i) => [alias, batch[i]]));
+    const response = await morphoGraphqlFetcher<AssetPricesResponse>(assetPricesQuery(aliases), variables, { signal });
+    if (response === null) continue;
+    for (const [i, alias] of aliases.entries()) {
+      // The shared fetcher only preserves partial data for NOT_FOUND.
+      if (response.data[alias] === null && response.errors?.some((error) => error.path?.[0] === alias)) continue;
+      const items = response.data[alias]?.items;
+      if (!Array.isArray(items)) throw new Error('Morpho price data unavailable');
+      const chainId = batch[i].chainId_in[0];
+      for (const item of items) {
+        const usd = item?.price?.usd;
+        if (item?.chain?.id !== chainId || typeof item.address !== 'string' || !usd || usd <= 0 || !Number.isFinite(usd)) continue;
+        const address = item.address.toLowerCase();
+        if (byChain.get(chainId)?.has(address)) prices.set(getTokenPriceKey(address, chainId), usd);
       }
-    }),
-  );
-
-  return priceMap;
-};
+    }
+  }
+  return prices;
+}

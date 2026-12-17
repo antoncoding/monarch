@@ -148,8 +148,9 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
 
   const batchPriceQuery = useQuery<Map<string, TokenPriceCacheEntry>, Error>({
     queryKey: tokenPriceKeys.batch(tokensToFetch),
-    queryFn: async () => {
-      const prices = await fetchTokenPrices(tokensToFetch);
+    queryFn: async ({ signal }) => {
+      const prices = await fetchTokenPrices(tokensToFetch, signal);
+      signal.throwIfAborted();
       const entries = new Map<string, TokenPriceCacheEntry>();
 
       tokensToFetch.forEach((token) => {
@@ -163,6 +164,7 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
       return entries;
     },
     enabled: visible && tokensToFetch.length > 0,
+    retry: false,
     staleTime: TOKEN_PRICE_STALE_TIME,
     gcTime: TOKEN_PRICE_GC_TIME,
     ...(options?.refetchOnWindowFocus === undefined ? {} : { refetchOnWindowFocus: options.refetchOnWindowFocus }),
