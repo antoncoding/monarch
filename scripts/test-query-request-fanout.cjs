@@ -1432,6 +1432,8 @@ const dailyFlow = (extra = {}) => ({
   chainId: 1,
   marketId: id,
   bucketStart: String(yesterday),
+  openingSupplyShares: '0',
+  closingSupplyShares: '1',
   firstActivityTimestamp: String(yesterday + 100),
   lastActivityTimestamp: String(yesterday + 100),
   suppliedAssets: '1000',
@@ -1458,6 +1460,7 @@ test('daily history rejects missing, malformed, repeated and mixed error data th
     { data: { PositionDailyFlow: [] }, errors: [{ message: 'unavailable' }] },
     { data: { PositionDailyFlow: [dailyFlow(), dailyFlow({ chainId: 8453, withdrawnAssets: null })] } },
     { data: { PositionDailyFlow: [dailyFlow(), dailyFlow()] } },
+    { data: { PositionDailyFlow: [dailyFlow({ openingSupplyShares: null })] } },
     { data: { PositionDailyFlow: [dailyFlow({ firstActivityTimestamp: String(yesterday + 101) })] } },
   ])
     await assert.rejects(request());
@@ -1470,8 +1473,177 @@ test('daily history rejects missing, malformed, repeated and mixed error data th
   );
 });
 
+// Real, idle Blue market. Morpho's two midnight readings include accrued interest
+// even though there was no on-chain update for 35 days.
+const dailyMarketState = {
+  market_id: `1_${id}`,
+  bucketStart: String(yesterday - 36 * 86400),
+  lastUpdate: String(yesterday - 3077101),
+  totalSupplyAssets: '665437082',
+  totalSupplyShares: '403387532424245',
+  totalBorrowAssets: '602278955',
+  fee: '0',
+  rateAtTarget: '33891918279',
+};
+
+test('daily market states distinguish sparse markets from unavailable or malformed data', async (t) => {
+  const { fetchSupplyDays } = require('../src/data-sources/monarch-api/position-daily-flows');
+  const request = async () =>
+    (
+      await fetchSupplyDays({
+        userAddress,
+        chainIds: [1, 8453],
+        marketIds: [id],
+        rateIds: [`1_${id}`, `8453_${id}`],
+        startTimestamp: yesterday,
+        endTimestamp: yesterday + 86400,
+      })
+    ).rates;
+  let body;
+  t.mock.method(globalThis, 'fetch', async () => Response.json(body));
+  for (body of [
+    { data: null },
+    { data: { PositionDailyFlow: [], opening: null, closing: [] } },
+    { data: { PositionDailyFlow: [], opening: [], closing: [] }, errors: [{ message: 'NOT_FOUND' }, { message: 'unavailable' }] },
+  ])
+    await assert.rejects(request());
+  body = { data: { PositionDailyFlow: [], opening: [], closing: [] } };
+  assert.equal((await request()).size, 0);
+  body = { data: { PositionDailyFlow: [], opening: [dailyMarketState], closing: [] } };
+  assert.equal((await request()).size, 1);
+  body.data.opening.push({ ...dailyMarketState, market_id: `8453_${id}`, fee: null });
+  const rates = await request();
+  assert.ok(rates.get(`8453_${id}`) instanceof Error);
+  assert.equal(rates.get(`1_${id}`).opening.totalSupplyAssets, 753524068n);
+  assert.equal(rates.get(`1_${id}`).closing.totalSupplyAssets, 756529099n);
+});
+
+test('continuing market batches do not replay the wallet history', async (t) => {
+  const { fetchSupplyDays } = require('../src/data-sources/monarch-api/position-daily-flows');
+  const marketIds = Array.from({ length: 1001 }, (_, i) => `0x${i.toString(16).padStart(64, '0')}`);
+  const batches = [];
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    const { ids, marketIds: markets } = JSON.parse(init.body).variables;
+    batches.push([ids.length, markets.length]);
+    return Response.json({ data: { PositionDailyFlow: [], opening: [{ ...dailyMarketState, market_id: ids[0] }], closing: [] } });
+  });
+  const result = await fetchSupplyDays({
+    userAddress,
+    chainIds: [1],
+    marketIds,
+    rateIds: marketIds.map((key) => `1_${key}`),
+    startTimestamp: yesterday,
+    endTimestamp: yesterday + 86400,
+  });
+  assert.equal(result.rates.size, 2);
+  assert.deepEqual(batches, [
+    [1000, 1001],
+    [1, 0],
+  ]);
+});
+
+test('idle and newly supplied positions use one batched read each without any historical RPC or raw events', async (t) => {
+  const midnight = yesterday + 86400;
+  t.mock.method(Date, 'now', () => (midnight + 100) * 1000);
+  const { addresses } = require('@morpho-org/blue-sdk');
+  const { client, render, query } = observe(t, () =>
+    useSummary(userAddress, 'yesterday', [1], {
+      marketHints: [marketHints[0]],
+      sourceMarketKeysProvided: true,
+    }),
+  );
+  render();
+  await query('positions').fetch();
+  render();
+  const key = query('enhanced-positions').queryKey;
+  const shares = '318650295264927';
+  const seed = (timestamp) => {
+    client.setQueryData(key, {
+      incomplete: false,
+      positions: [
+        {
+          market: { ...marketHints[0].market, irmAddress: addresses[1].adaptiveCurveIrm },
+          state: { supplyShares: shares, supplyAssets: '600000000' },
+          supplyHistory: { indexedSupplyShares: shares, lastSupplyActivityTimestamp: timestamp, firstSupplyTimestamp: timestamp },
+        },
+      ],
+    });
+    render();
+  };
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    const { query, variables } = JSON.parse(init.body);
+    if (query.includes('MarketDailySnapshot')) {
+      requests.push('rates');
+      assert.deepEqual(variables.ids, [`1_${id}`]);
+      return Response.json({ data: { PositionDailyFlow: [], opening: [dailyMarketState], closing: [] } });
+    }
+    requests.push('flows');
+    return Response.json({
+      data: {
+        PositionDailyFlow: [
+          dailyFlow({
+            bucketStart: String(midnight),
+            firstActivityTimestamp: String(midnight),
+            lastActivityTimestamp: String(midnight),
+            closingSupplyShares: shares,
+          }),
+        ],
+      },
+    });
+  });
+  seed(yesterday - 4000000);
+  await query('user-transactions').fetch();
+  const idle = render();
+  assert.equal(idle.positions[0].earned, '2373782');
+  assert.equal(idle.positions[0].effectiveTime, 86400);
+  assert.equal(idle.positions[0].state.supplyAssets, '600000000');
+  assert.ok(idle.positions[0].actualApy > 0);
+  assert.deepEqual(requests, ['rates']);
+  seed(midnight);
+  await query('user-transactions').fetch();
+  const fresh = render();
+  assert.equal(fresh.positions[0].awaitingFirstDay, true);
+  assert.equal(fresh.positions[0].totalDeposits, '0');
+  assert.equal(fresh.positions[0].effectiveTime, 0);
+  assert.deepEqual(requests, ['rates', 'flows']);
+  assert.equal(query('blocks-at-timestamps'), undefined);
+  assert.equal(query('all-position-snapshots'), undefined);
+  assert.equal(fresh.isEarningsLoading, false);
+  assert.equal(fresh.earningsError, null);
+});
+
+test('full days count the opening midnight once and carry only verified supply shares across idle days', () => {
+  const { calculateEarningsFromSnapshot } = require('../src/utils/interest');
+  const { buildYesterdaySupplyBoundaries } = require('../src/utils/position-boundary-snapshots');
+  const { addresses } = require('@morpho-org/blue-sdk');
+  const positions = marketHints.map(({ market, chainId }) => ({
+    market: { ...market, irmAddress: addresses[chainId].adaptiveCurveIrm },
+    state: { supplyShares: '200000000' },
+    supplyHistory: { indexedSupplyShares: '200000000', lastSupplyActivityTimestamp: yesterday },
+  }));
+  const rate = { totalSupplyAssets: 1000n, totalSupplyShares: 1000000000n };
+  const rates = new Map([[`1_${id}`, { opening: rate, closing: rate, updated: true }]]);
+  const flow = {
+    ...dailyFlow(),
+    bucketStart: yesterday,
+    firstActivityTimestamp: yesterday,
+    lastActivityTimestamp: yesterday,
+    closingSupplyShares: '200000000',
+  };
+  const build = () => buildYesterdaySupplyBoundaries(positions, [flow], rates, yesterday);
+  assert.deepEqual(Object.keys(build().blocks), ['1']);
+  positions[0].state.supplyShares = '201000000';
+  assert.deepEqual(build().blocks, {});
+  const tx = (timestamp) => ({ type: 'MarketSupply', timestamp, data: { assets: '200' } });
+  const result = calculateEarningsFromSnapshot(203n, 0n, [tx(yesterday), tx(yesterday + 86400)], yesterday, yesterday + 86400, 'utc');
+  assert.equal(result.totalDeposits, 200n);
+  assert.equal(result.earned, 3n);
+  assert.equal(result.effectiveTime, 86400);
+});
+
 function dailyHistoryProbe(t, overrides = {}) {
-  const { usePositionEarningsHistory } = require('../src/hooks/queries/usePositionEarningsHistory');
+  const { useDailySupplyHistory, usePositionEarningsHistory } = require('../src/hooks/queries/usePositionEarningsHistory');
   const positions = marketHints.map(({ market }) => ({
     market,
     state: { supplyShares: '1', supplyAssets: '1110' },
@@ -1486,7 +1658,7 @@ function dailyHistoryProbe(t, overrides = {}) {
     waiting: false,
     ...overrides,
   };
-  const probe = observe(t, () => usePositionEarningsHistory(settings));
+  const probe = observe(t, () => usePositionEarningsHistory({ ...settings, supply: useDailySupplyHistory(settings) }));
   probe.render();
   const active = () =>
     probe.client

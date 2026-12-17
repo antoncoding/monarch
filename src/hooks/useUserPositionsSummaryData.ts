@@ -4,7 +4,7 @@ import { type SupportedNetworks, supportsHistoricalStateRead } from '@/utils/net
 import useUserPositions, { type UserPositionMarketHint } from './useUserPositions';
 import { useBlocksAtTimestamps } from './queries/useBlocksAtTimestamps';
 import { usePositionSnapshots } from './queries/usePositionSnapshots';
-import { usePositionEarningsHistory } from './queries/usePositionEarningsHistory';
+import { useDailySupplyHistory, usePositionEarningsHistory } from './queries/usePositionEarningsHistory';
 import { usePositionsWithEarnings, getPeriodTimestamp, type EarningsTimeRange } from './usePositionsWithEarnings';
 import { mergeUserTransactionsWithRecentCache, reconcileUserTransactionHistoryCache } from '@/utils/user-transaction-history-cache';
 import type { EarningsPeriod } from '@/stores/usePositionsFilters';
@@ -112,15 +112,20 @@ const useUserPositionsSummaryData = (
       positions?.some((position) => (Boolean(position.hasSupplyHistory) || hasActiveSupplyPosition(position)) && !position.supplyHistory),
     );
 
-  const startTargetTimestamps = useMemo(() => {
-    if (!enabled || isAllTime || (waitingForBalances && !requiresEndSnapshot)) return {};
-    return Object.fromEntries(uniqueChainIds.map((chainId) => [chainId, selectedRange.startTimestamp]));
-  }, [enabled, isAllTime, waitingForBalances, requiresEndSnapshot, selectedRange.startTimestamp, uniqueChainIds]);
-
-  const endTargetTimestamps = useMemo(() => {
-    if (!enabled || !requiresEndSnapshot) return {};
-    return Object.fromEntries(uniqueChainIds.map((chainId) => [chainId, selectedRange.endTimestamp]));
-  }, [enabled, requiresEndSnapshot, selectedRange.endTimestamp, uniqueChainIds]);
+  const request = {
+    user: isPlaceholderData ? undefined : activeUser,
+    positions,
+    chainIds: uniqueChainIds,
+    range: isAllTime || validatedCustomRange ? undefined : selectedRange,
+  };
+  const supply = useDailySupplyHistory(request, yesterday && !balanceError);
+  const { boundaries, waitingForRates } = supply;
+  const waitForSnapshots = yesterday
+    ? !positions.length || isPlaceholderData || waitingForRates
+    : waitingForBalances && !requiresEndSnapshot;
+  const snapshotChains = !enabled || isAllTime || waitForSnapshots ? [] : uniqueChainIds.filter((id) => !boundaries?.blocks[id]);
+  const startTargetTimestamps = Object.fromEntries(snapshotChains.map((id) => [id, selectedRange.startTimestamp]));
+  const endTargetTimestamps = requiresEndSnapshot ? Object.fromEntries(snapshotChains.map((id) => [id, selectedRange.endTimestamp])) : {};
 
   const {
     data: actualBlockData,
@@ -152,13 +157,15 @@ const useUserPositionsSummaryData = (
     }
 
     const boundaryTimestamps = Object.values(actualBlockData ?? {}).map((blockData) => blockData.timestamp);
+    if (boundaries) boundaryTimestamps.push(selectedRange.startTimestamp);
     return boundaryTimestamps.length > 0 ? Math.min(...boundaryTimestamps) : selectedRange.startTimestamp;
-  }, [actualBlockData, isAllTime, requiresFullAllTimeHistory, selectedRange.endTimestamp, selectedRange.startTimestamp]);
+  }, [actualBlockData, boundaries, isAllTime, requiresFullAllTimeHistory, selectedRange.endTimestamp, selectedRange.startTimestamp]);
 
   // The block lookup can move the boundary by a few seconds. Starting with
   // the provisional timestamp replays the whole history under a second key.
   // A failed lookup still falls back to the requested range above.
-  const waitingForHistoryStart = waitingForBalances || (!isAllTime && (isLoadingBlockTimestamps || isLoadingEndBlockTimestamps));
+  const waitingForHistoryStart =
+    waitingForBalances || waitingForRates || (!isAllTime && (isLoadingBlockTimestamps || isLoadingEndBlockTimestamps));
   const {
     data: txData,
     error: historyError,
@@ -167,12 +174,10 @@ const useUserPositionsSummaryData = (
     changesByMarket,
     amountsOnly,
   } = usePositionEarningsHistory({
-    user: activeUser,
-    positions,
-    chainIds: uniqueChainIds,
+    ...request,
+    supply,
     timestampGte: transactionTimestampGte,
     waiting: waitingForHistoryStart,
-    range: isAllTime || validatedCustomRange ? undefined : selectedRange,
     starts: actualBlockData,
     ends: endBlockData,
   });
@@ -224,7 +229,10 @@ const useUserPositionsSummaryData = (
 
   // An unavailable history cannot be interpreted as zero deposits. Preserve
   // balances but withhold earnings for any chain without a complete history.
-  const startBlockData = allTimeBoundary?.blockData ?? actualBlockData ?? {};
+  const startBlockData = useMemo(
+    () => allTimeBoundary?.blockData ?? { ...actualBlockData, ...boundaries?.blocks },
+    [allTimeBoundary, actualBlockData, boundaries],
+  );
   // A retained balance can predate a deposit already visible in history.
   // Fixed windows with two independent archive reads don't need a live balance.
   const staleChains = useMemo(
@@ -238,7 +246,10 @@ const useUserPositionsSummaryData = (
     for (const id of txData.failedChainIds ?? []) delete data[id];
     return data;
   }, [txData, historyError, startBlockData, staleChains]);
-  const startSnapshotsByChain = allTimeBoundary?.snapshotsByChain ?? allSnapshots ?? {};
+  const startSnapshotsByChain = useMemo(
+    () => allTimeBoundary?.snapshotsByChain ?? { ...allSnapshots, ...boundaries?.opening },
+    [allTimeBoundary, allSnapshots, boundaries],
+  );
 
   const {
     data: endSnapshots,
@@ -254,11 +265,13 @@ const useUserPositionsSummaryData = (
     historyReady: !!txData && !historyError,
   });
 
+  const endSnapshotsByChain = useMemo(() => ({ ...endSnapshots, ...boundaries?.closing }), [endSnapshots, boundaries]);
   const positionsWithEarnings = usePositionsWithEarnings(positions ?? [], mergedTransactions, startSnapshotsByChain, earningsBlockData, {
-    endSnapshotsByChain: endSnapshots ?? {},
+    endSnapshotsByChain,
     endBlockData: endBlockData ?? {},
     fallbackEndTimestamp: selectedRange.endTimestamp,
     requiresEndSnapshots: requiresEndSnapshot,
+    yesterday,
     useLifetimeHistory: isAllTime,
     changesByMarket,
     amountsOnly,
@@ -347,7 +360,7 @@ const useUserPositionsSummaryData = (
     refetch,
     loadingStates,
     actualBlockData: startBlockData,
-    endSnapshotsByChain: endSnapshots ?? {},
+    endSnapshotsByChain,
     earningsRangesByChain,
     snapshotsByChain: startSnapshotsByChain,
     transactions: mergedTransactions,

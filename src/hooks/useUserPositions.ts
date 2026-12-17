@@ -74,6 +74,7 @@ export const positionKeys = {
           const historyIdentity = history
             ? [
                 history.lastSupplyActivityTimestamp,
+                history.indexedSupplyShares,
                 history.lastSupplyActivityBlockNumber,
                 history.lastSupplyActivityLogIndex,
                 history.supplyAssetsPrincipal,

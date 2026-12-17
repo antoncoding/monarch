@@ -56,6 +56,7 @@ const getSupplyHistory = (position: MonarchUserPositionRow): SupplyPositionHisto
   }
 
   return {
+    indexedSupplyShares: position.supplyShares,
     firstSupplyTimestamp: Number(position.firstSupplyTimestamp),
     lastSupplyActivityTimestamp: Number(position.lastSupplyActivityTimestamp),
     lastSupplyActivityBlockNumber:

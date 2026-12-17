@@ -16,6 +16,7 @@ type UsePositionsWithEarningsOptions = {
   endBlockData?: Record<number, { block: number; timestamp: number }>;
   fallbackEndTimestamp?: number;
   requiresEndSnapshots?: boolean;
+  yesterday?: boolean;
   useLifetimeHistory?: boolean;
   changesByMarket?: Map<string, SupplyChange[]>;
   amountsOnly?: boolean;
@@ -107,10 +108,18 @@ export const usePositionsWithEarnings = (
               options.changesByMarket?.get(`${chainId}:${marketIdLower}`) ?? marketTxs,
               startTimestamp,
               endTimestamp,
+              chainData.block === 0 && options.requiresEndSnapshots ? 'utc' : 'block',
             );
 
       return {
         ...position,
+        awaitingFirstDay:
+          options.yesterday &&
+          hasActiveSupplyPosition(position) &&
+          pastSnapshot.supplyShares === '0' &&
+          endSnapshot?.supplyShares === '0' &&
+          earnings.totalDeposits === 0n &&
+          earnings.totalWithdraws === 0n,
         earned: earnings.earned.toString(),
         actualApy: options.amountsOnly ? 0 : earnings.apy,
         avgCapital: options.amountsOnly ? '0' : earnings.avgCapital.toString(),
@@ -129,6 +138,7 @@ export const usePositionsWithEarnings = (
     options.endBlockData,
     options.fallbackEndTimestamp,
     options.requiresEndSnapshots,
+    options.yesterday,
     options.useLifetimeHistory,
     options.changesByMarket,
     options.amountsOnly,

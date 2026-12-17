@@ -10,6 +10,7 @@ export type MarketParams = {
 };
 
 export type SupplyPositionHistory = {
+  indexedSupplyShares?: string;
   firstSupplyTimestamp: number;
   lastSupplyActivityTimestamp: number;
   lastSupplyActivityBlockNumber?: number;
@@ -36,6 +37,7 @@ export type MarketPosition = {
 };
 
 export type MarketPositionWithEarnings = MarketPosition & {
+  awaitingFirstDay?: boolean;
   earned: string;
   actualApy: number; // Historical APY for the period
   avgCapital: string; // Time-weighted average capital

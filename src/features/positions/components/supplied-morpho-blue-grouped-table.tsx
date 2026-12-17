@@ -1,9 +1,10 @@
 import { getPositionLoanDecimals, getGroupReportingDecimals } from '@/utils/markets';
 import { Fragment, useMemo, useState } from 'react';
 import { Tooltip } from '@/components/ui/tooltip';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { IconSwitch } from '@/components/ui/icon-switch';
 import { FilterRow, FilterSection } from '@/components/ui/filter-components';
-import { MixerHorizontalIcon } from '@radix-ui/react-icons';
+import { ClockIcon, MixerHorizontalIcon } from '@radix-ui/react-icons';
 import { RefetchIcon } from '@/components/ui/refetch-icon';
 import { motion, AnimatePresence } from 'framer-motion';
 import Image from 'next/image';
@@ -99,8 +100,50 @@ type SuppliedMarketPositionsTableProps = {
   actualBlockData: Record<number, { block: number; timestamp: number }>;
 };
 
+function FirstDayHint() {
+  const timeZone = useResolvedTimeZone();
+  const nextDay = new Date((Math.floor(Date.now() / 86_400_000) + 1) * 86_400_000);
+  const setPeriod = usePositionsFilters((s) => s.setPeriod);
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label="When will my earnings and rate appear?"
+          className="inline-flex h-8 items-center gap-1 rounded px-2 text-secondary hover:text-primary focus-visible:ring-2"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <span aria-hidden>—</span>
+          <ClockIcon aria-hidden />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        side="top"
+        collisionPadding={24}
+        className="max-w-[calc(100vw-24px)] text-sm"
+        aria-label="First day of earnings"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <p className="font-medium">Your deposit is active</p>
+        <p className="my-2 text-secondary">
+          You supplied during the current UTC day. Check back after {formatDateTimeInTimeZone(nextDay, timeZone)} for your daily earnings
+          and annualized rate.
+        </p>
+        <Button
+          size="xs"
+          variant="surface"
+          onClick={() => setPeriod('day')}
+        >
+          View last 24 hours
+        </Button>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 type InterestAccruedDisplayProps = {
   earnings: bigint;
+  awaitingFirstDay?: boolean;
   assetDecimals: number;
   assetSymbol: string;
   assetAddress: string;
@@ -114,6 +157,7 @@ type InterestAccruedDisplayProps = {
 
 function InterestAccruedDisplay({
   earnings,
+  awaitingFirstDay,
   assetDecimals,
   assetSymbol,
   assetAddress,
@@ -138,6 +182,7 @@ function InterestAccruedDisplay({
     );
   }
 
+  if (awaitingFirstDay) return <FirstDayHint />;
   if (earnings === 0n) {
     return <span className="font-medium">-</span>;
   }
@@ -402,7 +447,9 @@ function SuppliedMarketPositionsTable({
                       color="#f45f2d"
                       margin={3}
                     />
-                  ) : position.actualApy === 0 ? (
+                  ) : position.awaitingFirstDay ? (
+                    <FirstDayHint />
+                  ) : position.effectiveTime === 0 ? (
                     <span className="font-medium text-secondary">-</span>
                   ) : (
                     <Tooltip
@@ -425,6 +472,7 @@ function SuppliedMarketPositionsTable({
                 <div className="flex items-center justify-center gap-2">
                   <InterestAccruedDisplay
                     earnings={earned}
+                    awaitingFirstDay={position.awaitingFirstDay}
                     assetDecimals={getPositionLoanDecimals(position.market)}
                     assetSymbol={position.market.loanAsset.symbol}
                     assetAddress={position.market.loanAsset.address}
@@ -683,6 +731,9 @@ export function SuppliedMorphoBlueGroupedTable({
                 const isClosedSupplyGroup = groupedPosition.totalSupply === 0;
 
                 const earnings = getGroupedEarnings(groupedPosition);
+                const awaitingFirstDay =
+                  groupedPosition.markets.some((p) => p.awaitingFirstDay) &&
+                  groupedPosition.markets.every((p) => !p.effectiveTime && p.totalDeposits === '0' && p.totalWithdraws === '0');
 
                 return (
                   <Fragment key={rowKey}>
@@ -746,14 +797,14 @@ export function SuppliedMorphoBlueGroupedTable({
                       {/* Actual APY for period */}
                       <TableCell data-label={`${rateLabel} (${selectedPeriodLabel})`}>
                         <div className="flex items-center justify-center">
-                          {isClosedSupplyGroup ? (
-                            <span className="font-medium text-secondary">-</span>
-                          ) : isEarningsLoading ? (
+                          {isEarningsLoading ? (
                             <PulseLoader
                               size={4}
                               color="#f45f2d"
                               margin={3}
                             />
+                          ) : awaitingFirstDay ? (
+                            <FirstDayHint />
                           ) : groupedPosition.markets.some((position) => position.effectiveTime > 0) ? (
                             <Tooltip
                               content={
@@ -781,6 +832,7 @@ export function SuppliedMorphoBlueGroupedTable({
                         <div className="flex items-center justify-center gap-2">
                           <InterestAccruedDisplay
                             earnings={earnings}
+                            awaitingFirstDay={awaitingFirstDay}
                             assetDecimals={getGroupReportingDecimals(groupedPosition)}
                             assetSymbol={groupedPosition.loanAsset}
                             assetAddress={groupedPosition.loanAssetAddress}

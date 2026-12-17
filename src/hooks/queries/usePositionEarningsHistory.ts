@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { fetchPositionDailyFlows } from '@/data-sources/monarch-api/position-daily-flows';
+import { buildYesterdaySupplyBoundaries } from '@/utils/position-boundary-snapshots';
+import { fetchSupplyDays } from '@/data-sources/monarch-api/position-daily-flows';
 import { supportsHistoricalStateRead } from '@/utils/networks';
 import { paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { planSupplyHistory, supplyChangesForEarnings, supplyMarketKey, type SupplyChange } from '@/utils/position-earnings-history';
@@ -14,48 +15,59 @@ import type { EarningsTimeRange } from '../usePositionsWithEarnings';
 
 const EMPTY_HISTORY = emptyTransactionResponse();
 
-export function usePositionEarningsHistory({
-  user,
-  positions,
-  chainIds,
-  range,
-  starts,
-  ends,
-  timestampGte,
-  waiting,
-}: {
+type SupplyRequest = {
   user?: string;
   positions: MarketPosition[];
   chainIds: number[];
   range?: EarningsTimeRange;
-  starts?: Record<number, { timestamp: number }>;
-  ends?: Record<number, { timestamp: number }>;
-  timestampGte?: number;
-  waiting: boolean;
-}) {
+};
+
+export function useDailySupplyHistory({ user, positions, chainIds, range }: SupplyRequest, yesterday = false) {
   const enabled = !!user && positions.length > 0;
-  // Receipts need real transaction hashes to reconcile. Chains without
-  // historical state also need borrow and collateral events through now.
+  // Only chains with unreconciled receipts need the real transaction hashes.
   const eligible = useMemo(() => {
-    if (!range || !enabled || mergeUserTransactionsWithRecentCache({ userAddress: user, chainIds, apiTransactions: [] }).length > 0)
-      return [];
+    if (!range || !enabled) return [];
+    const receipts = mergeUserTransactionsWithRecentCache({ userAddress: user, chainIds, apiTransactions: [] });
     return chainIds.filter(
       (id) =>
-        supportsHistoricalStateRead(id) &&
+        !receipts.some((tx) => tx.chainId === id) &&
+        (yesterday || supportsHistoricalStateRead(id)) &&
         !positions.some(
           (p) => p.market.morphoBlue.chain.id === id && (p.hasSupplyHistory || hasActiveSupplyPosition(p)) && !p.supplyHistory,
         ),
     );
-  }, [range, enabled, user, chainIds, positions]);
+  }, [range, enabled, user, chainIds, positions, yesterday]);
   const markets = useMemo(() => [...new Set(positions.map((p) => p.market.uniqueKey.toLowerCase()))], [positions]);
   const startDay = Math.floor((range?.startTimestamp ?? 0) / 86_400) * 86_400;
   const endDay = Math.floor((range?.endTimestamp ?? 0) / 86_400) * 86_400;
   const useDaily = enabled && eligible.length > 0;
+  const indexed = useMemo(
+    () =>
+      yesterday
+        ? positions.filter(
+            (p) => eligible.includes(p.market.morphoBlue.chain.id) && p.supplyHistory?.indexedSupplyShares === p.state.supplyShares,
+          )
+        : [],
+    [eligible, positions, yesterday],
+  );
+  const ids = useMemo(
+    () =>
+      indexed
+        .filter(
+          (p) =>
+            (p.supplyHistory?.firstSupplyTimestamp ?? 0) < endDay &&
+            (hasActiveSupplyPosition(p) || (p.supplyHistory?.lastSupplyActivityTimestamp ?? 0) >= startDay),
+        )
+        .map((p) => `${p.market.morphoBlue.chain.id}_${p.market.uniqueKey.toLowerCase()}`)
+        .sort(),
+    [indexed, startDay, endDay],
+  );
   const daily = useQuery({
     // Share the transaction invalidation prefix, including after a deposit.
-    queryKey: ['user-transactions', 'daily', user, eligible, markets, startDay, endDay],
+    queryKey: ['user-transactions', 'daily', user, eligible, markets, startDay, endDay, ids],
     queryFn: ({ signal }) =>
-      fetchPositionDailyFlows({
+      fetchSupplyDays({
+        rateIds: ids,
         userAddress: user ?? '',
         chainIds: eligible,
         marketIds: markets,
@@ -70,19 +82,58 @@ export function usePositionEarningsHistory({
     gcTime: 5 * 60_000,
     refetchOnWindowFocus: false,
   });
+  const boundaries = useMemo(() => {
+    if (!indexed.length || !daily.data || daily.error) return undefined;
+    return buildYesterdaySupplyBoundaries(
+      positions.filter((p) => eligible.includes(p.market.morphoBlue.chain.id)),
+      daily.data.flows,
+      daily.data.rates,
+      startDay,
+    );
+  }, [daily.data, daily.error, eligible, indexed, positions, startDay]);
+  return { useDaily, daily, eligible, markets, boundaries, waitingForRates: indexed.length > 0 && daily.isLoading };
+}
+
+export function usePositionEarningsHistory({
+  user,
+  positions,
+  chainIds,
+  range,
+  supply,
+  starts,
+  ends,
+  timestampGte,
+  waiting,
+}: SupplyRequest & {
+  supply: ReturnType<typeof useDailySupplyHistory>;
+  starts?: Record<number, { timestamp: number }>;
+  ends?: Record<number, { timestamp: number }>;
+  timestampGte?: number;
+  waiting: boolean;
+}) {
+  const { daily, markets, useDaily, boundaries } = supply;
+  const eligible = useMemo(
+    () => supply.eligible.filter((id) => supportsHistoricalStateRead(id) || boundaries?.blocks[id]),
+    [supply.eligible, boundaries],
+  );
+  const enabled = !!user && positions.length > 0;
   const pending = waiting || (useDaily && daily.isLoading);
   const plan = useMemo(() => {
     if (!useDaily || !range || pending || daily.error || !daily.data) return null;
     const ranges = Object.fromEntries(
       eligible.map((id) => [
         id,
-        {
-          startTimestamp: starts?.[id]?.timestamp ?? range.startTimestamp,
-          endTimestamp: ends?.[id]?.timestamp ?? range.endTimestamp,
-        },
+        // Daily buckets include midnight at the start. RPC snapshots already
+        // include all events in their opening block, so their bounds are (start, end].
+        boundaries?.blocks[id]
+          ? { startTimestamp: range.startTimestamp - 1, endTimestamp: range.endTimestamp - 1 }
+          : {
+              startTimestamp: starts?.[id]?.timestamp ?? range.startTimestamp,
+              endTimestamp: ends?.[id]?.timestamp ?? range.endTimestamp,
+            },
       ]),
     );
-    const result = planSupplyHistory(daily.data, ranges);
+    const result = planSupplyHistory(daily.data.flows, ranges);
     // An empty day is legitimate unless the independent Position cursor
     // says there was supply activity in that window. Fall back to raw history.
     for (const p of positions) {
@@ -93,7 +144,7 @@ export function usePositionEarningsHistory({
       if (!rows?.some((row) => row.lastActivityTimestamp >= last)) return null;
     }
     return result;
-  }, [daily.data, daily.error, eligible, ends, pending, positions, range, starts, useDaily]);
+  }, [boundaries, daily.data, daily.error, eligible, ends, pending, positions, range, starts, useDaily]);
 
   const fullChains = useMemo(() => (plan ? chainIds.filter((id) => !eligible.includes(id)) : chainIds), [plan, chainIds, eligible]);
   const timed = plan?.timed ?? [];

@@ -100,8 +100,24 @@ export const envioUserPositionForMarketQuery = `
   }
 `;
 
-export const buildEnvioPositionDailyFlowsPageQuery = (afterCursor: boolean): string => `
+const dailySupplyFields = 'market_id bucketStart lastUpdate totalSupplyAssets totalSupplyShares totalBorrowAssets fee rateAtTarget';
+
+const dailySupplyStates = `
+    opening: MarketDailySnapshot(
+      where: {market_id: {_in: $ids}, bucketStart: {_lt: $startBucket}}
+      distinct_on: [market_id]
+      order_by: [{market_id: asc}, {bucketStart: desc}]
+      limit: $limit
+    ) { ${dailySupplyFields} }
+    closing: MarketDailySnapshot(
+      where: {market_id: {_in: $ids}, bucketStart: {_eq: $startBucket}}
+      limit: $limit
+    ) { ${dailySupplyFields} }
+`;
+
+export const buildEnvioPositionDailyFlowsPageQuery = (afterCursor: boolean, includeRates = false): string => `
   query EnvioPositionDailyFlowsPage(
+    ${includeRates ? '$ids: [String!]!' : ''}
     $user: String!
     $chainIds: [Int!]!
     $marketIds: [String!]!
@@ -110,6 +126,7 @@ export const buildEnvioPositionDailyFlowsPageQuery = (afterCursor: boolean): str
     $limit: Int!
     ${afterCursor ? '$cursorBucket: numeric! $cursorId: String!' : ''}
   ) {
+    ${includeRates ? dailySupplyStates : ''}
     PositionDailyFlow(
       where: {
         user: { _eq: $user }
@@ -134,6 +151,8 @@ export const buildEnvioPositionDailyFlowsPageQuery = (afterCursor: boolean): str
       bucketStart
       firstActivityTimestamp
       lastActivityTimestamp
+      openingSupplyShares
+      closingSupplyShares
       suppliedAssets
       withdrawnAssets
       netSupplyAssets

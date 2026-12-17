@@ -26,8 +26,13 @@ export function calculateEarningsFromSnapshot(
   transactions: SupplyChange[],
   start: number,
   end: number = Math.floor(Date.now() / 1000),
+  bounds: 'block' | 'utc' = 'block',
 ): EarningsCalculation {
-  const txsWithinPeriod = filterTransactionsInPeriod(transactions, start, end).sort((a, b) => a.timestamp - b.timestamp);
+  const txsWithinPeriod = (
+    bounds === 'utc'
+      ? transactions.filter((tx) => tx.timestamp >= start && tx.timestamp < end)
+      : filterTransactionsInPeriod(transactions, start, end)
+  ).sort((a, b) => a.timestamp - b.timestamp);
 
   const depositsAfter = txsWithinPeriod
     .filter((tx) => tx.type === UserTxTypes.MarketSupply)
