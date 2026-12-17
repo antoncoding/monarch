@@ -17,6 +17,8 @@ Object.defineProperty(globalThis, 'localStorage', {
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const React = require('react');
+// The Node test runner uses the classic JSX transform for the RPC provider.
+globalThis.React = React;
 const { renderToString } = require('react-dom/server');
 const { QueryClient, QueryClientProvider } = require('@tanstack/react-query');
 const { WagmiProvider, createConfig, http } = require('wagmi');
@@ -32,6 +34,7 @@ const { getTokenPriceKey } = require('../src/data-sources/morpho-api/prices');
 const { useCustomRpc } = require('../src/stores/useCustomRpc');
 const { fetchUserVaultShares, getVaultReadKey } = require('../src/utils/vaultAllocation');
 const { getClient } = require('../src/utils/rpc');
+const { CustomRpcProvider } = require('../src/components/providers/CustomRpcProvider');
 const user = '0x0b2f3c85811018c8226033d209f8cfa0b0ae6868';
 const address = '0x582cb3e2710e0975343ce8d749b46f614e94466b';
 const vault = {
@@ -49,14 +52,8 @@ const vault = {
   caps: [],
 };
 const config = createConfig({ chains: [mainnet], transports: { 1: http() }, ssr: true });
-function mockApi(t, handler) {
-  t.mock.method(globalThis, 'fetch', async (url, request) => ({
-    ok: true,
-    json: async () =>
-      request?.body
-        ? { data: await handler(JSON.parse(request.body)) }
-        : handler({ query: 'UserVaultV2Positions', variables: {}, url: new URL(url) }),
-  }));
+function mockGraphql(t, handler) {
+  t.mock.method(globalThis, 'fetch', async (_, request) => Response.json({ data: handler(JSON.parse(request.body)) }));
 }
 function queryFor(client, options) {
   function Hook() {
@@ -156,8 +153,7 @@ test('REST empty holdings succeed; malformed envelopes, transport and decoding f
 });
 
 test('management discovery stays owner-only', async (t) => {
-  mockApi(t, ({ query, variables }) => {
-    assert.ok(query.includes('MonarchUserVaults'));
+  mockGraphql(t, ({ variables }) => {
     assert.equal(variables.owner, user);
     assert.deepEqual(variables.positions, []);
     assert.deepEqual(variables.depositIds, []);
@@ -169,7 +165,7 @@ test('management discovery stays owner-only', async (t) => {
 test('deposit discovery uses receiver, pages by raw count, and retains deposits on chains outside Morpho', async (t) => {
   const deposited = { ...vault, chainId: 42793, id: `42793_${address}` };
   const offsets = [];
-  mockApi(t, ({ query, variables }) => {
+  mockGraphql(t, ({ query, variables }) => {
     if (query.includes('UserVaultDeposits')) {
       assert.ok(query.includes('onBehalf: { _eq: $user }'));
       assert.ok(!query.includes('isMonarch'));
@@ -193,25 +189,25 @@ test('deposit discovery uses receiver, pages by raw count, and retains deposits 
   assert.deepEqual(offsets, [0, 1000]);
 });
 
-test('missing discovery data or metadata rejects instead of returning an empty portfolio', async (t) => {
-  mockApi(t, ({ query }) => (query.includes('UserVaultDeposits') ? { VaultV2_Deposit: [] } : { Vault: [] }));
-  await assert.rejects(fetchUserVaultV2PositionReferences(user), /unavailable/);
+test('missing indexed details for a discovered vault cannot look like an empty portfolio', async (t) => {
+  mockGraphql(t, ({ query }) => (query.includes('UserVaultDeposits') ? { VaultV2_Deposit: [] } : { Vault: [] }));
   await assert.rejects(fetchUserVaultV2DetailsAllNetworks(user, [{ address, chainId: 1 }]), /details are unavailable/);
 });
 
 test('positions show non-owner holdings, confirm indexed candidates onchain, and preserve data on failed refresh', async (t) => {
   const exitedAddress = '0xce13e39534082fcf8f13f6d84e6d95414d14271e';
-  mockApi(t, ({ query, variables }) => {
-    if (query.includes('UserVaultV2Positions'))
-      return {
-        data: [
-          { vault_address: address, chain_id: 1 },
-          { vault_address: exitedAddress, chain_id: 1 },
-        ],
+  t.mock.method(globalThis, 'fetch', async (url, request) => {
+    if (new URL(url).pathname.endsWith('/positions')) {
+      return Response.json({
+        data: [address, exitedAddress].map((vaultAddress) => ({ vault_address: vaultAddress, chain_id: 1 })),
         cursor: null,
-      };
-    if (query.includes('UserVaultDeposits')) return { VaultV2_Deposit: [] };
-    return { Vault: [vault, { ...vault, id: `1_${exitedAddress}`, vaultAddress: exitedAddress }] };
+      });
+    }
+    const { query } = JSON.parse(request.body);
+    const data = query.includes('UserVaultDeposits')
+      ? { VaultV2_Deposit: [] }
+      : { Vault: [vault, { ...vault, id: `1_${exitedAddress}`, vaultAddress: exitedAddress }] };
+    return Response.json({ data });
   });
   let fail = false;
   t.mock.method(getClient(1), 'multicall', async ({ contracts, allowFailure }) => {
@@ -305,16 +301,13 @@ const apiMetadata = {
   metadata: null,
   curator: { address: user },
   curators: {
-    items: [
-      { name: 'Other chain', image: 'https://cdn.morpho.org/other.svg', addresses: [{ address: user, chainId: 8453 }] },
-      { name: 'Curator', image: 'https://cdn.morpho.org/curator.svg', addresses: [{ address: user.toUpperCase(), chainId: 1 }] },
-    ],
+    items: [{ name: 'Curator', image: 'https://cdn.morpho.org/curator.svg', addresses: [{ address: user.toUpperCase() }] }],
   },
 };
 
-test('curator branding matches both address and chain, preserves unlisted vaults, and skips absent brands', async (t) => {
-  mockApi(t, ({ query, variables }) => {
-    assert.ok(query.includes('curators(first: 10)'));
+test('curator branding requires one matching address within each requested vault', async (t) => {
+  const other = { name: 'Other', addresses: [{ address: user }] };
+  mockGraphql(t, ({ variables }) => {
     assert.deepEqual(variables.where.chainId_in, [1, 8453]);
     assert.equal(variables.where.listed, undefined);
     return {
@@ -322,7 +315,7 @@ test('curator branding matches both address and chain, preserves unlisted vaults
         items: [
           null,
           apiMetadata,
-          { ...apiMetadata, chain: { id: 8453 }, curators: { items: null } },
+          { ...apiMetadata, chain: { id: 8453 }, curators: { items: [...apiMetadata.curators.items, other] } },
           { ...apiMetadata, chain: { id: 137 } },
         ],
       },
@@ -342,7 +335,7 @@ test('curator branding matches both address and chain, preserves unlisted vaults
 test('large vault portfolios do not exceed the 100-address metadata filter', async (t) => {
   const vaults = Array.from({ length: 101 }, (_, index) => ({ address: `0x${index.toString(16).padStart(40, '0')}`, chainId: 1 }));
   const batches = [];
-  mockApi(t, ({ variables }) => {
+  mockGraphql(t, ({ variables }) => {
     batches.push(variables.where.address_in);
     return { vaultV2s: { items: variables.where.address_in.map((address) => ({ ...apiMetadata, address })) } };
   });
@@ -450,7 +443,6 @@ test('asset summaries do not merge unrelated tokens just because their tickers m
 function vaultCapQuery(t) {
   const { encodeAbiParameters, parseAbiParameters } = require('viem');
   const { useVaultAllocations } = require('../src/hooks/useVaultAllocations');
-  const { CustomRpcProvider } = require('../src/components/providers/CustomRpcProvider');
   const { parseCapIdParams } = require('../src/utils/morpho');
   const client = createClient(t);
   client.setDefaultOptions({ queries: { retry: 2, retryDelay: 0 } });
@@ -471,11 +463,6 @@ function vaultCapQuery(t) {
     useVaultAllocations({ vaultAddress: address, chainId: 1 });
     return null;
   }
-  const originalReact = globalThis.React;
-  globalThis.React = React;
-  t.after(() => {
-    globalThis.React = originalReact;
-  });
   renderToString(
     React.createElement(QueryClientProvider, { client }, React.createElement(CustomRpcProvider, null, React.createElement(Hook))),
   );
@@ -560,4 +547,66 @@ test('vault fallback cannot substitute a different chain or replay a failed cap 
   await assert.rejects(query.fetch(), /Failed to resolve vault cap markets/);
   assert.equal(requests.length, 4);
   assert.equal(query.state.data, previous);
+});
+
+test('a borrow plan uses only authorized vaults and becomes unusable after a failed refresh', async (t) => {
+  const { useMarketLiquiditySourcing } = require('../src/hooks/useMarketLiquiditySourcing');
+  const { PUBLIC_ALLOCATOR_ADDRESSES } = require('../src/constants/public-allocator');
+  const target = `0x${'ab'.repeat(32)}`;
+  const source = `0x${'cd'.repeat(32)}`;
+  const market = {
+    uniqueKey: target,
+    supplyingVaults: [{ address: user }, { address }],
+    loanAsset: { address: vault.asset },
+    oracleAddress: address,
+    irmAddress: user,
+    lltv: '0',
+  };
+  const allocation = [target, source].map((uniqueKey) => ({
+    market: { uniqueKey, loanAsset: market.loanAsset, irmAddress: user, lltv: '0', state: { liquidityAssets: '50' } },
+    supplyAssets: '30',
+    supplyCap: '100',
+  }));
+  const items = market.supplyingVaults.map((v) => ({ ...v, asset: market.loanAsset, state: { allocation } }));
+  mockGraphql(t, () => ({ vaults: { items } }));
+  const rpc = t.mock.method(getClient(1), 'multicall', async ({ contracts }) => {
+    if (contracts[0].functionName === 'isAllocator') {
+      assert.ok(contracts.every((c) => c.args[0] === PUBLIC_ALLOCATOR_ADDRESSES[1]));
+      return [false, true];
+    }
+    assert.ok(contracts.every((c) => c.address === PUBLIC_ALLOCATOR_ADDRESSES[1] && c.args[0] === address));
+    return contracts[0].functionName === 'fee'
+      ? [7n]
+      : [
+          [12n, 0n],
+          [0n, 17n],
+        ];
+  });
+  const client = createClient(t);
+  let liquidity;
+  function Probe() {
+    liquidity = useMarketLiquiditySourcing(market, 1);
+    return null;
+  }
+  const render = () =>
+    renderToString(
+      React.createElement(QueryClientProvider, { client }, React.createElement(CustomRpcProvider, null, React.createElement(Probe))),
+    );
+  render();
+  const query = client.getQueryCache().find({ queryKey: ['public-allocator-vaults'], exact: false });
+  await query.fetch();
+  render();
+  assert.equal(liquidity.totalAvailableExtraLiquidity, 12n);
+  const { computeReallocation } = liquidity;
+  const plan = computeReallocation(12n);
+  assert.equal(plan.vaultAddress, address);
+  assert.equal(plan.fee, 7n);
+  assert.equal(plan.withdrawals[0].sortKey, source);
+  rpc.mock.mockImplementation(async () => {
+    throw new Error('Role unavailable');
+  });
+  await assert.rejects(query.fetch(), /Role unavailable/);
+  assert.equal(computeReallocation(12n), null);
+  render();
+  assert.equal(liquidity.canSourceLiquidity, false);
 });

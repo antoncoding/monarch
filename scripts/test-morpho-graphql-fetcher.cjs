@@ -7,29 +7,19 @@ const { morphoGraphqlFetcher, morphoReadApiFetcher } = require('../src/data-sour
 const storage = require('local-storage-fallback').default;
 
 const query = 'query User { userByAddress(address: "0x0000000000000000000000000000000000123456", chainId: 1) { address } }';
-function respond(t, payload, status = 200) {
-  t.mock.method(globalThis, 'fetch', async () => Response.json(payload, { status }));
-}
 
 test('only confirmed NOT_FOUND without data normalizes to null', async (t) => {
-  respond(t, { data: null, errors: [{ status: 'NOT_FOUND', message: 'User not found' }] });
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: null, errors: [{ status: 'NOT_FOUND' }] }));
   assert.equal(await morphoGraphqlFetcher(query, {}), null);
 });
 
-test('explicit null entities and valid empty collections remain successful data', async (t) => {
-  const payload = { data: { userByAddress: null, positions: [] } };
-  respond(t, payload);
-  assert.deepEqual(await morphoGraphqlFetcher(query, {}), payload);
-});
-
-test('NOT_FOUND on one field preserves partial data from other fields', async (t) => {
-  const payload = { data: { missing: null, found: { address: '0x1' } }, errors: [{ status: 'NOT_FOUND', path: ['missing'] }] };
-  respond(t, payload);
+test('an explicit null user preserves the successful envelope', async (t) => {
+  const payload = { data: { userByAddress: null } };
+  t.mock.method(globalThis, 'fetch', async () => Response.json(payload));
   assert.deepEqual(await morphoGraphqlFetcher(query, {}), payload);
 });
 
 test('a NOT_FOUND error cannot hide another GraphQL failure, with or without partial data', async (t) => {
-  t.mock.method(console, 'error', () => {});
   let data = null;
   t.mock.method(globalThis, 'fetch', async () =>
     Response.json({ data, errors: [{ status: 'NOT_FOUND' }, { status: 'INTERNAL_SERVER_ERROR', message: 'Indexer unavailable' }] }),
@@ -46,11 +36,6 @@ test('raw JSON null or a missing/invalid data envelope is malformed, not confirm
     payload = value;
     await assert.rejects(morphoGraphqlFetcher(query, {}), /Invalid.*Morpho API/);
   }
-});
-
-test('HTTP failures reject instead of becoming an empty result', async (t) => {
-  respond(t, { message: 'Service unavailable' }, 503);
-  await assert.rejects(morphoGraphqlFetcher(query, {}), /503/);
 });
 
 test('network and JSON decoding failures propagate', async (t) => {

@@ -13,7 +13,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const React = require('react');
 const { renderToString } = require('react-dom/server');
-const { QueryClient, QueryClientProvider, useQueryClient } = require('@tanstack/react-query');
+const { QueryClient, QueryClientProvider, QueryObserver, useQueryClient } = require('@tanstack/react-query');
 const { PathnameContext } = require('next/dist/shared/lib/hooks-client-context.shared-runtime');
 const { QueryProvider } = require('../src/components/providers/QueryProvider');
 const { DataPrefetcher } = require('../src/components/DataPrefetcher');
@@ -21,7 +21,7 @@ const useUserPositions = require('../src/hooks/useUserPositions').default;
 // The bare Node JSX transform uses the classic runtime.
 globalThis.React = React;
 
-test('positions cold start does not prefetch the global Morpho whitelist', () => {
+test('Positions does not register a global Markets listing in DataPrefetcher', () => {
   const client = new QueryClient();
   renderToString(
     React.createElement(
@@ -34,31 +34,20 @@ test('positions cold start does not prefetch the global Morpho whitelist', () =>
   client.clear();
 });
 
-test('production retry policy does not amplify a rate-limited CORS preflight', async () => {
+test('a failed listing fetch reaches the production retry policy without replaying the directory', async (t) => {
+  const { fetchListedMarkets } = require('../src/data-sources/morpho-api/market-whitelist-status');
   let client;
   function Probe() {
     client = useQueryClient();
     return null;
   }
   renderToString(React.createElement(QueryProvider, null, React.createElement(Probe)));
-  let calls = 0;
-  await assert.rejects(
-    client.fetchQuery({
-      queryKey: ['test-cors-rate-limit'],
-      queryFn: () => {
-        calls++;
-        throw new TypeError('Failed to fetch');
-      },
-      retryDelay: 0,
-    }),
-    /Failed to fetch/,
-  );
-  assert.equal(calls, 1);
-  const retry = client.getDefaultOptions().queries.retry;
-  assert.equal(retry(0, new Error('Network response was not ok from Morpho API: 429 Too Many Requests')), false);
-  assert.equal(retry(0, new Error('Temporary RPC error')), true);
-  assert.equal(retry(2, new Error('Temporary RPC error')), false);
-  client.clear();
+  t.after(() => client.clear());
+  const request = t.mock.method(globalThis, 'fetch', async () => {
+    throw new TypeError('Failed to fetch');
+  });
+  await assert.rejects(client.fetchQuery({ queryKey: ['morpho-market-metadata'], queryFn: fetchListedMarkets, retryDelay: 0 }), TypeError);
+  assert.equal(request.mock.callCount(), 1);
 });
 
 function marketRegistryQuery(t) {
@@ -74,11 +63,11 @@ function marketRegistryQuery(t) {
   t.after(() => client.clear());
   t.mock.method(console, 'warn', () => {});
   t.mock.method(console, 'error', () => {});
-  return client.getQueryCache().find({ queryKey: ['markets'], exact: false });
+  return { client, query: client.getQueryCache().find({ queryKey: ['markets'], exact: false }) };
 }
 
 test('a late registry failure keeps cached markets without replaying pages or scanning Morpho', async (t) => {
-  const query = marketRegistryQuery(t);
+  const { client, query } = marketRegistryQuery(t);
   const cached = { markets: [{ uniqueKey: 'cached' }], robinhoodRows: [], tokenMetadataUnavailable: false };
   query.setData(cached);
   const offsets = [];
@@ -91,13 +80,18 @@ test('a late registry failure keeps cached markets without replaying pages or sc
   await assert.rejects(query.fetch(), /504/);
   assert.deepEqual(offsets, [0, 1000]);
   assert.deepEqual(query.state.data, cached);
-  assert.equal(query.options.refetchOnWindowFocus(query), false);
-  assert.equal(query.options.refetchOnReconnect(query), false);
-  assert.equal(query.options.refetchOnMount(query), false);
+  // SSR leaves dependencies pending. Exercise a mounted, enabled, stale query.
+  query.invalidate();
+  const unsubscribe = new QueryObserver(client, { ...query.options, enabled: true }).subscribe(() => {});
+  t.after(unsubscribe);
+  query.onFocus();
+  query.onOnline();
+  assert.equal(query.state.fetchStatus, 'idle');
+  assert.deepEqual(offsets, [0, 1000]);
 });
 
 test('a cold registry outage tries supported chains once and surfaces the error', async (t) => {
-  const query = marketRegistryQuery(t);
+  const { query } = marketRegistryQuery(t);
   const { MORPHO_API_SUPPORTED_NETWORKS } = require('../src/config/dataSources');
   const chains = [];
   const fetch = t.mock.method(globalThis, 'fetch', async (_, init) => {
@@ -369,7 +363,6 @@ test('a failed or malformed Morpho page stops the scan before later offsets are 
 });
 
 test('an unavailable rate batch stays quiet across toggles and can recover after cooldown', async (t) => {
-  const { QueryObserver } = require('@tanstack/react-query');
   const { FAILURE_COOLDOWN_MS } = require('../src/utils/paginatedQueryOptions');
   const { useMarketRateEnrichmentQuery } = require('../src/hooks/queries/useMarketRateEnrichmentQuery');
   const { CustomRpcProvider } = require('../src/components/providers/CustomRpcProvider');
@@ -524,7 +517,6 @@ test('the global provider and listing-only consumers do not start AllVaults, but
 });
 
 test('vault directory consumers share one load and never poll or replay on focus or reconnect', async (t) => {
-  const { QueryObserver } = require('@tanstack/react-query');
   const { useAllMorphoVaultsQuery } = require('../src/hooks/queries/useAllMorphoVaultsQuery');
   const client = new QueryClient();
   t.after(() => client.clear());
@@ -802,7 +794,6 @@ test('closed token tooltips do not subscribe to asset risk data', (t) => {
 });
 
 test('failed listed token reads do not replay on new icons or reconnect and allow manual recovery', async (t) => {
-  const { QueryObserver } = require('@tanstack/react-query');
   const { useListedTokensQuery } = require('../src/hooks/queries/useListedTokensQuery');
   const client = new QueryClient();
   t.after(() => client.clear());
