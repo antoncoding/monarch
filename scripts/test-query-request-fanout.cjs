@@ -30,7 +30,6 @@ const row = { chain_id: 1, market_id: id, collateral_assets: '0', supply_shares:
 
 const { CustomRpcProvider } = require('../src/components/providers/CustomRpcProvider');
 const useSummary = require('../src/hooks/useUserPositionsSummaryData').default;
-const { usePublicAllocatorVaults } = require('../src/hooks/usePublicAllocatorVaults');
 
 // The bare Node JSX transform uses the classic runtime.
 globalThis.React = React;
@@ -281,30 +280,33 @@ test('targeted position shells use the same selector cap and exclude unsupported
   );
 });
 
-test('a failed or malformed Morpho page stops the scan before later offsets are sent', async (t) => {
+test('a failed or malformed Morpho page stops the scan before later offsets or cursors are sent', async (t) => {
   const { fetchMorphoMarkets } = require('../src/data-sources/morpho-api/market');
-  const { fetchMorphoUserPositionMarketsForNetworks } = require('../src/data-sources/morpho-api/positions');
   const skips = [];
-  t.mock.method(globalThis, 'fetch', async (_, init) => {
+  const cursors = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (!init.body) {
+      const cursor = new URL(url).searchParams.get('cursor');
+      cursors.push(cursor);
+      if (cursor) return new Response(null, { status: 503 });
+      return Response.json({ data: [row], cursor: 'next' });
+    }
     const {
-      query,
       variables: { first, skip },
     } = JSON.parse(init.body);
     skips.push(skip);
-    const positions = query.includes('getUserPositionMarkets');
-    if (positions && skip) return new Response(null, { status: 503 });
     const items = skip ? null : new Array(first).fill(null);
-    return Response.json({ data: { [positions ? 'marketPositions' : 'markets']: { items, pageInfo: { countTotal: 1851 } } } });
+    return Response.json({ data: { markets: { items, pageInfo: { countTotal: 1851 } } } });
   });
   await assert.rejects(fetchMorphoMarkets(1), /Incomplete/);
-  await assert.rejects(fetchMorphoUserPositionMarketsForNetworks('0x123', [1, 8453]), /503/);
-  assert.deepEqual(skips, [0, 500, 0, 500]);
+  await assert.rejects(fetchMorphoUserPositionMarketsForNetworks(userAddress, [1, 8453]), /503/);
+  assert.deepEqual(skips, [0, 500]);
+  assert.deepEqual(cursors, [null, 'next']);
 });
 
 test('an unavailable rate batch stays quiet across toggles and can recover after cooldown', async (t) => {
   const { FAILURE_COOLDOWN_MS } = require('../src/utils/paginatedQueryOptions');
   const { useMarketRateEnrichmentQuery } = require('../src/hooks/queries/useMarketRateEnrichmentQuery');
-  const { CustomRpcProvider } = require('../src/components/providers/CustomRpcProvider');
   const client = new QueryClient();
   t.after(() => client.clear());
   t.mock.method(console, 'warn', () => {});
@@ -375,7 +377,8 @@ test('a queued Morpho read gets its full timeout after admission', async (t) => 
     init.signal.throwIfAborted();
     return Response.json({ data: { value: 1 } });
   });
-  await Promise.all([1, 2, 3].map((i) => morphoGraphqlFetcher('query Rate { value }', { i }, { timeoutMs: 50 })));
+  const responses = await Promise.all([1, 2, 3].map((i) => morphoGraphqlFetcher('query Rate { value }', { i }, { timeoutMs: 50 })));
+  assert.ok(responses.every((r) => r.data.value === 1));
   assert.equal(calls.mock.callCount(), 3);
 });
 
@@ -388,9 +391,15 @@ test('listed market refresh follows cursors and keeps unavailable chains distinc
     assert.equal(params.get('listed'), 'true');
     cursors.push(params.get('cursor'));
     return Response.json(
-      urls.length === 1
-        ? { data: [null, row, { ...row, chain_id: 10 }], cursor: 'opaque/+=' }
-        : { data: [row, { ...row, chain_id: 8453, borrow_shares: '1' }], cursor: null },
+      params.has('cursor')
+        ? { data: [{ chain_id: 1, market_id: id }], cursor: null }
+        : {
+            data: [
+              { chain_id: 8453, market_id: null },
+              { chain_id: 42793, market_id: id },
+            ],
+            cursor: 'opaque/+',
+          },
     );
   });
   const result = await fetchListedMarkets();
@@ -400,6 +409,8 @@ test('listed market refresh follows cursors and keeps unavailable chains distinc
   assert.ok(!result.some((r) => r.network === 8453 || r.network === 42793));
   fetch.mock.mockImplementation(async () => Response.json({ data: [], cursor: 'repeat' }));
   await assert.rejects(fetchListedMarkets(), /did not advance/);
+  fetch.mock.mockImplementation(async () => Response.json({ data: [] }));
+  await assert.rejects(fetchListedMarkets(), /unavailable/);
 });
 
 test('vault directory consumers share one load and skip stale focus and reconnect', async (t) => {
@@ -454,10 +465,14 @@ test('the existing vault catalog supplies zero-balance relationships with one re
     const empty = { ...vault, chain: { id: 10 }, state: { totalAssets: '0', allocation: [] } };
     return Response.json({ data: { vaults: { items: [null, vault, unknown, empty], pageInfo: { countTotal: 4 } } } });
   });
+  assert.deepEqual(
+    (await fetchAllMorphoVaults()).map((vault) => vault.marketIds),
+    [[id], null, []],
+  );
+  assert.equal(get.mock.callCount(), 1);
 });
 
 test('price refresh packs per-chain filters into one call and discards obsolete queued work', async (t) => {
-  const { fetchTokenPrices, getTokenPriceKey } = require('../src/data-sources/morpho-api/prices');
   const address = `0x${'cd'.repeat(20)}`;
   const tokens = [1, 8453, 42793, 1].map((chainId) => ({ chainId, address }));
   const get = t.mock.method(globalThis, 'fetch', async (_, init) => {
@@ -466,8 +481,8 @@ test('price refresh packs per-chain filters into one call and discards obsolete 
     return Response.json({ data: { p0: { items: [null, { address, chain: { id: 1 }, price: { usd: 0.9 } }] }, p1: { items: [] } } });
   });
   const c = new AbortController();
-  const read = fetchTokenPrices(tokens);
-  const obsolete = fetchTokenPrices(tokens, c.signal);
+  const read = fetchMissingPrices(tokens);
+  const obsolete = fetchMissingPrices(tokens, c.signal);
   c.abort();
   const failed = assert.rejects(obsolete, { name: 'AbortError' });
   assert.deepEqual(await read, new Map([[getTokenPriceKey(address, 1), 0.9]]));
@@ -476,14 +491,13 @@ test('price refresh packs per-chain filters into one call and discards obsolete 
 });
 
 test('a not-found price alias retains other chains, but missing data is unavailable', async (t) => {
-  const { fetchTokenPrices, getTokenPriceKey } = require('../src/data-sources/morpho-api/prices');
   const address = `0x${'ab'.repeat(20)}`;
   const tokens = [1, 8453].map((chainId) => ({ chainId, address }));
   const data = { p0: null, p1: { items: [{ address, chain: { id: 8453 }, price: { usd: 2 } }] } };
   const get = t.mock.method(globalThis, 'fetch', async () => Response.json({ data, errors: [{ status: 'NOT_FOUND', path: ['p0'] }] }));
-  assert.deepEqual(await fetchTokenPrices(tokens), new Map([[getTokenPriceKey(address, 8453), 2]]));
+  assert.deepEqual(await fetchMissingPrices(tokens), new Map([[getTokenPriceKey(address, 8453), 2]]));
   get.mock.mockImplementation(async () => Response.json({ data }));
-  await assert.rejects(fetchTokenPrices(tokens), /unavailable/);
+  await assert.rejects(fetchMissingPrices(tokens), /unavailable/);
 });
 
 const discoveryUser = '0x1111111111111111111111111111111111111111';
@@ -505,11 +519,11 @@ test('an outage during position discovery does not replay both providers across 
   const query = positionDiscovery(t);
   const calls = [];
   const request = t.mock.method(globalThis, 'fetch', async (_, init) => {
-    calls.push(JSON.parse(init.body).query.match(/query (\w+)/)[1]);
+    calls.push(init.body ? JSON.parse(init.body).query.match(/query (\w+)/)[1] : 'Blue REST');
     return new Response(null, { status: 503 });
   });
   await assert.rejects(query.fetch(), /503/);
-  assert.deepEqual(calls, ['EnvioUserPositionsPage', 'getUserPositionMarkets']);
+  assert.deepEqual(calls, ['EnvioUserPositionsPage', 'Blue REST']);
   assert.equal(query.state.data, undefined);
 
   const { useUserMarketsCacheStore } = require('../src/stores/useUserMarketsCache');
@@ -527,68 +541,133 @@ test('an outage during position discovery does not replay both providers across 
   assert.equal(request.mock.callCount(), 5);
 });
 
-test('a blocked Morpho preflight still allows independent Monarch history to recover exited positions', async (t) => {
+test('unavailable Morpho REST still allows a single indexed history to recover exited positions', async (t) => {
   const query = positionDiscovery(t, [1, 8453]);
-  const id = `0x${'e'.repeat(64)}`;
   const request = t.mock.method(globalThis, 'fetch', async (_, init) => {
+    if (!init.body) throw new TypeError('Failed to fetch');
     const { query: operation, variables } = JSON.parse(init.body);
     if (operation.includes('EnvioUserPositionsPage')) return Response.json({ errors: [{ message: 'Position unavailable' }] });
-    if (operation.includes('EnvioUserTransactionsPage')) {
-      const event = { id: `${variables.chainId}_123_1`, txHash: id, market_id: id, assets: '5', timestamp: 123 };
-      return Response.json({ data: { withdraws: [event] } });
-    }
-    throw new TypeError('Failed to fetch');
+    assert.match(operation, /EnvioUserTransactionsPage/);
+    assert.deepEqual(variables.chainIds, [1, 8453]);
+    const withdraws = variables.chainIds.map((chainId) => ({
+      chainId,
+      id: `${chainId}_123_1`,
+      txHash: id,
+      market_id: id,
+      assets: '5',
+      timestamp: 123,
+    }));
+    return Response.json({
+      data: { supplies: [], withdraws, borrows: [], repays: [], supplyCollateral: [], withdrawCollateral: [], liquidations: [] },
+    });
   });
   const { finalMarketKeys, sourceError } = await query.fetch();
-  assert.deepEqual(
-    finalMarketKeys.map((market) => [market.chainId, market.marketUniqueKey, market.hasSupplyHistory]),
-    [
-      [1, id, true],
-      [8453, id, true],
-    ],
-  );
+  assert.deepEqual(finalMarketKeys.map((market) => [market.chainId, market.marketUniqueKey, market.hasSupplyHistory]).sort(), [
+    [1, id, true],
+    [8453, id, true],
+  ]);
   assert.ok(sourceError instanceof TypeError);
-  assert.equal(request.mock.callCount(), 4);
+  assert.equal(request.mock.callCount(), 3);
 });
 
 test('an empty active market list cannot hide unavailable position history', async (t) => {
   const query = positionDiscovery(t, [1]);
   t.mock.method(globalThis, 'fetch', async (_, init) => {
-    if (JSON.parse(init.body).query.includes('getUserPositionMarkets')) {
-      return Response.json({ data: { marketPositions: { items: [], pageInfo: { countTotal: 0 } } } });
-    }
+    if (!init.body) return Response.json({ data: [], cursor: null });
     return new Response(null, { status: 503 });
   });
   await assert.rejects(query.fetch(), /503/);
 });
 
-test('a chain-specific position error preserves results on healthy chains', async (t) => {
-  const query = positionDiscovery(t, [1, 8453, 137, 10], false);
-  const market = { uniqueKey: `0x${'f'.repeat(64)}`, morphoBlue: { chain: { id: 1 } } };
-  t.mock.method(globalThis, 'fetch', async (_, init) => {
-    const { variables } = JSON.parse(init.body);
-    if (variables.chainId === 1) return Response.json({ data: { userByAddress: { marketPositions: [{ market }] } } });
-    if (variables.chainId === 8453) return Response.json({ data: null, errors: [{ status: 'NOT_FOUND' }] });
-    if (variables.chainId === 137) return Response.json({ data: { userByAddress: null } });
-    return Response.json({ errors: [{ message: 'Position unavailable' }] });
+test('a chain unavailable to REST preserves healthy position results and signals incomplete coverage', async (t) => {
+  const query = positionDiscovery(t, [1, 8453, 42793], false);
+  const request = t.mock.method(globalThis, 'fetch', async (input, init) => {
+    if (init.body) return new Response(null, { status: 503 });
+    assert.equal(new URL(input).searchParams.get('chain_ids'), '1,8453');
+    return Response.json({ data: [row], cursor: null });
   });
   const { finalMarketKeys, sourceError } = await query.fetch();
   assert.deepEqual(
-    finalMarketKeys.map((row) => row.chainId),
+    finalMarketKeys.map((market) => market.chainId),
     [1],
   );
-  assert.equal(sourceError.network, 10);
+  assert.match(sourceError.message, /503/);
+  assert.equal(request.mock.callCount(), 2);
 });
 
-test('oversized fallback history filters locally across pages without leaking excluded markets', async (t) => {
-  const { fetchUserTransactions, fetchAllUserTransactions } = require('../src/hooks/queries/fetchUserTransactions');
-  const id = `0x${'ab'.repeat(32)}`;
-  const userAddress = '0x1111111111111111111111111111111111111111';
-  t.mock.method(console, 'warn', () => {});
-  const excluded = `0x${'ff'.repeat(32)}`;
-  const keys = [id, ...Array.from({ length: 100 }, (_, i) => `0x${i.toString(16).padStart(64, '0')}`)];
-  const filters = { chainId: 1, userAddress: [userAddress], marketUniqueKeys: keys, timestampGte: 100, timestampLte: 200 };
+test('restored metadata and a later Merkl page pause while hidden and reject repeated campaign pages', async (t) => {
+  const { fetchActiveCampaigns } = require('../src/utils/merklApi');
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'hidden' });
+  const original = globalThis.document;
+  globalThis.document = doc;
+  t.after(() => {
+    globalThis.document = original;
+  });
   const pages = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    pages.push(new URL(url, 'https://example.invalid').searchParams.get('page'));
+    if (pages.length === 1) doc.visibilityState = 'hidden';
+    assert.ok(pages.length <= 2);
+    return Response.json([{ id: 'same' }]);
+  });
+  const resume = () => {
+    doc.visibilityState = 'visible';
+    doc.dispatchEvent(new Event('visibilitychange'));
+  };
+  const result = assert.rejects(fetchActiveCampaigns({ items: 1 }), /did not advance/);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.deepEqual(pages, []);
+  resume();
+  await new Promise((resolve) => setTimeout(resolve, 260));
+  assert.deepEqual(pages, ['0']);
+  resume();
+  await result;
+  assert.deepEqual(pages, ['0', '1']);
+});
+
+test('Blue REST portfolio reads keep exited IDs, pair chains, and validate all pages through the shared transport', async (t) => {
+  const urls = [];
+  const request = t.mock.method(globalThis, 'fetch', async (input) => {
+    const url = new URL(input);
+    urls.push(url);
+    assert.equal(url.searchParams.get('active_only'), 'false');
+    assert.equal(url.searchParams.get('chain_ids'), '1,8453');
+    return Response.json(
+      urls.length === 1
+        ? { data: [null, row, { ...row, chain_id: 10 }], cursor: 'opaque/+=' }
+        : { data: [row, { ...row, chain_id: 8453, borrow_shares: '1' }], cursor: null },
+    );
+  });
+  assert.deepEqual(await fetchMorphoUserPositionMarketsForNetworks(userAddress, [1, 8453, 42793]), [
+    { marketUniqueKey: id, chainId: 1 },
+    { marketUniqueKey: id, chainId: 8453 },
+  ]);
+  assert.equal(urls.length, 2);
+  assert.equal(urls[1].searchParams.get('cursor'), 'opaque/+=');
+  request.mock.mockImplementation(async () => Response.json({ data: [], cursor: null }));
+  assert.deepEqual(await fetchMorphoUserPositionMarketsForNetworks(userAddress, [1]), []);
+  const sibling = `0x${'12'.repeat(32)}`;
+  request.mock.mockImplementation(async () => Response.json({ data: [row, { chain_id: 1, market_id: sibling }], cursor: null }));
+  assert.deepEqual(await fetchMorphoUserPositionMarketsForNetworks(userAddress, [1]), [
+    { chainId: 1, marketUniqueKey: id },
+    { chainId: 1, marketUniqueKey: sibling },
+  ]);
+  await assert.rejects(fetchMorphoUserPositionState(userAddress, { uniqueKey: sibling, morphoBlue: { chain: { id: 1 } } }), /unavailable/);
+  request.mock.mockImplementation(async () => Response.json({ data: [{}], cursor: null }));
+  await assert.rejects(fetchMorphoUserPositionMarketsForNetworks(userAddress, [1]), /unavailable/);
+  request.mock.mockImplementation(async (input) => {
+    assert.equal(new URL(input).searchParams.get('market_ids'), id);
+    return Response.json({ data: [{ ...row, supply_shares: '1234', collateral_assets: '45' }], cursor: null });
+  });
+  assert.deepEqual(await fetchMorphoUserPositionState(userAddress, { uniqueKey: id, morphoBlue: { chain: { id: 1 } } }), {
+    supplyShares: '1234',
+    borrowShares: '0',
+    collateral: '45',
+  });
+});
+
+test('one indexer history query keeps identical market IDs separate by chain and retains event cursors', async (t) => {
+  const requests = [];
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     assert.equal(url, 'https://indexer.invalid');
     requests.push(JSON.parse(init.body));
@@ -672,4 +751,522 @@ test('REST curators are unambiguous and scoped by chain', async (t) => {
   const curators = await fetchCurators();
   assert.equal(curators.get(`1:${userAddress}`).name, 'One');
   assert.equal(curators.get(`8453:${userAddress}`), null);
+});
+
+test('REST vault charts use the requested window, raw asset decimals, RAY and the real APY averaging period', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (input) => {
+    const url = new URL(input);
+    assert.equal(url.searchParams.get('lookback'), 'one_year');
+    return Response.json({
+      data: [
+        null,
+        { timestamp: 2, apy: 0.05, total_assets: '2500000', share_price_ray: String(11n * 10n ** 26n) },
+        { timestamp: 1, apy: 0.07 },
+      ],
+    });
+  });
+  const result = await fetchMorphoVaultV2History({
+    chainId: 1,
+    vaultAddress: userAddress,
+    timeframe: '6m',
+    assetDecimals: 6,
+    startTimestamp: 2,
+    endTimestamp: 3,
+  });
+  assert.deepEqual(result.totalAssets, [{ timestamp: 2, value: 2.5 }]);
+  assert.deepEqual(result.sharePrice, [{ timestamp: 2, value: 1.1 }]);
+  assert.deepEqual(result.nativeApy, [{ timestamp: 2, value: 0.05 }]);
+  assert.equal(result.nativeApyLookbackSeconds, 30 * 86400);
+});
+
+test('bulk prices exclude stale quotes, isolate chains and backfill mixed chains in one call', async (t) => {
+  const now = Math.floor(Date.now() / 1000);
+  const get = t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (url.includes('/markets/blue/tokens'))
+      return Response.json({
+        data: [
+          { chain_id: 1, address: userAddress, price: { usd: 2, timestamp: now } },
+          { chain_id: 8453, address: userAddress, price: { usd: 1, timestamp: now - 86401 } },
+          null,
+        ],
+      });
+    const { variables } = JSON.parse(init.body);
+    assert.deepEqual(variables, {
+      p0: { chainId_in: [8453], address_in: [userAddress] },
+      p1: { chainId_in: [10], address_in: [userAddress] },
+    });
+    return Response.json({
+      data: { p0: { items: [{ address: userAddress, chain: { id: 8453 }, price: { usd: 3 } }] }, p1: { items: [] } },
+    });
+  });
+  assert.deepEqual(await fetchPriceCatalog(), new Map([[getTokenPriceKey(userAddress, 1), 2]]));
+  assert.deepEqual(
+    await fetchMissingPrices([8453, 10, 42793].map((chainId) => ({ chainId, address: userAddress }))),
+    new Map([[getTokenPriceKey(userAddress, 8453), 3]]),
+  );
+  assert.equal(get.mock.callCount(), 2);
+});
+
+test('a stalled or rejected read cannot exceed the concurrency budget or block the queue', async () => {
+  const run = createReadQueue(2, 10);
+  let active = 0;
+  let peak = 0;
+  const starts = [];
+  const results = await Promise.allSettled(
+    Array.from({ length: 8 }, (_, i) =>
+      run(async () => {
+        starts.push(performance.now());
+        active++;
+        peak = Math.max(peak, active);
+        await new Promise((resolve) => setTimeout(resolve, 35));
+        active--;
+        if (i === 1) throw new Error('unavailable');
+      }),
+    ),
+  );
+  assert.equal(results.filter((r) => r.status === 'rejected').length, 1);
+  assert.ok(peak <= 2);
+  assert.ok(starts.at(-1) - starts[0] >= 60);
+});
+
+const { getClient } = require('../src/utils/rpc');
+const { fetchPublicAllocatorVaults } = require('../src/data-sources/morpho-api/public-allocator-vaults');
+const { PUBLIC_ALLOCATOR_ADDRESSES } = require('../src/constants/public-allocator');
+
+test('allocator reads exclude revoked vaults, preserve cap order and fail closed on RPC failure', async (t) => {
+  const other = `0x${'12'.repeat(20)}`;
+  const markets = [id, `0x${'ef'.repeat(32)}`];
+  const vault = (address) => ({
+    address,
+    asset: { address: userAddress },
+    state: { allocation: markets.map((uniqueKey) => ({ market: { uniqueKey } })) },
+  });
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: { vaults: { items: [null, vault(other), vault(userAddress)] } } }));
+  const methods = [];
+  const rpc = t.mock.method(getClient(1), 'multicall', async ({ contracts, allowFailure }) => {
+    assert.equal(allowFailure, false);
+    const method = contracts[0].functionName;
+    methods.push(method);
+    if (method === 'isAllocator') {
+      assert.deepEqual(
+        contracts.map((c) => c.args[0]),
+        [PUBLIC_ALLOCATOR_ADDRESSES[1], PUBLIC_ALLOCATOR_ADDRESSES[1]],
+      );
+      return [false, true];
+    }
+    assert.ok(contracts.every((c) => c.address === PUBLIC_ALLOCATOR_ADDRESSES[1] && c.args[0] === userAddress));
+    if (method === 'fee') return [123n];
+    assert.deepEqual(
+      contracts.map((c) => c.args[1]),
+      markets,
+    );
+    return [
+      [1n, 2n],
+      [3n, 4n],
+    ];
+  });
+  const result = await fetchPublicAllocatorVaults([other, userAddress], 1);
+  assert.deepEqual(methods, ['isAllocator', 'fee', 'flowCaps']);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].address, userAddress);
+  assert.equal(result[0].feeBigInt, 123n);
+  assert.deepEqual(result[0].flowCapsByMarket.get(markets[1]), { maxIn: 3n, maxOut: 4n });
+  rpc.mock.mockImplementation(async () => {
+    throw new Error('RPC unavailable');
+  });
+  await assert.rejects(fetchPublicAllocatorVaults([other, userAddress], 1), /RPC unavailable/);
+});
+
+function observe(t, hook) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Number.POSITIVE_INFINITY } } });
+  t.after(() => client.clear());
+  let result;
+  function Probe() {
+    result = hook();
+    return null;
+  }
+  function render() {
+    renderToString(
+      React.createElement(QueryClientProvider, { client }, React.createElement(CustomRpcProvider, null, React.createElement(Probe))),
+    );
+    return result;
+  }
+  const query = (key) =>
+    client
+      .getQueryCache()
+      .findAll({ queryKey: [key] })
+      .filter((q) => q.options.enabled !== false)
+      .at(-1);
+  return { client, render, query };
+}
+
+test('portfolio totals and yield use only quoted holdings without scheduling a GraphQL backfill', async (t) => {
+  const { usePortfolioValue } = require('../src/hooks/usePortfolioValue');
+  const main = '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48';
+  const base = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913';
+  const position = (address, chainId, earned) => ({
+    market: { loanAsset: { address, symbol: 'USDC', decimals: 6 }, morphoBlue: { chain: { id: chainId } } },
+    state: { supplyAssets: '10000000', borrowAssets: '3000000' },
+    earned,
+    avgCapital: '10000000',
+    effectiveTime: 365 * 86400,
+  });
+  const positions = [position(base, 8453, '9000000'), position(main, 1, '1000000')];
+  const vaults = [{ asset: base, networkId: 8453, balance: 20000000n, earningsPeriodSeconds: 86400, earnedAssets: 1000000n }];
+  const { client, render, query } = observe(t, () => usePortfolioValue(positions, vaults));
+  render();
+  const catalog = query('tokenPrices');
+  const fetch = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({
+      data: [{ chain_id: 1, address: main, price: { usd: 1, timestamp: Math.floor(Date.now() / 1000) } }],
+    }),
+  );
+  await catalog.fetch();
+  const result = render();
+  assert.equal(query('tokenPrices'), catalog);
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(result.totalUsd, 10);
+  assert.equal(result.totalDebtUsd, 3);
+  assert.equal(result.portfolioAnalytics.totalEarningsUsd, 1);
+  assert.equal(result.portfolioAnalytics.averageSupplyUsd, 10);
+  assert.equal(result.portfolioAnalytics.unpricedSourceCount, 2);
+  assert.deepEqual(
+    result.assetBreakdown.map((row) => [row.balance, row.usdValue]),
+    [
+      [10, 10],
+      [30, null],
+    ],
+  );
+  assert.deepEqual(
+    result.debtBreakdown.map((row) => row.usdValue),
+    [3, null],
+  );
+  fetch.mock.mockImplementation(async () => Response.json({}, { status: 503 }));
+  await assert.rejects(catalog.fetch(), /503/);
+  assert.equal(render().totalUsd, 10);
+  assert.ok(render().error);
+  client.setQueryData(catalog.queryKey, new Map([[getTokenPriceKey(userAddress, 1), 10]]));
+  const unpriced = render();
+  assert.ok(unpriced.assetBreakdown.length > 0 && unpriced.assetBreakdown.every((row) => row.usdValue === null));
+  assert.equal(unpriced.portfolioAnalytics.annualizedApy, null);
+});
+
+test('a blocked background RPC performs one physical attempt even when viem would retry', async (t) => {
+  const { getAnalyticsClient } = require('../src/utils/rpc');
+  const rpc = getAnalyticsClient(1, 'https://rpc.invalid', new AbortController().signal);
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({}, { status: 429 }));
+  await assert.rejects(rpc.getBlockNumber({ cacheTime: 0 }));
+  assert.equal(fetch.mock.callCount(), 1);
+  fetch.mock.mockImplementation(async () => {
+    throw new TypeError('Failed to fetch');
+  });
+  await assert.rejects(rpc.getBlockNumber({ cacheTime: 0 }));
+  assert.equal(fetch.mock.callCount(), 2);
+});
+
+const marketHints = [1, 8453].map((chainId) => ({
+  chainId,
+  marketUniqueKey: id,
+  market: {
+    uniqueKey: id,
+    morphoBlue: { chain: { id: chainId } },
+    irmAddress: userAddress,
+    loanAsset: { address: userAddress, decimals: 6 },
+    collateralAsset: { address: userAddress },
+    state: { supplyApy: 0 },
+  },
+}));
+
+test('a partial refresh retains the previous multi-chain portfolio while a confirmed exit removes the row', async (t) => {
+  const { render, query } = observe(t, () =>
+    useUserPositions(userAddress, false, undefined, { marketHints, sourceMarketKeysProvided: true }),
+  );
+  let base = 'open';
+  t.mock.method(console, 'error', () => {});
+  const { decodeFunctionData, encodeFunctionResult, multicall3Abi } = require('viem');
+  const morpho = require('../src/abis/morpho').default;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    const isBase = url === 'https://base.invalid';
+    assert.ok(isBase || url === 'https://ethereum.invalid');
+    if (isBase && base === 'failed') return new Response(null, { status: 503 });
+    const { params, id: requestId } = JSON.parse(init.body);
+    const {
+      args: [[call]],
+    } = decodeFunctionData({ abi: multicall3Abi, data: params[0].data });
+    const { functionName } = decodeFunctionData({ abi: morpho, data: call.callData });
+    const shares = isBase && base === 'closed' ? 0n : 100000000n;
+    const returnData = encodeFunctionResult({
+      abi: morpho,
+      functionName,
+      result: functionName === 'position' ? [shares, 0n, 0n] : [100n, 100000000n, 0n, 0n, 1n, 0n],
+    });
+    const result = encodeFunctionResult({ abi: multicall3Abi, functionName: 'aggregate3', result: [{ success: true, returnData }] });
+    return Response.json({ jsonrpc: '2.0', id: requestId, result });
+  });
+  render();
+  const enhanced = query('enhanced-positions');
+  await enhanced.fetch();
+  assert.equal(render().data.length, 2);
+  base = 'failed';
+  await assert.rejects(enhanced.fetch(), /position balances/);
+  assert.equal(render().data.length, 2);
+  assert.ok(render().positionsError);
+  base = 'closed';
+  await enhanced.fetch();
+  assert.deepEqual(
+    render().data.map((p) => p.market.morphoBlue.chain.id),
+    [1],
+  );
+  assert.equal(render().positionsError, null);
+});
+
+test('a cross-chain history outage cannot turn a missing deposit into earnings', async (t) => {
+  const now = 1700000000;
+  t.mock.method(Date, 'now', () => now * 1000);
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(console, 'error', () => {});
+  const { client, render, query } = observe(t, () =>
+    useSummary(userAddress, 'day', undefined, { marketHints, sourceMarketKeysProvided: true }),
+  );
+  render();
+  const initial = query('positions');
+  await initial.fetch();
+  render();
+  const positions = marketHints.map(({ market }) => ({
+    market,
+    state: { supplyAssets: '1100', supplyShares: '1', borrowAssets: '0', borrowShares: '0', collateral: '0' },
+  }));
+  client.setQueryData(query('enhanced-positions').queryKey, { positions, incomplete: false });
+  render();
+  for (const chainId of [1, 8453]) {
+    const boundary = client.getQueryCache().find({ queryKey: ['blocks-at-timestamps', chainId], exact: false });
+    client.setQueryData(boundary.queryKey, { chainId, block: 500, timestamp: now - 86400 });
+  }
+  render();
+  const before = new Map([[id, { supplyAssets: '100' }]]);
+  client.setQueryData(query('all-position-snapshots').queryKey, { 1: before, 8453: before });
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (url === 'https://indexer.invalid' || JSON.parse(init.body).variables.where.chainId_in[0] === 8453)
+      return new Response(null, { status: 503 });
+    return Response.json({
+      data: {
+        transactions: {
+          items: [
+            {
+              hash: '0xabc',
+              logIndex: 1,
+              timestamp: now - 100,
+              type: 'Supply',
+              market: { uniqueKey: id },
+              data: { assets: '1000', shares: '1' },
+            },
+          ],
+          pageInfo: { countTotal: 1, count: 1 },
+        },
+      },
+    });
+  });
+  await query('user-transactions').fetch();
+  const result = render();
+  assert.ok(result.error);
+  assert.equal(result.positions.length, 2);
+  assert.equal(result.positions[0].totalDeposits, '1000');
+  assert.equal(result.positions[1].earned, '0');
+  assert.equal(result.positions[1].actualApy, 0);
+
+  await query('user-transactions').fetch();
+  assert.equal(render().positions[0].totalDeposits, '1000');
+
+  // An old complete history can be stale when a new deposit lands during
+  // a failed refresh. It must not be combined with a new snapshot.
+  const history = query('user-transactions');
+  const holdings = query('enhanced-positions');
+  const beforeDeposit = positions.map((p) => ({ ...p, state: { ...p.state, supplyAssets: '100' } }));
+  client.setQueryData(holdings.queryKey, { positions: beforeDeposit, incomplete: false });
+  client.setQueryData(history.queryKey, { items: [], pageInfo: { count: 0, countTotal: 0 }, error: null });
+  assert.ok(render().positions.every((p) => p.earned === '0'));
+  client.setQueryData(holdings.queryKey, { positions, incomplete: false });
+  await assert.rejects(history.fetch(), /503/);
+  const after = render();
+  assert.ok(after.earningsError);
+  assert.ok(after.positions.every((p) => p.state.supplyAssets === '1100' && p.earned === '0' && p.actualApy === 0));
+});
+
+test('hourly vault history reproduces the six-hour trailing return from exact share-price pairs', async (t) => {
+  const values = Array.from({ length: 10 }, (_, i) => ({
+    timestamp: 3600 * (i + 1),
+    total_assets: '12000000',
+    share_price_ray: String(10n ** 27n + BigInt(i) * 10n ** 21n),
+  }));
+  t.mock.method(globalThis, 'fetch', async (input) => Response.json({ data: input.includes('/state/') ? values : [] }));
+  const history = await fetchMorphoVaultV2History({
+    chainId: 1,
+    vaultAddress: userAddress,
+    timeframe: '1d',
+    startTimestamp: 7 * 3600,
+    endTimestamp: 10 * 3600,
+    assetDecimals: 6,
+  });
+  assert.equal(history.nativeApyLookbackSeconds, 21600);
+  assert.equal(history.nativeApy.length, 4);
+  assert.ok(Math.abs(history.nativeApy[0].value - (1.000006 ** 1460 - 1)) < 1e-10);
+});
+
+test('Trusted By keeps verified zero-balance allocations on a directory refresh error', async (t) => {
+  const { useMorphoWhitelistStatusQuery } = require('../src/hooks/queries/useMorphoWhitelistStatusQuery');
+  const { client, render } = observe(t, () => useMorphoWhitelistStatusQuery());
+  render();
+  assert.equal(render().supplyingVaultsLookup, undefined);
+  const cached = [{ address: userAddress, chainId: 1, marketIds: [id] }];
+  client.setQueryData(['persisted-api-response', 'morpho-v1-allocations:v1'], { updatedAt: 1, data: cached });
+  assert.deepEqual(render().supplyingVaultsLookup.get(`1-${id}`), [{ address: userAddress }]);
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }));
+  const directory = client.getQueryCache().find({ queryKey: ['morpho-vaults'] });
+  assert.equal(directory.options.enabled, false);
+  await assert.rejects(directory.fetch(), /503/);
+  const state = render();
+  assert.ok(state.vaultError);
+  assert.deepEqual(state.supplyingVaultsLookup.get(`1-${id}`), [{ address: userAddress }]);
+  client.setQueryData(directory.queryKey, []);
+  assert.equal(render().supplyingVaultsLookup.size, 0);
+});
+
+test('vault earnings expose failed boundary lookups without inventing a zero rate', async (t) => {
+  const { useVaultHistoricalApy } = require('../src/hooks/useVaultHistoricalApy');
+  const vaults = [{ networkId: 1, address: userAddress, balance: 100n }];
+  const { client, render, query } = observe(t, () => useVaultHistoricalApy(vaults, 100));
+  client.setQueryDefaults(['blocks-at-timestamps'], { retryOnMount: false });
+  render();
+  const boundary = query('blocks-at-timestamps');
+  t.mock.method(globalThis, 'fetch', async () => Response.json({}, { status: 503 }));
+  await assert.rejects(boundary.fetch());
+  assert.ok(render().error);
+});
+
+test('hiding a settled market price observer does not re-enable stale queries on return', (t) => {
+  const { focusManager, QueryObserver } = require('@tanstack/react-query');
+  const { useTokenPrices, tokenPriceKeys } = require('../src/hooks/useTokenPrices');
+  const tokens = [{ address: userAddress, chainId: 1 }];
+  const { client, render } = observe(t, () => useTokenPrices(tokens, { refetchOnWindowFocus: false }));
+  const serverStore = React.useSyncExternalStore;
+  let visible = true;
+  t.mock.method(React, 'useSyncExternalStore', (subscribe, get, server) =>
+    subscribe === focusManager.subscribe ? visible : serverStore(subscribe, get, server),
+  );
+  const keys = [tokenPriceKeys.catalog, tokenPriceKeys.batch(tokens)];
+  for (const key of keys) client.setQueryData(key, new Map());
+  render();
+  const queries = keys.map((queryKey) => client.getQueryCache().find({ queryKey }));
+  const observers = queries.map((query) => new QueryObserver(client, query.options));
+  const stop = observers.map((observer) => observer.subscribe(() => {}));
+  try {
+    const now = Date.now();
+    const clock = t.mock.method(Date, 'now', () => now);
+    visible = false;
+    render();
+    for (const [i, observer] of observers.entries()) observer.setOptions(queries[i].options);
+    clock.mock.mockImplementation(() => now + 400_000);
+    visible = true;
+    render();
+    for (const [i, observer] of observers.entries()) {
+      observer.setOptions(queries[i].options);
+      queries[i].onFocus();
+      assert.equal(queries[i].state.fetchStatus, 'idle');
+    }
+  } finally {
+    for (const unsubscribe of stop) unsubscribe();
+  }
+});
+
+test('market price enrichment reports a failed initial catalog when backfill misses the token', async (t) => {
+  const { useTokenPrices } = require('../src/hooks/useTokenPrices');
+  const { render, query, client } = observe(t, () => useTokenPrices([{ address: userAddress, chainId: 1 }]));
+  client.setQueryDefaults(['tokenPrices'], { retryOnMount: false });
+  render();
+  t.mock.method(globalThis, 'fetch', async (url) =>
+    url.includes('/markets/blue/tokens') ? Response.json({}, { status: 503 }) : Response.json({ data: { p0: { items: [] } } }),
+  );
+  await assert.rejects(query('tokenPrices').fetch(), /503/);
+  render();
+  await query('tokenPrices').fetch();
+  assert.ok(render().error);
+});
+
+test('manual price recovery retries the catalog and backfills only remaining chain/address pairs', async (t) => {
+  const { useTokenPrices } = require('../src/hooks/useTokenPrices');
+  const tokens = [1, 8453].map((chainId) => ({ chainId, address: userAddress }));
+  const { client, render, query } = observe(t, () => useTokenPrices(tokens));
+  client.setQueryDefaults(['tokenPrices'], { retryOnMount: false });
+  render();
+  const request = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }));
+  await assert.rejects(query('tokenPrices').fetch(), /503/);
+  render();
+  await assert.rejects(query('tokenPrices').fetch(), /503/);
+  assert.ok(render().error);
+  const recovered = [];
+  request.mock.mockImplementation(async (url, init) => {
+    if (url.includes('/markets/blue/tokens')) {
+      recovered.push('catalog');
+      return Response.json({ data: [{ chain_id: 1, address: userAddress, price: { usd: 2, timestamp: Math.floor(Date.now() / 1000) } }] });
+    }
+    recovered.push(JSON.parse(init.body).variables);
+    return Response.json({ data: { p0: { items: [{ address: userAddress, chain: { id: 8453 }, price: { usd: 3 } }] } } });
+  });
+  assert.equal(await render().refetch(), true);
+  assert.deepEqual(recovered, ['catalog', { p0: { chainId_in: [8453], address_in: [userAddress] } }]);
+  const result = render();
+  assert.equal(result.error, null);
+  assert.equal(result.prices.get(getTokenPriceKey(userAddress, 1)), 2);
+  assert.equal(result.prices.get(getTokenPriceKey(userAddress, 8453)), 3);
+  assert.equal(request.mock.callCount(), 4);
+});
+
+test('refreshing prices with a smaller backfill keeps the previous chain quote during an outage', async (t) => {
+  const { useTokenPrices } = require('../src/hooks/useTokenPrices');
+  const tokens = [1, 8453].map((chainId) => ({ chainId, address: userAddress }));
+  const { client, render, query } = observe(t, () => useTokenPrices(tokens));
+  render();
+  const catalog = query('tokenPrices');
+  client.setQueryData(catalog.queryKey, new Map());
+  render();
+  const known = getTokenPriceKey(userAddress, 1);
+  const stillMissing = getTokenPriceKey(userAddress, 8453);
+  client.setQueryData(
+    query('tokenPrices').queryKey,
+    new Map([
+      [known, 2],
+      [stillMissing, 3],
+    ]),
+  );
+  assert.equal(render().prices.get(stillMissing), 3);
+  client.setQueryData(catalog.queryKey, new Map([[known, 4]]));
+  assert.equal(render().prices.get(known), 4);
+  const next = query('tokenPrices');
+  const mock = t.mock.method(globalThis, 'fetch', async () => Response.json({}, { status: 503 }));
+  await assert.rejects(next.fetch(), /503/);
+  assert.equal(render().prices.get(stillMissing), 3);
+  mock.mock.mockImplementation(async () => Response.json({ data: { p0: { items: [] } } }));
+  await next.fetch();
+  assert.ok(!render().prices.has(stillMissing));
+});
+
+test('a full fiftieth activity page across two chains can finish on the indexer without replaying history', async (t) => {
+  let requests = 0;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(url, 'https://indexer.invalid');
+    const { offset, limit } = JSON.parse(init.body).variables;
+    assert.equal(offset, requests++ * 1000);
+    const supplies = Array.from({ length: offset === 50000 ? 0 : limit }, (_, index) => {
+      const n = offset + index;
+      const chainId = n === 0 ? 42793 : 1;
+      return { chainId, market_id: id, txHash: '0x1234', id: `${chainId}_${n}_0`, assets: '1', shares: '1', timestamp: 100000 - n };
+    });
+    return Response.json({
+      data: { supplies, withdraws: [], borrows: [], repays: [], supplyCollateral: [], withdrawCollateral: [], liquidations: [] },
+    });
+  });
+  const result = await fetchAllUserTransactions({ userAddress: [userAddress] }, [1, 42793]);
+  assert.equal(requests, 51);
+  assert.equal(result.items.length, 50000);
+  assert.equal(result.error, null);
 });

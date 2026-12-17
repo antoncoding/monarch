@@ -192,26 +192,20 @@ test('missing indexed details for a discovered vault cannot look like an empty p
 
 test('positions show non-owner holdings, confirm indexed candidates onchain, and preserve data on failed refresh', async (t) => {
   const exitedAddress = '0xce13e39534082fcf8f13f6d84e6d95414d14271e';
-  t.mock.method(globalThis, 'fetch', async (url, request) => {
-    if (new URL(url).pathname.endsWith('/positions')) {
+  const { decodeFunctionData, encodeFunctionResult, multicall3Abi } = require('viem');
+  const { vaultv2Abi } = require('../src/abis/vaultv2');
+  const shares = 5961491832005351266095n;
+  let fail = false;
+  let rpcAttempts = 0;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (!init?.body) {
       return Response.json({
-        data: [address, exitedAddress].map((vaultAddress) => ({ vault_address: vaultAddress, chain_id: 1 })),
+        data: [
+          { vault_address: address, chain_id: 1 },
+          { vault_address: exitedAddress, chain_id: 1 },
+        ],
         cursor: null,
       });
-    }
-    const { query } = JSON.parse(request.body);
-    const data = query.includes('UserVaultDeposits')
-      ? { VaultV2_Deposit: [] }
-      : { Vault: [vault, { ...vault, id: `1_${exitedAddress}`, vaultAddress: exitedAddress }] };
-    return Response.json({ data });
-  });
-  let fail = false;
-  t.mock.method(getClient(1), 'multicall', async ({ contracts, allowFailure }) => {
-    assert.equal(allowFailure, false);
-    if (fail) throw new Error('RPC unavailable');
-    if (contracts[0].functionName === 'balanceOf') {
-      assert.deepEqual(contracts[0].args, [user]);
-      return [5961491832005351266095n, 0n];
     }
     const { query, params, id } = JSON.parse(init.body);
     if (query) {
@@ -591,4 +585,71 @@ test('a borrow plan uses only authorized vaults and becomes unusable after a fai
   assert.equal(computeReallocation(12n), null);
   render();
   assert.equal(liquidity.canSourceLiquidity, false);
+});
+
+test('legacy wUSDL position reporting uses the original scale without changing current token or visibility settings', () => {
+  const { calculatePortfolioValue, calculateDebtBreakdown } = require('../src/utils/portfolio');
+  const { groupPositionsByLoanAsset, buildBorrowPositionRows } = require('../src/utils/positions');
+  const { getPositionLoanDecimals, blacklistedMarkets } = require('../src/utils/markets');
+  const { findToken } = require('../src/utils/tokens');
+  const token = '0x7751e2f4b8ae93ef6b79d86419d42fe3295a4559';
+  const uniqueKey = '0x394494c539655eb489089b33eba5119ff7e322646cac3fa3e817814164bab094';
+  assert.ok(blacklistedMarkets.includes(uniqueKey));
+  const market = {
+    uniqueKey: uniqueKey.toUpperCase(),
+    loanAsset: { address: token, symbol: 'wUSDL', decimals: 6 },
+    morphoBlue: { chain: { id: 1 } },
+    state: { supplyApy: 0 },
+    warnings: [],
+  };
+  const positions = [
+    {
+      market,
+      state: {
+        supplyAssets: '41000000000000000000',
+        supplyShares: '2',
+        borrowAssets: '1000000000000000000',
+        borrowShares: '1',
+        collateral: '0',
+      },
+      earned: 0n,
+      avgCapital: 0n,
+      actualApy: 0,
+    },
+  ];
+  const prices = new Map([[getTokenPriceKey(token, 1), 1]]);
+  assert.equal(calculatePortfolioValue(positions, [], prices).total, 41);
+  assert.equal(calculateAssetBreakdown(positions, [], prices)[0].balance, 41);
+  assert.equal(calculateDebtBreakdown(positions, prices)[0].balance, 1);
+  assert.equal(buildBorrowPositionRows(positions)[0].borrowAmount, 1);
+  const [group] = groupPositionsByLoanAsset(positions, {});
+  assert.equal(group.totalSupply, 41);
+  assert.equal(group.loanAssetDecimals, 6); // Amount entry for transfers uses current token units.
+  assert.equal(getPositionLoanDecimals({ ...market, morphoBlue: { chain: { id: 8453 } } }), 6);
+  assert.equal(getPositionLoanDecimals({ ...market, uniqueKey: '0x123' }), 6);
+  const { getGroupedEarnings } = require('../src/utils/positions');
+  const { getGroupReportingDecimals } = require('../src/utils/markets');
+  const legacy = { ...positions[0], earned: String(10n ** 18n), avgCapital: String(41n * 10n ** 18n), effectiveTime: 31536000 };
+  const current = {
+    ...legacy,
+    market: { ...market, uniqueKey: `0x${'c'.repeat(64)}` },
+    state: { ...legacy.state, supplyAssets: '2000000', borrowAssets: '2000000' },
+    earned: '2000000',
+    avgCapital: '2000000',
+  };
+  for (const mixed of [
+    [legacy, current],
+    [current, legacy],
+  ]) {
+    const vaults = [{ asset: token, networkId: 1, balance: 3000000n }];
+    assert.equal(calculatePortfolioValue(mixed, vaults, prices, findToken).total, 46);
+    assert.equal(calculateAssetBreakdown(mixed, vaults, prices, findToken)[0].balance, 46);
+    assert.equal(calculateDebtBreakdown(mixed, prices)[0].balance, 3);
+    const [mixedGroup] = groupPositionsByLoanAsset(mixed, { 1: { timestamp: 1 } }, { 1: 31536001 });
+    assert.equal(mixedGroup.totalSupply, 43);
+    assert.equal(getGroupReportingDecimals(mixedGroup), 18);
+    assert.equal(getGroupedEarnings(mixedGroup), 3n * 10n ** 18n);
+    assert.ok(Math.abs(mixedGroup.actualApy - 3 / 43) < 1e-10);
+  }
+  assert.equal(findToken(token, 1).decimals, 6);
 });
