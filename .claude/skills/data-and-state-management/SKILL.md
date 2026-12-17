@@ -18,29 +18,11 @@ Local UI State (single component) → useState
 
 ## Detailed Patterns
 
-### Data Flow
+### Data flow and API outcomes
 
-```
-1. Try Morpho API (if network supported)
-   ↓ fails
-2. Fallback to The Graph Subgraph
-   ↓ optional
-3. Enhance with on-chain RPC data
-```
+Follow the caller for the feature you are changing. [The data source overview](../../../docs/TECHNICAL_OVERVIEW.md#data-sources) maps the main paths. For example, positions use targeted Monarch market reads with a Morpho fallback for missing markets.
 
-
-### API Outcome Contracts
-
-Read the shared fetcher's return/error contract before writing a caller; do not infer domain meaning from truthiness.
-
-- Confirmed absence: return `[]` for a collection lookup or `null` for a nullable entity lookup. An absent user on one chain must not reject holdings from another chain.
-- Unavailable data: transport, timeout, decoding, unexpected GraphQL errors, and missing required fields reject. Do not turn them into successful empty results.
-- Morpho specifically: `morphoGraphqlFetcher` returns `null` for NOT_FOUND-only responses without data and preserves partial data when the remaining fields are valid. Explicit `userByAddress: null` means an absent user; a missing field or null positions list on a present user is malformed.
-- A response with both NOT_FOUND and another GraphQL error must reject. Do not let one recognized absence mask another failure.
-- A background failure retains last-good rows and totals and shows a refresh warning/retry. Price failures still prevent presenting unverified USD totals.
-- Test the real fetcher/caller boundary with raw success, empty, NOT_FOUND, explicit entity null, malformed, mixed-error, and mixed-chain payloads. Use store actions in state-transition tests; never mutate snapshots or objects already used in query keys.
-
-Run `pnpm test:contracts` for the shared API and vault position contracts.
+Read the fetcher's outcome contract and the [API checks](../../../docs/VALIDATIONS.md#async-and-errors). Only a confirmed absence can become an empty result. Verify the behavior of the consuming page when the provider is unavailable.
 
 ### React Query (External Data)
 

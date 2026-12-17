@@ -16,7 +16,7 @@ type MarketParams = {
 type UsePublicAllocatorArgs = {
   vaultAddress?: Address;
   chainId: SupportedNetworks;
-  /** Fee in wei (from API publicAllocatorConfig.fee) */
+  /** Fee in wei (from the allocator contract) */
   fee?: bigint;
   onSuccess?: () => void;
 };
@@ -24,7 +24,7 @@ type UsePublicAllocatorArgs = {
 /**
  * Hook for executing Public Allocator transactions.
  *
- * Flow cap data and fees now come from the Morpho API (via usePublicAllocatorVaults),
+ * Flow cap data and fees come from the allocator contract (via usePublicAllocatorVaults),
  * so this hook only handles transaction execution.
  *
  * Provides:

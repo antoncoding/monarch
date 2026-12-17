@@ -1,41 +1,16 @@
-# Agent Guidelines
+# Working on Monarch
 
-Universal coding-agent rules for the Monarch codebase.
+Start from the user action and the observable result. Treat a suggested cause as a hypothesis. Investigate across the affected path, then make the smallest change that fixes it and preserves existing behavior. Do not add production dependencies unless requested.
 
-## Operating Contract
+## Fixing bugs
 
-- Anchor work on the user-critical failure or requested outcome.
-- Prefer the smallest chokepoint change that preserves existing behavior.
-- Do not claim repo facts without evidence from files, commands, or docs.
-- Reuse existing utilities, feature boundaries, and project patterns before adding new ones.
-- Keep diffs small, reviewable, and reversible.
-- Do not add production dependencies unless the user explicitly asks.
+- Reproduce the reported symptom. If the failure is intermittent, recreate the relevant conditions, such as an unavailable provider or an expired cache.
+- Replay the same scenario after the fix. For changes to data loading, [verify provider limits and UI availability](docs/VALIDATIONS.md#request-limits-and-ui-availability) in the browser. Check for bursts across RPCs, Monarch and Morpho, and try the affected action during a provider failure.
+- Keep regression tests that distinguish a working version from a broken one. During iteration, rerun the checks affected by the change.
+- Report the before and after observations. If replay is blocked, explain what the closest check proves and what remains unverified.
 
-## Required Project Context
+## Project references
 
-- Consult `docs/TECHNICAL_OVERVIEW.md` when architecture, data flow, state management, or domain behavior matters.
-- Load the relevant project skill before domain-specific work when that skill is available:
-  - `icons` for icon decisions.
-  - `transaction-hooks` for EVM contracts, signing, permits, and transaction tracking.
-  - `ui-components` for UI components, design tokens, modals, and tables.
-  - `data-and-state-management` for React Query, Zustand, persistence, and data fetching.
-  - `feature-structure` for new features, pages, or file organization.
-
-## Implementation Rules
-
-- Reproduce and understand bugs before fixing them.
-- Preserve existing functionality; a fix that removes required behavior is a regression.
-- Prefer first-principles domain fixes over retries, filters, or workaround logic.
-- Remove temporary debugging code before finishing.
-- Run `npx ultracite fix` before committing, and `npx ultracite check` to verify, when code changes make those checks relevant.
-- Try to see if you can fix the issue by removing complexity. Always question whether all lines of code are necessary and remove unnecessary experiments.
-- Before integrating an API caller, read the shared fetcher’s documented outcome contract. Distinguish confirmed absence (`null` entity or empty collection) from unavailable/malformed data (errors), and test raw responses through the fetcher, including mixed-chain results. Follow the API outcome rules in `docs/VALIDATIONS.md`.
-- For external API or protocol-shape bugs, validate the exact observed response shape at the smallest shared boundary. Do not add broad normalizers, diagnostic collectors, or hypothetical-shape handling unless the current evidence requires it.
-
-## Final Validation Gate
-For every non-trivial code or docs change, do this immediately before the final response:
-
-1. Read `docs/VALIDATIONS.md` line by line.
-2. Apply the sections and rules relevant to the files and behavior touched. (Can use multi-agent for this)
-3. Evaluate them and fix validation failures before reporting completion, unless blocked.
-4. In the final response, state the validation sections and rules applied, verification run, and remaining risks.
+- Use [the technical overview](docs/TECHNICAL_OVERVIEW.md) to locate the relevant code. Check the current implementation and read the shared fetcher's outcome contract before changing a caller.
+- Consult the applicable [validation guidance](docs/VALIDATIONS.md) when choosing how to verify the change. Keep wallet, permission, pricing and data integrity safeguards intact.
+- Project skills live in [.claude/skills](.claude/skills). Use the relevant SKILL.md for data-and-state-management, transaction-hooks, ui-components, icons or feature-structure.

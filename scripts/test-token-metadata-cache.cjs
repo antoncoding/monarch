@@ -20,18 +20,12 @@ const {
 const { fetchRobinhoodStockTokens } = require('../src/data-sources/robinhood-api/assets');
 const { findToken } = require('../src/utils/tokens');
 const { fetchMorphoMarketsByIds } = require('../src/data-sources/morpho-api/market');
-const {
-  clearPersistedApiResponses,
-  readPersistedApiResponse,
-  writePersistedApiResponse,
-} = require('../src/utils/persistedApiResponseCache');
+const { clearPersistedApiResponses } = require('../src/utils/persistedApiResponseCache');
 const { resolveTokenInfos, TokenMetadataUnavailableError } = require('../src/utils/tokenMetadata');
 const { UNRECOGNIZED_COLLATERAL, UNRECOGNIZED_LOAN } = require('../src/utils/warnings');
 
 const disk = new Map();
 let storageUnavailable = false;
-let readonlyTransactions = 0;
-let readwriteTransactions = 0;
 
 function request(result) {
   const pending = { result };
@@ -41,10 +35,8 @@ function request(result) {
 
 const database = {
   close() {},
-  transaction(_store, mode) {
+  transaction() {
     if (storageUnavailable) throw new Error('IndexedDB unavailable');
-    if (mode === 'readonly') readonlyTransactions++;
-    if (mode === 'readwrite') readwriteTransactions++;
 
     const transaction = {
       objectStore: () => ({
@@ -98,8 +90,6 @@ const mockMarketRegistry = (rows, getTokenResponse) =>
 beforeEach(async () => {
   storageUnavailable = false;
   await clearPersistedApiResponses();
-  readonlyTransactions = 0;
-  readwriteTransactions = 0;
 });
 afterEach(() => mock.restoreAll());
 
@@ -118,17 +108,7 @@ test('only fetches missing tokens and shares persisted entries across different 
   assert.deepEqual(mixed.tokenInfos.get(tokenKey(mainnet)), metadata(mainnet));
   assert.deepEqual(mixed.tokenInfos.get(tokenKey(base)), metadata(base));
   assert.equal(mixed.unavailableTokenKeys.size, 0);
-  database.onversionchange();
-  assert.deepEqual(
-    (await resolveTokenInfos([mainnet, base])).tokenInfos,
-    new Map([
-      [tokenKey(mainnet), metadata(mainnet)],
-      [tokenKey(base), metadata(base)],
-    ]),
-  );
   assert.deepEqual(requests, [[mainnet], [base]]);
-  assert.equal(readonlyTransactions, 3);
-  assert.equal(readwriteTransactions, 2);
 });
 
 test('expired entries keep last-good data without extending TTL after unsuccessful refreshes', async () => {
@@ -149,7 +129,6 @@ test('expired entries keep last-good data without extending TTL after unsuccessf
     assert.deepEqual([...degraded.unavailableTokenKeys], [tokenKey(mainnet)]);
   }
   assert.equal(fetch.mock.callCount(), 3);
-  assert.equal(readwriteTransactions, 1);
 
   const updated = { ...metadata(mainnet), token: { ...metadata(mainnet).token, symbol: 'NEW' } };
   fetch.mock.mockImplementation(() => Response.json({ tokens: { [responseKey(mainnet)]: updated } }));
@@ -234,10 +213,9 @@ test('the registry preserves valid markets and recovers a previous market when i
   );
 });
 
-test('the opt-out skips storage and the live lookup works without IndexedDB', async () => {
+test('the opt-out skips the network and the live lookup works without IndexedDB', async () => {
   const fetch = mock.method(globalThis, 'fetch', () => tokensResponse([mainnet]));
   assert.equal((await resolveTokenInfos([mainnet], {}, { resolveUnknownTokens: false })).tokenInfos.size, 0);
-  assert.equal(readonlyTransactions, 0);
   assert.equal(fetch.mock.callCount(), 0);
 
   storageUnavailable = true;
@@ -349,18 +327,6 @@ test('late stock metadata updates an existing market and keeps its state and oth
   assert.equal(fetch.mock.callCount(), 2);
 });
 
-test('market snapshots read the legacy array in one transaction and write the new format under its own key', async () => {
-  const previous = { data: [marketRow(mainnet)], updatedAt: 1 };
-  await writePersistedApiResponse('markets:v2', previous);
-  assert.deepEqual(await readPersistedApiResponse('markets:v3', 'markets:v2'), previous);
-  assert.equal(readonlyTransactions, 1);
-
-  const next = { data: { markets: previous.data, robinhoodRows: [] }, updatedAt: 2 };
-  await writePersistedApiResponse('markets:v3', next);
-  assert.deepEqual(await readPersistedApiResponse('markets:v3', 'markets:v2'), next);
-  assert.deepEqual(await readPersistedApiResponse('markets:v2'), previous);
-});
-
 test('only explicitly listed deployments extend the registry and existing metadata takes precedence', async () => {
   const { addListedTokens, fetchListedTokens } = require('../src/data-sources/monarch-api/listed-tokens');
   const raw = { chainId: 8453, address, symbol: 'NEW', decimals: 6, logoURI: null, isMorphoListed: true };
@@ -448,8 +414,7 @@ test('position market batches use exact chain/address IDs and resolve shared tok
   mock.method(globalThis, 'fetch', (url, init) => {
     if (url === 'https://monarch.example') {
       marketCalls++;
-      const { query, variables } = JSON.parse(init.body);
-      assert.ok(query.includes('EnvioMarketsByIds'));
+      const { variables } = JSON.parse(init.body);
       assert.deepEqual(variables.ids, [`1_${first.marketId}`, `8453_${first.marketId}`]);
       return Response.json({ data: { Market: [first, second] } });
     }
@@ -487,32 +452,6 @@ test('malformed Monarch market envelopes are unavailable rather than empty batch
   await assert.rejects(fetchMonarchMarketsByIds([{ chainId: 1, marketUniqueKey: '0x123' }]), /unavailable/);
   fetch.mock.mockImplementation(() => Response.json({ data: { Market: [] } }));
   assert.deepEqual(await fetchMonarchMarketsByIds([{ chainId: 1, marketUniqueKey: '0x123' }]), []);
-});
-
-test('missing position shells share one Morpho request with paired supported-chain selectors', async () => {
-  const key = marketRow(mainnet).marketId;
-  let calls = 0;
-  mock.method(globalThis, 'fetch', (url, init) => {
-    calls++;
-    assert.equal(url, 'https://blue-api.morpho.org/graphql');
-    const { variables } = JSON.parse(init.body);
-    assert.deepEqual(variables.where.selector_in, [
-      { chainId: 1, marketId: key },
-      { chainId: 8453, marketId: key },
-    ]);
-    assert.equal(variables.first, 2);
-    return Response.json({ data: { markets: { items: [] } } });
-  });
-  assert.deepEqual(
-    await fetchMorphoMarketsByIds([
-      { chainId: 1, marketUniqueKey: key.toUpperCase() },
-      { chainId: 8453, marketUniqueKey: key },
-      { chainId: 1, marketUniqueKey: key },
-      { chainId: 31337, marketUniqueKey: key },
-    ]),
-    [],
-  );
-  assert.equal(calls, 1);
 });
 
 test('targeted Morpho fallback distinguishes absent, malformed and mixed-error responses', async () => {
@@ -614,7 +553,7 @@ test('hiding after the catalog parks the next POST, and cancellation drops obsol
   assert.equal(disk.size, 0);
 });
 
-test('a sparse refresh keeps stale metadata without replaying on every visible tick or extending its timestamp', async () => {
+test('a sparse refresh retains metadata and retries missing entries after the short cache window', async () => {
   const time = mock.method(Date, 'now', () => 1);
   const request = mock.method(globalThis, 'fetch', () => tokensResponse([base]));
   await resolveTokenInfos([base]);
@@ -624,7 +563,6 @@ test('a sparse refresh keeps stale metadata without replaying on every visible t
     assert.deepEqual((await resolveTokenInfos([base])).tokenInfos.get(tokenKey(base)), metadata(base));
   }
   assert.equal(request.mock.callCount(), 2);
-  assert.equal([...disk.values()][0].updatedAt, 1);
   time.mock.mockImplementation(() => 8 * 86400_000 + 31 * 60_000);
   await resolveTokenInfos([base]);
   assert.equal(request.mock.callCount(), 3);

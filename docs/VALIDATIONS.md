@@ -1,61 +1,22 @@
-# Validation Rules
+# Verifying changes in Monarch
 
-Use this file at the end of non-trivial work. Do not front-load it at task start unless the task is specifically about validation rules.
+Use the sections relevant to the change. Replay the same user action with the same inputs on the affected and fixed builds. For a rejected API request, check the actual operation, variables and response body, including GraphQL errors on HTTP 200 and deprecation warnings.
 
-## How To Apply
+## Request limits and UI availability
 
-1. Identify what changed: behavior, data flow, UI, transactions, persistence, docs, tests, or tooling.
-2. Read the sections below that match the changed surface.
-3. Check the change against the relevant rules from first principles.
-4. Run the narrowest commands that prove the change is correct.
-5. Report applied sections, commands run, and remaining risks in the final response.
+For changes to data loading, use a production build or preview. Compare a cold load with a stale tab return. For pagination or polling changes, also hide the tab mid-request, restore two tabs and reconnect. Inject failures in the browser to avoid exhausting a live provider’s quota.
 
+| Check | What to verify |
+| --- | --- |
+| Respect rate limits | Simulate HTTP 429 while requests are queued. Verify zero new requests against that quota during `Retry-After`, then a paced recovery. Morpho REST and GraphQL share a cooldown across tabs and reloads. Monarch’s data API has its own. Do not automatically retry a rejected query or blocked CORS preflight. |
+| Prevent bursts | For each RPC endpoint, the Monarch indexer, Monarch data API and Morpho, record total requests, peak starts in any one second and peak concurrent requests. Include retries and count OPTIONS separately. Investigate higher peaks even if total traffic falls. Pause background reads in hidden tabs. Resuming or refreshing must not replay completed pages or release the backlog at once. |
+| Keep the page usable | Stall or fail an optional API. Measure time to usable rows, compare balances and open the affected action while the request is still pending. A slow vault catalog must not hide direct positions. If allocator data fails, a user must still be able to borrow within verified market liquidity. |
+| Protect dependent actions | If a required balance, permission, fee or cap cannot be verified, block only the affected action before signing. Explain why, keep unrelated actions available and verify recovery after a successful refresh. Stale data cannot authorize a transaction. |
 
-## Universal Validation
-
-- The change solves the user-critical failure or requested outcome.
-- The fix is at the smallest stable chokepoint, not scattered across feature-local workarounds.
-- Existing behavior is preserved unless the user explicitly requested a behavior change.
-- The implementation uses established UI components, util functions, and project patterns where possible. Do not declare ad hoc functions, always try to expand existing utilities or shared components first.
-- The final code remains accessible, performant, type-safe, and maintainable.
-- There are comments explaining "why" we do certain thing when a function is complex, or a workflow is updated and non-obvious.
-- After updating a function, check all appearances of that function across the codebase to ensure the change doesn't introduce new bugs.
-- Try to see if this change introduces too many lines of code. Always question whether all lines of code are necessary. Can we achieve the same goal with fewer lines of code or more elegantly by solving the issue at a higher level or different checkpoint?
-
-## Bug Fixes
-
-- Reproduce or otherwise ground the failure before changing behavior.
-- Prefer root-cause fixes over retries, filtering, smaller batches, silent ignores, or fallback-only masking.
-- Request-storm fixes must inspect the deployed bundle and count actual browser requests, including CORS preflights and retries; a fetcher-only success test does not prove a cold page stays within its request budget.
-- If you had multiple tries to fix the bug, remove the failed attempts and any temporary debugging code before reporting completion.
-
-## Consolidation Pass
-
-- Remove duplicated logic across files, especially repeated UI blocks and repeated data-shaping code.
-- Prefer one container-level or shared chokepoint constraint over per-component truncation or ad hoc guards.
-- Re-check the domain model so the behavior applies consistently to all valid entities, not only one vendor, chain, asset, or page.
-- Delete transitional code that was useful during debugging but increases long-term complexity.
-- Keep ABI definitions, RPC/indexer/query hooks, domain matching, unit conversion, formatting, and large UI sections in established shared or feature chokepoints.
-
-## React And TypeScript
-
-- Use function components and keep hooks at the top level.
-- Do not define components inside other components. 
-- Avoid `useEffect` hooks that cause infinite loops.
-- Use stable, unique keys for iterables instead of array indexes when an entity ID exists.
-- Reuse existing explicit types. Do not use `any` 
-- Use type narrowing instead of type assertions when practical.
-- Use meaningful constants instead of magic numbers.
-- Use `const` by default, use `for...of` loops over `.forEach()` and indexed loops.
-- Avoid spread syntax in accumulators inside loops.
-- Use top-level regex literals instead of creating regexes repeatedly in loops.
+Check the limits in the [Morpho fetcher](../src/data-sources/morpho-api/fetchers.ts), [Monarch indexer and data API fetchers](../src/data-sources/monarch-api/fetchers.ts) and [analytics RPC client](../src/utils/rpc.ts). Count requests after RPC libraries split or retry calls. Compare the same [sample accounts](MORPHO_API_MIGRATION.md#preview-accounts) for portfolio changes.
 
 ## Async And Errors
 
-- Await promises in async functions when their result or failure matters.
-- Prefer `async`/`await` over promise chains.
-- Handle errors at a meaningful boundary. Do not catch just to rethrow.
-- Throw `Error` objects with descriptive messages.
 - Define and follow API outcome contracts at the shared transport/data-source boundary: confirmed absence is `null` for a nullable entity or an empty collection; transport, timeout, decoding, malformed required fields, and unexpected GraphQL failures are errors. Never use the same `null`/empty fallback for both absence and unavailability.
 - Normalize only recognized not-found responses. Preserve valid partial data for not-found-only errors, but reject mixed not-found and other GraphQL errors. Model explicit nullable fields in TypeScript and distinguish them from missing required fields.
 - Test these contracts through the real shared fetcher with raw response envelopes: success, empty, NOT_FOUND, explicit entity null, malformed data, unexpected/mixed errors, and mixed-chain success/absence. Caller-only mocks of already-normalized results are insufficient.
@@ -75,7 +36,7 @@ Use this file at the end of non-trivial work. Do not front-load it at task start
 ## Data And Domain Flows
 
 - Data fetching should use existing React Query hooks and established cache keys where possible.
-- Morpho REST and GraphQL share the public IP quota: honor Retry-After across both transports and browser reloads, do not automatically retry failed CORS preflights, and keep global metadata scans out of unrelated page startup. REST pagination must forward opaque cursors unchanged and stop on a repeated cursor.
+- Keep global metadata scans out of unrelated page startup. Forward REST cursors unchanged and stop on a repeated cursor.
 - Please respect the setting in "useCustomRPC" whenever a request is RPC-related.
 - Default RPC selection must use each chain's configured `NEXT_PUBLIC_*_RPC` directly. Do not add a shared provider-priority layer that can override a chain-specific endpoint; verify env-backed RPC changes in the compiled client bundle without exposing credential-bearing URL paths.
 - External GraphQL API field removals should be checked against the live schema or official changelog, then handled at the shared query/module boundary with aliases or shared mappers when preserving Monarch's internal domain contract.
@@ -100,13 +61,12 @@ Use this file at the end of non-trivial work. Do not front-load it at task start
 - Wallet-level V2 vault positions must discover deposit receivers and share holders independently of vault ownership and listing status. Confirm positive balances onchain, preserve last good data on failed reads, and test a non-owner depositor plus an exited position. Management lists must keep their owner-only scope.
 - Vault adapter selection must be cap-aware when a vault has multiple active adapters; do not let list order alone choose the adapter used for positions, activity, withdrawals, or settings.
 - Position market metadata must use targeted batches keyed by chain and market ID; verify a large multi-chain portfolio does not issue one indexer request per position.
-- Verify market rate requests use selected chain and market pairs, with no more than 100 selectors per request. Test a single-network failure, a manual refresh and a shared 429 cooldown. Test a hidden interval, restoring a hidden tab, stale refocus and blocked CORS preflights. A failed directory refresh must retain verified listings. Check that default Markets, idle timers, refocus and reconnect do not start `AllVaults`. Confirm labels and Trusted By still load the catalog on demand.
-- Verify token metadata with unknown tokens enabled and disabled. Simulate a hidden tab mid-batch, a 429 while several reads are queued, and a stale tab return. Verify only successful targeted omissions get a short cache lifetime. Closed token tooltips should not request risk snapshots, and vault caps must use scoped market batches.
+- Verify market rate requests use selected chain and market pairs, with no more than 100 selectors per request. A failed refresh must retain verified listings. Confirm a manual retry recovers the failed network. Check that default Markets, idle timers, refocus and reconnect do not start `AllVaults`. Confirm labels and Trusted By still load the catalog on demand.
+- Verify token metadata with unknown tokens enabled and disabled. Only successful targeted omissions get a short cache lifetime. Closed token tooltips should not request risk snapshots, and vault caps must use scoped market batches.
 - Expensive queries must not start with placeholder dependency data that immediately invalidates the same query. Gate on prerequisite readiness, or use a stable query key that does not refetch equivalent work.
 - Vault analytics must keep chain lists and period boundaries stable after first resolution; background dependency updates must preserve rendered chart data instead of re-entering a cold skeleton.
 - When vault-native APY history is unavailable but share-price history exists, derive APY at the shared history-query boundary and label the actual sampling lookback.
 - Expensive enrichment queries derived from filtered, sorted, or paginated rows must wait for the inputs that can change those rows, such as USD price enrichment, before they start.
-- Periodic refreshes for RPC or API data must use React Query polling with background refetch disabled, or explicitly pause when `document.visibilityState` is hidden. Do not use raw `setInterval` for mounted data refresh unless hidden-tab behavior is handled.
 - Portfolio and position analysis must preserve transaction-discovered market IDs even when current on-chain balances are zero. Generic list-level hide settings must not remove those markets from summary or history inputs.
 - Lifetime position earnings must use indexed lifetime aggregates plus only events strictly after the aggregate's block/log cursor, with a zero opening balance before the first supply. Complete paginated history is a fallback for indexes that do not expose the aggregate; do not request protocol contract state at chain block 0.
 - All-time position charts must use stable completed daily-flow buckets plus the live position endpoint; transaction-history tables must page at the data boundary instead of downloading lifelong events and slicing in the component.
@@ -156,24 +116,6 @@ Use this file at the end of non-trivial work. Do not front-load it at task start
 - Simplify wording to provide a clear call to action; remove unnecessary explanations. Focus on what a user should do and what they should see, not what you want to say.
 - Modals should let the main panel own vertical scrolling; avoid nested scroll regions inside sections unless the content needs an independent fixed context.
 
-## Verification Commands
+## Local checks
 
-Choose the narrowest useful set:
-
-- `npx ultracite fix` after code edits when formatting/lint auto-fixes are relevant.
-- `npx ultracite check` after code edits to verify formatting and lint.
-- Typecheck/build/test commands that cover the changed surface.
-
-If a relevant command cannot be run, state why and identify the residual risk.
-
-## Final Response Checklist
-
-- State the files changed.
-- State the validation sections applied.
-- State the verification commands run and whether they passed.
-- State remaining risks or say none known.
-- Is it the most elegant way to solve the problem? If not, go back and provide your feedback again to iterate on the solution.
-- For user-reported bugs in high-impact flows, also state:
-  - root cause category,
-  - why prior validation missed it,
-  - which new validation rule now prevents recurrence.
+Use the project-pinned tools. Run focused tests as you iterate and the relevant checks on the final change. `pnpm exec biome check` accepts file paths, `pnpm typecheck` checks TypeScript, and `pnpm test:contracts` exercises the offline contracts. For data loading changes, report the observed traffic, what the user could do and any gaps.
