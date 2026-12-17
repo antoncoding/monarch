@@ -4,6 +4,7 @@
 require('tsx/cjs');
 process.env.NEXT_PUBLIC_DATA_API_BASE_URL = 'https://data.invalid';
 process.env.NEXT_PUBLIC_MONARCH_API_NEW = 'https://monarch-test.invalid';
+process.env.NEXT_PUBLIC_ETHEREUM_RPC = 'https://vault-rpc.invalid';
 for (const extension of ['.png', '.svg', '.webp', '.jpg']) {
   require.extensions[extension] = (module) => {
     // biome-ignore lint/suspicious/noExportsInTest: Image stub for transitive Next.js imports.
@@ -212,9 +213,37 @@ test('positions show non-owner holdings, confirm indexed candidates onchain, and
       assert.deepEqual(contracts[0].args, [user]);
       return [5961491832005351266095n, 0n];
     }
-    assert.equal(contracts.length, 1);
-    assert.deepEqual(contracts[0].args, [5961491832005351266095n]);
-    return [6028949143n];
+    const { query, params, id } = JSON.parse(init.body);
+    if (query) {
+      const data = query.includes('UserVaultDeposits')
+        ? { VaultV2_Deposit: [] }
+        : { Vault: [vault, { ...vault, id: `1_${exitedAddress}`, vaultAddress: exitedAddress }] };
+      return Response.json({ data });
+    }
+    assert.equal(url, 'https://vault-rpc.invalid');
+    rpcAttempts++;
+    if (fail) return new Response(null, { status: 429 });
+    const {
+      args: [calls],
+    } = decodeFunctionData({ abi: multicall3Abi, data: params[0].data });
+    const results = calls.map(({ target, callData }) => {
+      const { functionName, args } = decodeFunctionData({ abi: vaultv2Abi, data: callData });
+      const active = target.toLowerCase() === address;
+      if (functionName === 'balanceOf') {
+        assert.equal(args[0].toLowerCase(), user);
+      } else {
+        assert.equal(functionName, 'previewRedeem');
+        assert.equal(active, true);
+        assert.deepEqual(args, [shares]);
+      }
+      const result = functionName === 'balanceOf' ? (active ? shares : 0n) : 6028949143n;
+      return { success: true, returnData: encodeFunctionResult({ abi: vaultv2Abi, functionName, result }) };
+    });
+    return Response.json({
+      jsonrpc: '2.0',
+      id,
+      result: encodeFunctionResult({ abi: multicall3Abi, functionName: 'aggregate3', result: results }),
+    });
   });
   const query = holdingsQuery(createClient(t));
   const data = await query.fetch();
@@ -222,9 +251,11 @@ test('positions show non-owner holdings, confirm indexed candidates onchain, and
   assert.equal(data[0].address, address);
   assert.notEqual(data[0].owner, user);
   assert.equal(data[0].balance, 6028949143n);
+  assert.equal(rpcAttempts, 2);
   fail = true;
   t.mock.method(console, 'error', () => {});
-  await assert.rejects(query.fetch(), /RPC unavailable/);
+  await assert.rejects(query.fetch(), /429/);
+  assert.equal(rpcAttempts, 3, 'a 429 must not replay the multicall inside viem');
   assert.equal(query.state.data, data);
   assert.equal(query.state.status, 'error');
 });

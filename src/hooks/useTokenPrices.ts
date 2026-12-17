@@ -146,14 +146,16 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
   }, [stableTokens]);
 
   const catalogEnabled = tokensWithPegRefs.some(({ chainId }) => supportsMorphoApiChainId(chainId));
-  const catalog = usePriceCatalog(visible && catalogEnabled, options);
+  // The catalog key is stable and its transport already waits for visibility.
+  // Toggling enabled on each tab switch would bypass refetchOnWindowFocus.
+  const catalog = usePriceCatalog(catalogEnabled, options);
   const missing = useMemo(
     () => (catalog.isPending ? [] : missingTokens(tokensWithPegRefs, catalog.data)),
     [catalog.isPending, catalog.data, tokensWithPegRefs],
   );
 
   const client = useQueryClient();
-  const fallback = useQuery({
+  const fallback = useQuery<Map<string, number>>({
     ...missingPriceQuery(missing, options),
     // When the catalog gains a token, the backfill key changes. Seed only
     // overlapping chain/address quotes, and still refresh the new batch.
@@ -181,7 +183,9 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
       return quotes.size ? quotes : undefined;
     },
     initialDataUpdatedAt: 0,
-    enabled: visible && !catalog.isFetching && missing.length > 0 && canRefreshPages,
+    // Keep a settled scope mounted across tab switches. Only defer cold
+    // scopes, whose token sets can still change during hidden hydration.
+    enabled: !catalog.isFetching && missing.length > 0 && ((q) => (visible || q.state.dataUpdatedAt > 0) && canRefreshPages(q)),
   });
   const priceEntries = useMemo(() => {
     const entries = new Map<string, TokenPriceCacheEntry>();
@@ -202,7 +206,7 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
   const { data: majorPrices } = useQuery<MajorPrices, Error>({
     queryKey: ['majorPrices'],
     queryFn: fetchMajorPrices,
-    enabled: visible && needsMajorPrices,
+    enabled: needsMajorPrices && ((q) => (visible || q.state.dataUpdatedAt > 0) && canRefreshPages(q)),
     staleTime: 60_000,
     gcTime: 5 * 60 * 1000,
     ...(options?.refetchOnWindowFocus === undefined ? {} : { refetchOnWindowFocus: options.refetchOnWindowFocus }),

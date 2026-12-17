@@ -3,7 +3,7 @@ import { vaultv2Abi } from '@/abis/vaultv2';
 import { formatBalance, formatReadable } from '@/utils/balance';
 import type { SupportedNetworks } from '@/utils/networks';
 import type { CustomRpcUrls } from '@/stores/useCustomRpc';
-import { analyticsReads, getClient, POSITION_MULTICALL_BYTES } from '@/utils/rpc';
+import { getAnalyticsClient, getClient, POSITION_MULTICALL_BYTES } from '@/utils/rpc';
 
 export const RELATIVE_CAP_SCALE = 1e16;
 
@@ -77,39 +77,33 @@ export async function fetchUserVaultShares(
   await Promise.all(
     Object.entries(groupVaultsByNetwork(vaults)).map(async ([chainId, addresses]) => {
       const networkId = Number(chainId) as SupportedNetworks;
-      const client = getClient(networkId, customRpcUrls[networkId]);
-      const shares = await analyticsReads(
-        () =>
-          client.multicall({
-            batchSize: POSITION_MULTICALL_BYTES,
-            contracts: addresses.map((address) => ({ address, abi: vaultv2Abi, functionName: 'balanceOf', args: [userAddress] }) as const),
-            allowFailure: false,
-          }),
-        signal,
-      );
+      // The analytics transport gates each physical RPC, including chunks viem splits internally.
+      const url = customRpcUrls[networkId];
+      const client = signal ? getAnalyticsClient(networkId, url, signal) : getClient(networkId, url);
+      const shares = await client.multicall({
+        batchSize: POSITION_MULTICALL_BYTES,
+        contracts: addresses.map((address) => ({ address, abi: vaultv2Abi, functionName: 'balanceOf', args: [userAddress] }) as const),
+        allowFailure: false,
+      });
       const heldVaults = addresses.flatMap((address, index) => {
         if (shares[index] > 0n) return [{ address, shares: shares[index] }];
         results.set(getVaultReadKey(address, networkId), 0n);
         return [];
       });
       if (heldVaults.length === 0) return;
-      const assets = await analyticsReads(
-        () =>
-          client.multicall({
-            batchSize: POSITION_MULTICALL_BYTES,
-            contracts: heldVaults.map(
-              ({ address, shares: balance }) =>
-                ({
-                  address,
-                  abi: vaultv2Abi,
-                  functionName: 'previewRedeem',
-                  args: [balance],
-                }) as const,
-            ),
-            allowFailure: false,
-          }),
-        signal,
-      );
+      const assets = await client.multicall({
+        batchSize: POSITION_MULTICALL_BYTES,
+        contracts: heldVaults.map(
+          ({ address, shares: balance }) =>
+            ({
+              address,
+              abi: vaultv2Abi,
+              functionName: 'previewRedeem',
+              args: [balance],
+            }) as const,
+        ),
+        allowFailure: false,
+      });
       for (const [index, { address }] of heldVaults.entries()) {
         results.set(getVaultReadKey(address, networkId), assets[index]);
       }
