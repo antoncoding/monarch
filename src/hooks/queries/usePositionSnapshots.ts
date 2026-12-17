@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { Address } from 'viem';
 import { useCustomRpcContext } from '@/components/providers/CustomRpcProvider';
 import { supportsHistoricalStateRead, type SupportedNetworks } from '@/utils/networks';
-import { getClient } from '@/utils/rpc';
+import { getAnalyticsClient } from '@/utils/rpc';
 import { fetchPositionsSnapshots, type PositionSnapshot } from '@/utils/positions';
 import { buildIndexedPositionSnapshotsAtBoundary } from '@/utils/position-boundary-snapshots';
 import type { MarketPosition, UserTransaction } from '@/utils/types';
@@ -50,7 +50,7 @@ export const usePositionSnapshots = ({ positions, user, snapshotBlocks, boundary
       positions?.map((p) => p.market.uniqueKey),
       transactionSignature,
     ],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!positions || !user) return {};
 
       const snapshotsByChain: Record<number, Map<string, PositionSnapshot>> = {};
@@ -72,7 +72,7 @@ export const usePositionSnapshots = ({ positions, user, snapshotBlocks, boundary
               user as Address,
               chainIdNum,
               blockNum,
-              getClient(chainIdNum, customRpcUrls[chainIdNum]),
+              getAnalyticsClient(chainIdNum, customRpcUrls[chainIdNum], signal),
             );
           } else {
             // For chains that do not support historical RPC state reads, rebuild the boundary snapshot from indexed events.
@@ -94,5 +94,6 @@ export const usePositionSnapshots = ({ positions, user, snapshotBlocks, boundary
     staleTime: 0,
     gcTime: 10 * 60 * 1000,
     refetchOnWindowFocus: false,
+    retry: false,
   });
 };

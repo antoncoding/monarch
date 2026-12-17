@@ -10,7 +10,7 @@ import { getMarketDetailCacheKey } from '@/utils/marketDetailCacheKey';
 import { ALL_SUPPORTED_NETWORKS, type SupportedNetworks } from '@/utils/networks';
 import { FAILURE_COOLDOWN_MS, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { fetchLatestPositionSnapshotsWithOraclePrices, type PositionSnapshot, type PositionMarketOracleInput } from '@/utils/positions';
-import { getClient } from '@/utils/rpc';
+import { getAnalyticsClient } from '@/utils/rpc';
 import type { Market, MarketPosition, SupplyPositionHistory } from '@/utils/types';
 import { isSupplyPositionTransaction } from '@/utils/transactionGrouping';
 import { useApiResponseCache } from '@/stores/useApiResponseCache';
@@ -478,12 +478,8 @@ const useUserPositions = (
       const allOraclePrices = new Map<string, string | null>();
       await Promise.all(
         Array.from(marketsByChain.entries()).map(async ([chainId, markets]) => {
-          const publicClient = getClient(chainId as SupportedNetworks, customRpcUrls[chainId as SupportedNetworks] ?? undefined);
-          if (!publicClient) {
-            console.error(`[Positions] No public client available for chain ${chainId}`);
-            return;
-          }
-
+          const network = chainId as SupportedNetworks;
+          const publicClient = getAnalyticsClient(network, customRpcUrls[network], signal);
           const marketInputs: PositionMarketOracleInput[] = markets.map((marketInfo) => ({
             marketUniqueKey: marketInfo.marketUniqueKey,
             oracleAddress: marketDataMap.get(getMarketIdentityKey(marketInfo.chainId, marketInfo.marketUniqueKey))?.oracleAddress ?? null,
@@ -505,6 +501,7 @@ const useUserPositions = (
         }),
       );
 
+      signal.throwIfAborted();
       // Combine market data with snapshots
       const validPositions: EnhancedMarketPosition[] = [];
       let hasUnavailablePositions = false;

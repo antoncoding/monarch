@@ -24,6 +24,9 @@ export type MarketSnapshot = {
   fee: string;
 };
 
+// The default 1 KiB limit splits these fixed-size calls every 15 positions.
+// Keep same-chain, same-block reads together in batches of up to 120 positions.
+const POSITION_MULTICALL_BYTES = 8 * 1024;
 const MARKET_SNAPSHOT_BATCH_SIZE = 200;
 const MARKET_SNAPSHOT_PARALLEL_BATCHES = 4;
 
@@ -178,6 +181,7 @@ export async function fetchPositionsSnapshots(
 
     const positionResults = await client.multicall({
       contracts: positionContracts,
+      batchSize: POSITION_MULTICALL_BYTES,
       allowFailure: true,
       blockNumber: isLatest ? undefined : BigInt(blockNumber),
     });
@@ -221,6 +225,7 @@ export async function fetchPositionsSnapshots(
 
       const marketResults = await client.multicall({
         contracts: marketContracts,
+        batchSize: POSITION_MULTICALL_BYTES,
         allowFailure: true,
         blockNumber: isLatest ? undefined : BigInt(blockNumber),
       });

@@ -198,6 +198,34 @@ test('cancelling paginated history prevents later pages and fallback after a hid
   assert.equal(request.mock.callCount(), 1);
 });
 
+test('analytics RPC respects custom endpoints, pauses hidden reads, drops obsolete work and does not retry 429s', async (t) => {
+  const { getAnalyticsClient } = require('../src/utils/rpc');
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'hidden' });
+  const original = globalThis.document;
+  globalThis.document = doc;
+  t.after(() => {
+    globalThis.document = original;
+  });
+  const url = 'https://rpc.invalid/';
+  const controller = new AbortController();
+  const client = getAnalyticsClient(1, url, controller.signal);
+  const request = t.mock.method(globalThis, 'fetch', async (input) => {
+    assert.equal(String(input), url);
+    return new Response(null, { status: 429 });
+  });
+  const block = assert.rejects(client.getBlockNumber(), /429/);
+  const obsolete = new AbortController();
+  const second = getAnalyticsClient(8453, url, obsolete.signal);
+  const cancelled = assert.rejects(second.getBlockNumber(), { name: 'AbortError' });
+  await new Promise((resolve) => setTimeout(resolve, 35));
+  obsolete.abort();
+  assert.equal(request.mock.callCount(), 0);
+  doc.visibilityState = 'visible';
+  doc.dispatchEvent(new Event('visibilitychange'));
+  await Promise.all([block, cancelled]);
+  assert.equal(request.mock.callCount(), 1);
+});
+
 test('position history waits for markets and the resolved block timestamp, with range fallback on lookup failure', (t) => {
   const { CustomRpcProvider } = require('../src/components/providers/CustomRpcProvider');
   const useSummary = require('../src/hooks/useUserPositionsSummaryData').default;
