@@ -495,6 +495,72 @@ test('listed market refresh follows cursors and keeps unavailable chains distinc
   await assert.rejects(fetchListedMarkets(), /did not advance/);
 });
 
+test('the global provider and listing-only consumers do not start AllVaults, but can read saved allocations', (t) => {
+  const { VaultRegistryProvider } = require('../src/contexts/VaultRegistryContext');
+  const { useMorphoWhitelistStatusQuery } = require('../src/hooks/queries/useMorphoWhitelistStatusQuery');
+  const { getMarketIdentityKey } = require('../src/utils/market-identity');
+  const id = `0x${'e'.repeat(64)}`;
+  const address = `0x${'aa'.repeat(20)}`;
+  let lookup;
+  function ListingProbe() {
+    lookup = useMorphoWhitelistStatusQuery().supplyingVaultsLookup;
+    return null;
+  }
+  for (const component of [VaultRegistryProvider, ListingProbe]) {
+    const client = new QueryClient();
+    t.after(() => client.clear());
+    client.setQueryData(['persisted-api-response', 'morpho-v1-allocations:v1'], {
+      data: [{ chainId: 1, address, marketIds: [id] }],
+      updatedAt: 1,
+    });
+    renderToString(React.createElement(QueryClientProvider, { client }, React.createElement(component)));
+    const query = client.getQueryCache().find({ queryKey: ['morpho-vaults'] });
+    const { enabled } = query.options;
+    assert.equal(typeof enabled === 'function' ? enabled(query) : enabled, false);
+    assert.deepEqual(query.state.data[0].marketIds, [id]);
+  }
+  assert.deepEqual(lookup.get(getMarketIdentityKey(1, id)), [{ address }]);
+});
+
+test('vault directory consumers share one load and never poll or replay on focus or reconnect', async (t) => {
+  const { QueryObserver } = require('@tanstack/react-query');
+  const { useAllMorphoVaultsQuery } = require('../src/hooks/queries/useAllMorphoVaultsQuery');
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  client.setQueryData(['persisted-api-response', 'morpho-v1-allocations:v1'], null);
+  function Probe() {
+    useAllMorphoVaultsQuery();
+    return null;
+  }
+  renderToString(React.createElement(QueryClientProvider, { client }, React.createElement(Probe)));
+  const query = client.getQueryCache().find({ queryKey: ['morpho-vaults'] });
+  const request = t.mock.method(globalThis, 'fetch', async (_, init) => {
+    assert.match(JSON.parse(init.body).query, /query AllVaults/);
+    return Response.json({ data: { vaults: { items: [], pageInfo: { countTotal: 0 } } } });
+  });
+  const observer = new QueryObserver(client, query.options);
+  const other = new QueryObserver(client, query.options);
+  const unsubscribe = observer.subscribe(() => {});
+  const stop = other.subscribe(() => {});
+  try {
+    await query.promise;
+    assert.equal(request.mock.callCount(), 1);
+    assert.ok(!query.options.refetchInterval);
+    query.invalidate();
+    for (let i = 0; i < 3; i++) {
+      query.onFocus();
+      query.onOnline();
+    }
+    assert.equal(query.state.fetchStatus, 'idle');
+    assert.equal(request.mock.callCount(), 1);
+    await Promise.all([observer.refetch({ cancelRefetch: false }), other.refetch({ cancelRefetch: false })]);
+    assert.equal(request.mock.callCount(), 2);
+  } finally {
+    unsubscribe();
+    stop();
+  }
+});
+
 test('the existing vault catalog supplies zero-balance relationships with one read', async (t) => {
   const { fetchAllMorphoVaults } = require('../src/data-sources/morpho-api/vaults');
   const id = `0x${'c'.repeat(64)}`;

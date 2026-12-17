@@ -90,12 +90,14 @@ export const useMorphoWhitelistStatusQuery = (options?: UseMorphoWhitelistStatus
     return new Set(Object.keys(flagsByNetwork).map((network) => Number(network)));
   }, [flagsByNetwork]);
 
+  // The listing comes from REST. Observe allocations here, but let the
+  // Trusted By column, settings and identity views request the catalog.
   const {
     data: vaults,
     error: vaultError,
     incomplete: allocationsIncomplete,
     refetch: refetchVaults,
-  } = useAllMorphoVaultsQuery({ enabled });
+  } = useAllMorphoVaultsQuery({ enabled: false });
   const supplyingVaultsLookup = useMemo(() => {
     if (!vaults) return undefined;
     const lookup = new Map<string, { address: string }[]>();

@@ -187,18 +187,22 @@ function transformVaultV2Metadata(apiVault: ApiVaultV2 | null): MorphoVaultV2Met
  *
  * @returns Array of MorphoVault
  */
-export const fetchAllMorphoVaults = async (): Promise<MorphoVault[]> => {
+export const fetchAllMorphoVaults = async (signal?: AbortSignal): Promise<MorphoVault[]> => {
   const vaults: MorphoVault[] = [];
 
   for (let skip = 0; ; skip += MAX_VAULTS_PAGE_SIZE) {
-    const response = await morphoGraphqlFetcher<AllVaultsApiResponse>(allVaultsQuery, {
-      first: MAX_VAULTS_PAGE_SIZE,
-      skip,
-      where: {
-        listed: true,
-        chainId_in: MORPHO_SUPPORTED_CHAIN_IDS,
+    const response = await morphoGraphqlFetcher<AllVaultsApiResponse>(
+      allVaultsQuery,
+      {
+        first: MAX_VAULTS_PAGE_SIZE,
+        skip,
+        where: {
+          listed: true,
+          chainId_in: MORPHO_SUPPORTED_CHAIN_IDS,
+        },
       },
-    });
+      { signal },
+    );
     if (response === null) return vaults;
 
     const items = response.data?.vaults?.items;
