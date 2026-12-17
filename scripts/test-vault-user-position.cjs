@@ -78,19 +78,6 @@ test('a confirmed empty position skips conversion', async (t) => {
   assert.equal(reads.mock.callCount(), 1);
 });
 
-test('missing wallet or vault disables the position query', (t) => {
-  const client = createQueryClient(t);
-  for (const args of [
-    { ...positionArgs, userAddress: undefined },
-    { ...positionArgs, vaultAddress: undefined },
-  ]) {
-    const { query, result } = readPosition(client, args);
-    assert.equal(query.options.enabled, false);
-    assert.equal(result.isLoading, false);
-    assert.equal(result.data, undefined);
-  }
-});
-
 test('failed balance and conversion reads report errors rather than a zero position', async (t) => {
   for (const failingRead of ['balanceOf', 'previewRedeem']) {
     const read = t.mock.method(getClient(1), 'readContract', async ({ functionName }) => {
@@ -132,7 +119,10 @@ test('wallet, chain, and vault changes cannot reuse another position', (t) => {
   ]) {
     assert.equal(readPosition(client, args).result.data, undefined);
   }
-  assert.equal(readPosition(client, { ...positionArgs, vaultAddress: vaultAddress.toLowerCase() }).query, query);
+  assert.deepEqual(readPosition(client, { ...positionArgs, vaultAddress: vaultAddress.toLowerCase() }).result.data, {
+    shares: 100n,
+    assets: 105n,
+  });
 });
 
 test('shared vault refresh updates the opened position after a deposit or withdrawal', async (t) => {

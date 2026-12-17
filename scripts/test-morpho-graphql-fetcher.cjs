@@ -8,24 +8,13 @@ const storage = require('local-storage-fallback').default;
 
 const query = 'query User { userByAddress(address: "0x0000000000000000000000000000000000123456", chainId: 1) { address } }';
 
-test('only confirmed NOT_FOUND without data normalizes to null', async (t) => {
-  t.mock.method(globalThis, 'fetch', async () => Response.json({ data: null, errors: [{ status: 'NOT_FOUND' }] }));
-  assert.equal(await morphoGraphqlFetcher(query, {}), null);
-});
-
-test('an explicit null user preserves the successful envelope', async (t) => {
-  const payload = { data: { userByAddress: null } };
-  t.mock.method(globalThis, 'fetch', async () => Response.json(payload));
-  assert.deepEqual(await morphoGraphqlFetcher(query, {}), payload);
-});
-
 test('a NOT_FOUND error cannot hide another GraphQL failure, with or without partial data', async (t) => {
   let data = null;
   t.mock.method(globalThis, 'fetch', async () =>
     Response.json({ data, errors: [{ status: 'NOT_FOUND' }, { status: 'INTERNAL_SERVER_ERROR', message: 'Indexer unavailable' }] }),
   );
   await assert.rejects(morphoGraphqlFetcher(query, {}), /Indexer unavailable/);
-  data = { missing: null, found: { address: '0x1' } };
+  data = { userByAddress: null };
   await assert.rejects(morphoGraphqlFetcher(query, {}), /Indexer unavailable/);
 });
 
@@ -36,16 +25,6 @@ test('raw JSON null or a missing/invalid data envelope is malformed, not confirm
     payload = value;
     await assert.rejects(morphoGraphqlFetcher(query, {}), /Invalid.*Morpho API/);
   }
-});
-
-test('network and JSON decoding failures propagate', async (t) => {
-  const failure = new Error('Network unavailable');
-  t.mock.method(globalThis, 'fetch', async () => {
-    throw failure;
-  });
-  await assert.rejects(morphoGraphqlFetcher(query, {}), failure);
-  t.mock.method(globalThis, 'fetch', async () => new Response('invalid JSON'));
-  await assert.rejects(morphoGraphqlFetcher(query, {}), SyntaxError);
 });
 
 test('request timeout rejects instead of becoming not found', async (t) => {

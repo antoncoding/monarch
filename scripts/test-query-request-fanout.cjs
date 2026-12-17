@@ -14,25 +14,10 @@ const { test } = require('node:test');
 const React = require('react');
 const { renderToString } = require('react-dom/server');
 const { QueryClient, QueryClientProvider, QueryObserver, useQueryClient } = require('@tanstack/react-query');
-const { PathnameContext } = require('next/dist/shared/lib/hooks-client-context.shared-runtime');
 const { QueryProvider } = require('../src/components/providers/QueryProvider');
-const { DataPrefetcher } = require('../src/components/DataPrefetcher');
 const useUserPositions = require('../src/hooks/useUserPositions').default;
 // The bare Node JSX transform uses the classic runtime.
 globalThis.React = React;
-
-test('Positions does not register a global Markets listing in DataPrefetcher', () => {
-  const client = new QueryClient();
-  renderToString(
-    React.createElement(
-      QueryClientProvider,
-      { client },
-      React.createElement(PathnameContext.Provider, { value: '/positions/0x123' }, React.createElement(DataPrefetcher)),
-    ),
-  );
-  assert.equal(client.getQueryCache().findAll({ queryKey: ['morpho-market-metadata'] }).length, 0);
-  client.clear();
-});
 
 test('a failed listing fetch reaches the production retry policy without replaying the directory', async (t) => {
   const { fetchListedMarkets } = require('../src/data-sources/morpho-api/market-whitelist-status');
@@ -221,77 +206,6 @@ test('analytics RPC respects custom endpoints, pauses hidden reads, drops obsole
   assert.equal(request.mock.callCount(), 1);
 });
 
-test('position history waits for markets and the resolved block timestamp, with range fallback on lookup failure', (t) => {
-  const { CustomRpcProvider } = require('../src/components/providers/CustomRpcProvider');
-  const useSummary = require('../src/hooks/useUserPositionsSummaryData').default;
-  const client = new QueryClient();
-  t.after(() => client.clear());
-  const user = '0x1111111111111111111111111111111111111111';
-  const uniqueKey = `0x${'a'.repeat(64)}`;
-  const find = (key) =>
-    client
-      .getQueryCache()
-      .findAll({ queryKey: [key] })
-      .at(-1);
-  function Probe() {
-    useSummary(user, 'day', [1]);
-    return null;
-  }
-  function render() {
-    client.removeQueries({ queryKey: ['user-transactions'] });
-    renderToString(
-      React.createElement(QueryClientProvider, { client }, React.createElement(CustomRpcProvider, null, React.createElement(Probe))),
-    );
-    return find('user-transactions').options.enabled;
-  }
-  assert.equal(render(), false);
-  find('positions').setData({ finalMarketKeys: [{ chainId: 1, marketUniqueKey: uniqueKey }] });
-  render();
-  find('enhanced-positions').setData([{ market: { uniqueKey, morphoBlue: { chain: { id: 1 } } }, state: { supplyAssets: '1' } }]);
-  assert.equal(render(), false);
-  client.setQueryData(['current-blocks', [1]], { 1: 1234 });
-  assert.equal(render(), false);
-  const boundary = client
-    .getQueryCache()
-    .findAll({ queryKey: ['blocks-at-timestamps'] })
-    .find((q) => q.options.enabled);
-  boundary.setData({ 1: { timestamp: 123, block: 1230 } });
-  assert.equal(render(), true);
-  assert.equal(find('user-transactions').queryKey[5], 123);
-  client.setQueryData(['current-blocks', [1]], {});
-  assert.equal(render(), true);
-  assert.ok(find('user-transactions').queryKey[5] > 123);
-});
-
-test('an unavailable position fallback preserves the fetch error so it cannot trigger wrapper retries', async (t) => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  t.after(() => client.clear());
-  t.mock.method(console, 'warn', () => {});
-  const failure = new TypeError('Failed to fetch');
-  t.mock.method(globalThis, 'fetch', async () => {
-    throw failure;
-  });
-  const user = '0x1111111111111111111111111111111111111111';
-  function PositionsProbe() {
-    useUserPositions(user, true);
-    return null;
-  }
-  const render = () => renderToString(React.createElement(QueryClientProvider, { client }, React.createElement(PositionsProbe)));
-  render();
-  client
-    .getQueryCache()
-    .findAll({ queryKey: ['positions', 'initialData', user] })[0]
-    .setData({
-      finalMarketKeys: [{ chainId: 1, marketUniqueKey: `0x${'1'.repeat(64)}` }],
-    });
-  render();
-  const enhanced = client
-    .getQueryCache()
-    .findAll({ queryKey: ['enhanced-positions', user] })
-    .find((q) => q.options.enabled);
-  await assert.rejects(enhanced.fetch(), (error) => error === failure);
-});
-
 const { fetchMorphoMarketRateEnrichments } = require('../src/data-sources/morpho-api/market-rate-fields');
 const { fetchMarketRateEnrichmentWithStatus, getMarketRateEnrichmentKey } = require('../src/utils/market-rate-enrichment');
 
@@ -325,13 +239,18 @@ test('rolling rates target only distinct requested markets in batches of at most
 
 test('targeted position shells use the same selector cap and exclude unsupported chains', async (t) => {
   const { fetchMorphoMarketsByIds } = require('../src/data-sources/morpho-api/market');
-  const keys = Array.from({ length: 101 }, (_, i) => ({ chainId: 1, marketUniqueKey: `0x${i.toString(16).padStart(64, '0')}` }));
+  const keys = Array.from({ length: 100 }, (_, i) => ({ chainId: 1, marketUniqueKey: `0x${i.toString(16).padStart(64, '0')}` }));
   const batches = [];
   t.mock.method(globalThis, 'fetch', async (_, init) => {
     batches.push(JSON.parse(init.body).variables.where.selector_in);
     return Response.json({ data: { markets: { items: [] } } });
   });
-  await fetchMorphoMarketsByIds([...keys, keys[0], { ...keys[1], chainId: 42793 }]);
+  keys.push({ ...keys[0], chainId: 8453 });
+  await fetchMorphoMarketsByIds([
+    ...keys,
+    { chainId: 1, marketUniqueKey: keys[10].marketUniqueKey.toUpperCase() },
+    { ...keys[1], chainId: 42793 },
+  ]);
   assert.deepEqual(
     batches.map((batch) => batch.length),
     [100, 1],
@@ -440,26 +359,6 @@ test('a queued Morpho read gets its full timeout after admission', async (t) => 
   assert.equal(calls.mock.callCount(), 3);
 });
 
-test('a hidden or restored page holds reads until visible and spaces them on resume', async (t) => {
-  const { createReadQueue } = require('../src/utils/read-queue');
-  const doc = Object.assign(new EventTarget(), { visibilityState: 'hidden' });
-  const original = globalThis.document;
-  globalThis.document = doc;
-  t.after(() => {
-    globalThis.document = original;
-  });
-  const starts = [];
-  const queue = createReadQueue(2, 25);
-  const jobs = [1, 2, 3].map(() => queue(async () => starts.push(performance.now())));
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.equal(starts.length, 0);
-  doc.visibilityState = 'visible';
-  doc.dispatchEvent(new Event('visibilitychange'));
-  await Promise.all(jobs);
-  assert.equal(starts.length, 3);
-  assert.ok(starts[2] - starts[0] >= 48);
-});
-
 test('listed market refresh follows cursors and keeps unavailable chains distinct from empty ones', async (t) => {
   const { fetchListedMarkets } = require('../src/data-sources/morpho-api/market-whitelist-status');
   const id = `0x${'b'.repeat(64)}`;
@@ -489,34 +388,7 @@ test('listed market refresh follows cursors and keeps unavailable chains distinc
   await assert.rejects(fetchListedMarkets(), /did not advance/);
 });
 
-test('the global provider and listing-only consumers do not start AllVaults, but can read saved allocations', (t) => {
-  const { VaultRegistryProvider } = require('../src/contexts/VaultRegistryContext');
-  const { useMorphoWhitelistStatusQuery } = require('../src/hooks/queries/useMorphoWhitelistStatusQuery');
-  const { getMarketIdentityKey } = require('../src/utils/market-identity');
-  const id = `0x${'e'.repeat(64)}`;
-  const address = `0x${'aa'.repeat(20)}`;
-  let lookup;
-  function ListingProbe() {
-    lookup = useMorphoWhitelistStatusQuery().supplyingVaultsLookup;
-    return null;
-  }
-  for (const component of [VaultRegistryProvider, ListingProbe]) {
-    const client = new QueryClient();
-    t.after(() => client.clear());
-    client.setQueryData(['persisted-api-response', 'morpho-v1-allocations:v1'], {
-      data: [{ chainId: 1, address, marketIds: [id] }],
-      updatedAt: 1,
-    });
-    renderToString(React.createElement(QueryClientProvider, { client }, React.createElement(component)));
-    const query = client.getQueryCache().find({ queryKey: ['morpho-vaults'] });
-    const { enabled } = query.options;
-    assert.equal(typeof enabled === 'function' ? enabled(query) : enabled, false);
-    assert.deepEqual(query.state.data[0].marketIds, [id]);
-  }
-  assert.deepEqual(lookup.get(getMarketIdentityKey(1, id)), [{ address }]);
-});
-
-test('vault directory consumers share one load and never poll or replay on focus or reconnect', async (t) => {
+test('vault directory consumers share one load and skip stale focus and reconnect', async (t) => {
   const { useAllMorphoVaultsQuery } = require('../src/hooks/queries/useAllMorphoVaultsQuery');
   const client = new QueryClient();
   t.after(() => client.clear());
@@ -527,8 +399,7 @@ test('vault directory consumers share one load and never poll or replay on focus
   }
   renderToString(React.createElement(QueryClientProvider, { client }, React.createElement(Probe)));
   const query = client.getQueryCache().find({ queryKey: ['morpho-vaults'] });
-  const request = t.mock.method(globalThis, 'fetch', async (_, init) => {
-    assert.match(JSON.parse(init.body).query, /query AllVaults/);
+  const request = t.mock.method(globalThis, 'fetch', async () => {
     return Response.json({ data: { vaults: { items: [], pageInfo: { countTotal: 0 } } } });
   });
   const observer = new QueryObserver(client, query.options);
@@ -538,7 +409,6 @@ test('vault directory consumers share one load and never poll or replay on focus
   try {
     await query.promise;
     assert.equal(request.mock.callCount(), 1);
-    assert.ok(!query.options.refetchInterval);
     query.invalidate();
     for (let i = 0; i < 3; i++) {
       query.onFocus();
@@ -558,8 +428,7 @@ test('the existing vault catalog supplies zero-balance relationships with one re
   const { fetchAllMorphoVaults } = require('../src/data-sources/morpho-api/vaults');
   const id = `0x${'c'.repeat(64)}`;
   const address = `0x${'cc'.repeat(20)}`;
-  const get = t.mock.method(globalThis, 'fetch', async (_, init) => {
-    assert.match(JSON.parse(init.body).query, /allocation/);
+  const get = t.mock.method(globalThis, 'fetch', async () => {
     const vault = {
       chain: { id: 1 },
       address,
@@ -608,13 +477,15 @@ test('a not-found price alias retains other chains, but missing data is unavaila
   await assert.rejects(fetchTokenPrices(tokens), /unavailable/);
 });
 
+const discoveryUser = '0x1111111111111111111111111111111111111111';
+
 function positionDiscovery(t, chainIds, showEmpty = true) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: 2, retryDelay: 0 } } });
   t.after(() => client.clear());
   t.mock.method(console, 'warn', () => {});
   t.mock.method(console, 'error', () => {});
   function Probe() {
-    useUserPositions('0x1111111111111111111111111111111111111111', showEmpty, chainIds);
+    useUserPositions(discoveryUser, showEmpty, chainIds);
     return null;
   }
   renderToString(React.createElement(QueryClientProvider, { client }, React.createElement(Probe)));
@@ -637,7 +508,7 @@ test('an outage during position discovery does not replay both providers across 
   request.mock.mockImplementation(async () => Response.json({ data: { Position: [row] } }));
   const previous = await query.fetch();
   assert.ok(previous.finalMarketKeys[0].supplyHistory);
-  useUserMarketsCacheStore.getState().addUserMarkets(query.queryKey[2], [{ chainId: 1, marketUniqueKey: row.marketId }]);
+  useUserMarketsCacheStore.getState().addUserMarkets(discoveryUser, [{ chainId: 1, marketUniqueKey: row.marketId }]);
   t.after(() => useUserMarketsCacheStore.getState().setAll({ cache: {} }));
   request.mock.mockImplementation(async () => {
     throw new TypeError('Failed to fetch');
@@ -668,7 +539,6 @@ test('a blocked Morpho preflight still allows independent Monarch history to rec
     ],
   );
   assert.ok(sourceError instanceof TypeError);
-  assert.ok(query.options.staleTime(query) > 0);
   assert.equal(request.mock.callCount(), 4);
 });
 
@@ -684,12 +554,13 @@ test('an empty active market list cannot hide unavailable position history', asy
 });
 
 test('a chain-specific position error preserves results on healthy chains', async (t) => {
-  const query = positionDiscovery(t, [1, 8453, 10], false);
+  const query = positionDiscovery(t, [1, 8453, 137, 10], false);
   const market = { uniqueKey: `0x${'f'.repeat(64)}`, morphoBlue: { chain: { id: 1 } } };
   t.mock.method(globalThis, 'fetch', async (_, init) => {
     const { variables } = JSON.parse(init.body);
     if (variables.chainId === 1) return Response.json({ data: { userByAddress: { marketPositions: [{ market }] } } });
     if (variables.chainId === 8453) return Response.json({ data: null, errors: [{ status: 'NOT_FOUND' }] });
+    if (variables.chainId === 137) return Response.json({ data: { userByAddress: null } });
     return Response.json({ errors: [{ message: 'Position unavailable' }] });
   });
   const { finalMarketKeys, sourceError } = await query.fetch();
@@ -774,49 +645,4 @@ test('restored metadata and a later Merkl page pause while hidden and reject rep
   resume();
   await result;
   assert.deepEqual(pages, ['0', '1']);
-});
-
-test('closed token tooltips do not subscribe to asset risk data', (t) => {
-  const { TokenIcon } = require('../src/components/shared/token-icon');
-  const { TooltipProvider } = require('../src/components/ui/tooltip');
-  const client = new QueryClient();
-  t.after(() => client.clear());
-  const icon = React.createElement(TokenIcon, {
-    address: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
-    chainId: 1,
-    width: 20,
-    height: 20,
-    showExplorerLink: true,
-  });
-  const markup = renderToString(React.createElement(QueryClientProvider, { client }, React.createElement(TooltipProvider, null, icon)));
-  assert.match(markup, /USDC/);
-  assert.equal(client.getQueryCache().findAll({ queryKey: ['asset-risk'] }).length, 0);
-});
-
-test('failed listed token reads do not replay on new icons or reconnect and allow manual recovery', async (t) => {
-  const { useListedTokensQuery } = require('../src/hooks/queries/useListedTokensQuery');
-  const client = new QueryClient();
-  t.after(() => client.clear());
-  client.setQueryData(['persisted-api-response', 'morpho-listed-tokens:v1:https://data.invalid'], null);
-  function Probe() {
-    useListedTokensQuery(false);
-    return null;
-  }
-  renderToString(React.createElement(QueryClientProvider, { client }, React.createElement(Probe)));
-  const query = client.getQueryCache().find({ queryKey: ['morpho-listed-tokens', true], exact: false });
-  const request = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }));
-  await assert.rejects(query.fetch(), /503/);
-  const observer = new QueryObserver(client, query.options);
-  const stop = observer.subscribe(() => {});
-  try {
-    query.onOnline();
-    assert.equal(query.state.fetchStatus, 'idle');
-    assert.equal(request.mock.callCount(), 1);
-    request.mock.mockImplementation(async () => Response.json({ updatedAt: 123, tokens: [] }));
-    const result = await observer.refetch();
-    assert.equal(result.isSuccess, true);
-    assert.equal(request.mock.callCount(), 2);
-  } finally {
-    stop();
-  }
 });

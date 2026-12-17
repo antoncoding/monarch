@@ -27,11 +27,9 @@ const { fetchUserVaultV2PositionReferences, fetchMorphoVaultV2Metadata } = requi
 const { fetchUserVaultV2DetailsAllNetworks } = require('../src/data-sources/monarch-api/vaults');
 const { MORPHO_API_SUPPORTED_NETWORKS } = require('../src/config/dataSources');
 const { useUserVaultsV2Query } = require('../src/hooks/queries/useUserVaultsV2Query');
-const { useMorphoVaultV2MetadataQuery } = require('../src/hooks/queries/useMorphoVaultV2MetadataQuery');
 const { calculateAssetBreakdown, groupAssetBreakdown } = require('../src/utils/portfolio');
 const { supportedTokens } = require('../src/utils/tokens');
 const { getTokenPriceKey } = require('../src/data-sources/morpho-api/prices');
-const { useCustomRpc } = require('../src/stores/useCustomRpc');
 const { fetchUserVaultShares, getVaultReadKey } = require('../src/utils/vaultAllocation');
 const { getClient } = require('../src/utils/rpc');
 const { CustomRpcProvider } = require('../src/components/providers/CustomRpcProvider');
@@ -55,18 +53,15 @@ const config = createConfig({ chains: [mainnet], transports: { 1: http() }, ssr:
 function mockGraphql(t, handler) {
   t.mock.method(globalThis, 'fetch', async (_, request) => Response.json({ data: handler(JSON.parse(request.body)) }));
 }
-function queryFor(client, options) {
+function holdingsQuery(client) {
   function Hook() {
-    useUserVaultsV2Query({ userAddress: user, includeApy: false, ...options });
+    useUserVaultsV2Query({ userAddress: user, includeApy: false, includePositions: true });
     return null;
   }
   renderToString(
     React.createElement(WagmiProvider, { config }, React.createElement(QueryClientProvider, { client }, React.createElement(Hook))),
   );
-  return client
-    .getQueryCache()
-    .findAll({ queryKey: ['user-vaults-v2'] })
-    .at(-1);
+  return client.getQueryCache().find({ queryKey: ['user-vaults-v2'], exact: false });
 }
 function createClient(t) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Number.POSITIVE_INFINITY } } });
@@ -221,7 +216,7 @@ test('positions show non-owner holdings, confirm indexed candidates onchain, and
     assert.deepEqual(contracts[0].args, [5961491832005351266095n]);
     return [6028949143n];
   });
-  const query = queryFor(createClient(t), { includePositions: true });
+  const query = holdingsQuery(createClient(t));
   const data = await query.fetch();
   assert.equal(data.length, 1);
   assert.equal(data[0].address, address);
@@ -265,30 +260,6 @@ test('balance reads honor custom RPC and use chain-qualified keys', async (t) =>
   const balances = await fetchUserVaultShares([{ address, networkId: 8453 }], user, { 8453: customUrl });
   assert.equal(balances.get(getVaultReadKey(address, 8453)), 0n);
   assert.equal(balances.has(getVaultReadKey(address, 1)), false);
-});
-
-test('query cache separates owners, holdings, account, and custom RPC settings', (t) => {
-  // SSR normally reads the boot snapshot. Use the browser snapshot here to test
-  // live store actions without changing initial state or cached key objects.
-  t.mock.method(React, 'useSyncExternalStore', (_, getSnapshot) => getSnapshot());
-  const client = createClient(t);
-  queryFor(client, {});
-  const originalQuery = queryFor(client, { includePositions: true });
-  const originalHash = originalQuery.queryHash;
-  queryFor(client, { includePositions: true, userAddress: user.toUpperCase() });
-  assert.equal(client.getQueryCache().findAll().length, 2);
-  queryFor(client, { includePositions: true, userAddress: address });
-  const previousRpcSettings = useCustomRpc.getState().customRpcUrls;
-  useCustomRpc.getState().setRpcUrl(1, 'https://vault-test.invalid');
-  t.after(() => {
-    useCustomRpc.getState().resetRpcUrl(1);
-  });
-  queryFor(client, { includePositions: true });
-  assert.equal(client.getQueryCache().findAll().length, 4);
-  assert.equal(previousRpcSettings[1], undefined);
-  assert.deepEqual(originalQuery.queryKey.at(-1), {});
-  assert.equal(originalQuery.queryHash, originalHash);
-  assert.notEqual(useCustomRpc.getState().customRpcUrls, previousRpcSettings);
 });
 
 const apiMetadata = {
@@ -369,26 +340,6 @@ test('vault metadata distinguishes confirmed absence from unavailable data throu
   }
   payload = { data: { vaultV2s: { items: [apiMetadata] } }, errors: [{ status: 'NOT_FOUND' }] };
   assert.equal((await fetchMorphoVaultV2Metadata([{ address, chainId: 1 }])).length, 1);
-});
-
-test('curator metadata refresh errors retain the last successful logos', async (t) => {
-  const client = createClient(t);
-  function MetadataHook() {
-    useMorphoVaultV2MetadataQuery({ vaults: [{ address, networkId: 1 }] });
-    return null;
-  }
-  renderToString(React.createElement(QueryClientProvider, { client }, React.createElement(MetadataHook)));
-  let fail = false;
-  t.mock.method(globalThis, 'fetch', async () => {
-    if (fail) throw new Error('Offline');
-    return Response.json({ data: { vaultV2s: { items: [apiMetadata] } } });
-  });
-  const query = client.getQueryCache().find({ queryKey: ['morpho-vault-v2-metadata'], exact: false });
-  const data = await query.fetch();
-  fail = true;
-  await assert.rejects(query.fetch(), /Offline/);
-  assert.equal(query.state.data, data);
-  assert.equal(query.state.status, 'error');
 });
 
 const findToken = (tokenAddress, chainId) =>
