@@ -34,8 +34,9 @@ export const useMorphoWhitelistStatusQuery = (options?: UseMorphoWhitelistStatus
     queryKey: isPersistedCacheReady ? MORPHO_MARKET_METADATA_QUERY_KEY : [...MORPHO_MARKET_METADATA_QUERY_KEY, 'persisted-cache-loading'],
     queryFn: fetchListedMarkets,
     ...paginatedQueryOptions,
-    retryOnMount: false,
-    enabled: enabled && isPersistedCacheReady,
+    // A second observer can finish cache hydration after a first-load error.
+    // That disabled-to-enabled transition bypasses React Query's mount policy.
+    enabled: enabled && isPersistedCacheReady && canRefreshPages,
     staleTime: MORPHO_MARKET_METADATA_STALE_TIME,
     refetchInterval: enabled ? (options?.refetchInterval ?? MORPHO_MARKET_METADATA_STALE_TIME) : false,
     refetchOnWindowFocus: enabled && options?.refetchOnWindowFocus !== false ? canRefreshPages : false,
@@ -89,13 +90,18 @@ export const useMorphoWhitelistStatusQuery = (options?: UseMorphoWhitelistStatus
     return new Set(Object.keys(flagsByNetwork).map((network) => Number(network)));
   }, [flagsByNetwork]);
 
-  const { data: vaults, error: vaultError, refetch: refetchVaults } = useAllMorphoVaultsQuery({ enabled });
+  const {
+    data: vaults,
+    error: vaultError,
+    incomplete: allocationsIncomplete,
+    refetch: refetchVaults,
+  } = useAllMorphoVaultsQuery({ enabled });
   const supplyingVaultsLookup = useMemo(() => {
     if (!vaults) return undefined;
     const lookup = new Map<string, { address: string }[]>();
     // A configured allocation still counts when its current balance is zero.
     for (const vault of vaults) {
-      for (const marketId of vault.marketIds) {
+      for (const marketId of vault.marketIds ?? []) {
         const key = getMarketIdentityKey(vault.chainId, marketId);
         const suppliers = lookup.get(key) ?? [];
         suppliers.push({ address: vault.address });
@@ -108,7 +114,7 @@ export const useMorphoWhitelistStatusQuery = (options?: UseMorphoWhitelistStatus
   return {
     whitelistLookup,
     supplyingVaultsLookup,
-    vaultError,
+    vaultError: vaultError ?? allocationsIncomplete,
     refetchVaults,
     availableWhitelistChainIds,
     isLoading: enabled && (!isPersistedCacheReady || (query.isLoading && whitelistLookup.size === 0)),

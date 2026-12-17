@@ -1,7 +1,7 @@
 import { envioPortfolioPositionsPageQuery, envioUserPositionForMarketQuery, envioUserPositionsPageQuery } from '@/graphql/envio-queries';
 import { ALL_SUPPORTED_NETWORKS, type SupportedNetworks } from '@/utils/networks';
 import type { SupplyPositionHistory } from '@/utils/types';
-import { monarchGraphqlFetcher } from './fetchers';
+import { checkMarketPage, monarchGraphqlFetcher } from './fetchers';
 
 type MonarchPositionMarket = {
   marketUniqueKey: string;
@@ -81,6 +81,7 @@ export const fetchMonarchUserPositionMarketsForNetworks = async (
   const requestedNetworks = new Set(networks);
   const supportedNetworks = new Set(ALL_SUPPORTED_NETWORKS);
   const positionMarkets = new Map<string, MonarchPositionMarket>();
+  const seen = new Set<string>();
   let offset = 0;
 
   while (true) {
@@ -123,6 +124,7 @@ export const fetchMonarchUserPositionMarketsForNetworks = async (
       break;
     }
 
+    checkMarketPage(seen, positions[0]);
     offset += positions.length;
   }
 
@@ -140,6 +142,7 @@ export const fetchMonarchPortfolioPositionMarketsForNetworks = async (
   const requestedNetworks = new Set(networks);
   const supportedNetworks = new Set(ALL_SUPPORTED_NETWORKS);
   const positionMarkets = new Map<string, MonarchAccountPositionMarket>();
+  const seen = new Set<string>();
   let offset = 0;
 
   while (true) {
@@ -172,6 +175,7 @@ export const fetchMonarchPortfolioPositionMarketsForNetworks = async (
     }
 
     if (positions.length < MONARCH_POSITION_MARKETS_PAGE_SIZE) break;
+    checkMarketPage(seen, positions[0]);
     offset += positions.length;
   }
 

@@ -141,6 +141,33 @@ test('indexer pagination parks the next page while hidden, resumes once and drop
   assert.deepEqual(offsets, [0, 1000]);
 });
 
+test('an indexer repeating a full page cannot create an endless registry or position scan', async (t) => {
+  const { fetchMonarchMarkets } = require('../src/data-sources/monarch-api/markets');
+  const {
+    fetchMonarchUserPositionMarketsForNetworks,
+    fetchMonarchPortfolioPositionMarketsForNetworks,
+  } = require('../src/data-sources/monarch-api/positions');
+  const user = '0x1111111111111111111111111111111111111111';
+  const request = t.mock.method(globalThis, 'fetch', async (_, init) => {
+    const {
+      variables: { limit, offset },
+    } = JSON.parse(init.body);
+    assert.ok(offset <= limit);
+    const rows = Array.from({ length: limit }, (_, i) => ({
+      user,
+      chainId: 1,
+      marketId: `0x${i.toString(16).padStart(64, '0')}`,
+      firstSupplyTimestamp: null,
+      supplyShares: '1',
+    }));
+    return Response.json({ data: { Market: rows, Position: rows } });
+  });
+  await assert.rejects(fetchMonarchMarkets(), /did not advance/);
+  await assert.rejects(fetchMonarchUserPositionMarketsForNetworks(user, [1]), /did not advance/);
+  await assert.rejects(fetchMonarchPortfolioPositionMarketsForNetworks([user], [1]), /did not advance/);
+  assert.equal(request.mock.callCount(), 6);
+});
+
 test('cancelling paginated history prevents later pages and fallback after a hidden tab resumes', async (t) => {
   const { fetchAllUserTransactions } = require('../src/hooks/queries/fetchUserTransactions');
   const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
@@ -169,6 +196,48 @@ test('cancelling paginated history prevents later pages and fallback after a hid
   doc.dispatchEvent(new Event('visibilitychange'));
   await assert.rejects(history, { name: 'AbortError' });
   assert.equal(request.mock.callCount(), 1);
+});
+
+test('position history waits for markets and the resolved block timestamp, with range fallback on lookup failure', (t) => {
+  const { CustomRpcProvider } = require('../src/components/providers/CustomRpcProvider');
+  const useSummary = require('../src/hooks/useUserPositionsSummaryData').default;
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  const user = '0x1111111111111111111111111111111111111111';
+  const uniqueKey = `0x${'a'.repeat(64)}`;
+  const find = (key) =>
+    client
+      .getQueryCache()
+      .findAll({ queryKey: [key] })
+      .at(-1);
+  function Probe() {
+    useSummary(user, 'day', [1]);
+    return null;
+  }
+  function render() {
+    client.removeQueries({ queryKey: ['user-transactions'] });
+    renderToString(
+      React.createElement(QueryClientProvider, { client }, React.createElement(CustomRpcProvider, null, React.createElement(Probe))),
+    );
+    return find('user-transactions').options.enabled;
+  }
+  assert.equal(render(), false);
+  find('positions').setData({ finalMarketKeys: [{ chainId: 1, marketUniqueKey: uniqueKey }] });
+  render();
+  find('enhanced-positions').setData([{ market: { uniqueKey, morphoBlue: { chain: { id: 1 } } }, state: { supplyAssets: '1' } }]);
+  assert.equal(render(), false);
+  client.setQueryData(['current-blocks', [1]], { 1: 1234 });
+  assert.equal(render(), false);
+  const boundary = client
+    .getQueryCache()
+    .findAll({ queryKey: ['blocks-at-timestamps'] })
+    .find((q) => q.options.enabled);
+  boundary.setData({ 1: { timestamp: 123, block: 1230 } });
+  assert.equal(render(), true);
+  assert.equal(find('user-transactions').queryKey[5], 123);
+  client.setQueryData(['current-blocks', [1]], {});
+  assert.equal(render(), true);
+  assert.ok(find('user-transactions').queryKey[5] > 123);
 });
 
 test('an unavailable position fallback preserves the fetch error so it cannot trigger wrapper retries', async (t) => {
@@ -411,9 +480,14 @@ test('the existing vault catalog supplies zero-balance relationships with one re
       asset: { address, symbol: 'A' },
       state: { totalAssets: '0', allocation: [null, { market: { marketId: id } }] },
     };
-    return Response.json({ data: { vaults: { items: [null, vault], pageInfo: { countTotal: 2 } } } });
+    const unknown = { ...vault, chain: { id: 8453 }, state: { totalAssets: '0', allocation: null } };
+    const empty = { ...vault, chain: { id: 10 }, state: { totalAssets: '0', allocation: [] } };
+    return Response.json({ data: { vaults: { items: [null, vault, unknown, empty], pageInfo: { countTotal: 4 } } } });
   });
-  assert.deepEqual((await fetchAllMorphoVaults())[0].marketIds, [id]);
+  assert.deepEqual(
+    (await fetchAllMorphoVaults()).map((vault) => vault.marketIds),
+    [[id], null, []],
+  );
   assert.equal(get.mock.callCount(), 1);
 });
 

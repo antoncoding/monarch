@@ -358,7 +358,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
         ratesReady &&
         pricesReady &&
         (!registry || (registry.isSuccess && !registry.data.tokenMetadataUnavailable)) &&
-        (vaults?.isSuccess ?? true) &&
+        (!vaults || (vaults.isSuccess && vaults.data.every((vault) => vault.marketIds !== null))) &&
         (listings?.isSuccess ?? true) &&
         (robinhood?.isSuccess ?? true)
       );

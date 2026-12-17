@@ -18,7 +18,7 @@ import {
 } from '@/utils/tokenMetadata';
 import type { Market, MarketWarning } from '@/utils/types';
 import { UNRECOGNIZED_COLLATERAL, UNRECOGNIZED_LOAN } from '@/utils/warnings';
-import { monarchGraphqlFetcher } from './fetchers';
+import { checkMarketPage, monarchGraphqlFetcher } from './fetchers';
 
 export type MonarchMarketRow = {
   chainId: number;
@@ -311,6 +311,7 @@ export const fetchMonarchMarkets = async (
     useChainIdFilter: network !== undefined,
   });
   const allRows: MonarchMarketRow[] = [];
+  const seen = new Set<string>();
   let offset = 0;
 
   while (true) {
@@ -332,6 +333,7 @@ export const fetchMonarchMarkets = async (
       break;
     }
 
+    checkMarketPage(seen, rows[0]);
     offset += rows.length;
   }
 

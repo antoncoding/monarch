@@ -16,7 +16,7 @@ const MAX_VAULT_V2_METADATA_PAGE_SIZE = 500;
 
 // Type for vault from Morpho API
 export type MorphoVault = {
-  marketIds: string[];
+  marketIds: string[] | null;
   address: string;
   chainId: number;
   name: string;
@@ -147,7 +147,7 @@ function transformVault(apiVault: ApiVault | null): MorphoVault | null {
     chainId: apiVault.chain.id,
     name: apiVault.name,
     totalAssets: apiVault.state.totalAssets,
-    marketIds: (apiVault.state.allocation ?? []).flatMap((entry) => (entry?.market?.marketId ? [entry.market.marketId] : [])),
+    marketIds: apiVault.state.allocation?.flatMap((entry) => (entry?.market?.marketId ? [entry.market.marketId] : [])) ?? null,
     assetAddress: apiVault.asset.address,
     assetSymbol: apiVault.asset.symbol,
     metadataDescription: apiVault.metadata?.description ?? undefined,

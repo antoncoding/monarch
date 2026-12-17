@@ -52,7 +52,7 @@ const useUserPositionsSummaryData = (
   );
 
   const currentBlockChainIds = enabled ? uniqueChainIds : [];
-  const { data: currentBlocks } = useCurrentBlocks(currentBlockChainIds);
+  const { data: currentBlocks, isLoading: isLoadingCurrentBlocks } = useCurrentBlocks(currentBlockChainIds);
 
   const validatedCustomRange = useMemo((): EarningsTimeRange | null => {
     const nowTimestamp = Math.floor(Date.now() / 1000);
@@ -136,6 +136,10 @@ const useUserPositionsSummaryData = (
     return boundaryTimestamps.length > 0 ? Math.min(...boundaryTimestamps) : selectedRange.startTimestamp;
   }, [actualBlockData, isAllTime, requiresFullAllTimeHistory, selectedRange.endTimestamp, selectedRange.startTimestamp]);
 
+  // The block lookup can move the boundary by a few seconds. Starting with
+  // the provisional timestamp replays the whole history under a second key.
+  // A failed lookup still falls back to the requested range above.
+  const waitingForHistoryStart = !isAllTime && (isLoadingCurrentBlocks || isLoadingBlockTimestamps);
   const {
     data: txData,
     isLoading: isLoadingTransactions,
@@ -148,7 +152,7 @@ const useUserPositionsSummaryData = (
       timestampGte: transactionTimestampGte,
     },
     paginate: true,
-    enabled: !!positions && !!activeUser,
+    enabled: !!activeUser && positions.length > 0 && !waitingForHistoryStart,
   });
 
   const mergedTransactions = useMemo(
@@ -273,7 +277,7 @@ const useUserPositionsSummaryData = (
       isFetchingEndSnapshots ||
       isLoadingTransactions ||
       isFetchingTransactions ||
-      isLoadingBlockTimestamps ||
+      waitingForHistoryStart ||
       isFetchingBlockTimestamps ||
       isLoadingEndBlockTimestamps ||
       isFetchingEndBlockTimestamps);
@@ -281,7 +285,7 @@ const useUserPositionsSummaryData = (
   const loadingStates = {
     positions: positionsLoading,
     snapshots: isLoadingSnapshots,
-    transactions: isLoadingTransactions,
+    transactions: waitingForHistoryStart || isLoadingTransactions,
   };
 
   return {

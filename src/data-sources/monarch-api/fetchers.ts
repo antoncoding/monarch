@@ -25,6 +25,15 @@ export function monarchReadSignal(signal?: AbortSignal, timeoutMs = DEFAULT_READ
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 
+// These scans are ordered by user (when present), chain and market. A
+// repeated full page means the indexer ignored the offset. Stop before
+// queuing more reads or treating a partial scan as a complete snapshot.
+export function checkMarketPage(seen: Set<string>, first: { user?: string; chainId: number; marketId: string }) {
+  const key = `${first.user ?? ''}:${first.chainId}:${first.marketId}`;
+  if (seen.has(key)) throw new Error('Monarch market pagination did not advance');
+  seen.add(key);
+}
+
 export const monarchGraphqlFetcher = async <T extends Record<string, unknown>>(
   query: string,
   variables: GraphQLVariables = {},
