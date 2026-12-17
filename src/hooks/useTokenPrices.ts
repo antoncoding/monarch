@@ -77,7 +77,8 @@ export const usePriceCatalog = (enabled: boolean, options?: UseTokenPricesOption
   useQuery({
     ...priceOptions(options),
     queryKey: tokenPriceKeys.catalog,
-    queryFn: ({ signal }) => fetchPriceCatalog(signal),
+    queryFn: ({ signal, client, queryKey }) =>
+      fetchPriceCatalog(signal, client.getQueryData<{ prices: Map<string, number> }>(queryKey)?.prices),
     enabled: enabled && canRefreshPages,
   });
 
@@ -150,7 +151,7 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
   // Toggling enabled on each tab switch would bypass refetchOnWindowFocus.
   const catalog = usePriceCatalog(catalogEnabled, options);
   const missing = useMemo(
-    () => (catalog.isPending ? [] : missingTokens(tokensWithPegRefs, catalog.data)),
+    () => (catalog.isPending ? [] : missingTokens(tokensWithPegRefs, catalog.data?.prices)),
     [catalog.isPending, catalog.data, tokensWithPegRefs],
   );
 
@@ -191,7 +192,7 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
     const entries = new Map<string, TokenPriceCacheEntry>();
     for (const token of tokensWithPegRefs) {
       const key = getTokenPriceKey(token.address, token.chainId);
-      entries.set(key, toCacheEntry(catalog.data?.get(key) ?? fallback.data?.get(key)));
+      entries.set(key, toCacheEntry(catalog.data?.prices.get(key) ?? fallback.data?.get(key)));
     }
     return entries;
   }, [catalog.data, fallback.data, tokensWithPegRefs]);
@@ -288,19 +289,20 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
   }, [priceEntries]);
 
   const unresolved = fallback.isSuccess && missing.some(({ address, chainId }) => !directPriceKeys.has(getTokenPriceKey(address, chainId)));
+  const catalogError = catalog.data?.error ?? (catalog.isRefetchError || unresolved ? catalog.error : null);
   return {
     prices: pricesWithFallback,
     directPriceKeys,
     isLoading: catalogEnabled && (catalog.isPending || (missing.length > 0 && fallback.isPending)),
-    error: fallback.error ?? (catalogEnabled && (catalog.isRefetchError || unresolved) ? catalog.error : null),
+    error: fallback.error ?? (catalogEnabled ? catalogError : null),
     refetch: async () => {
       const join = { cancelRefetch: false };
-      if (!catalog.isError) return !fallback.isError || (await fallback.refetch(join)).isSuccess;
+      if (!catalog.isError && !catalog.data?.error) return !fallback.isError || (await fallback.refetch(join)).isSuccess;
       const fresh = await catalog.refetch(join);
-      if (!fresh.isSuccess) return false;
+      if (!fresh.isSuccess || fresh.data.error) return false;
       // Recovery can shrink the missing set. Join the observer for the new
       // scope instead of replaying the old batch for already quoted assets.
-      const remaining = missingTokens(tokensWithPegRefs, fresh.data);
+      const remaining = missingTokens(tokensWithPegRefs, fresh.data.prices);
       if (!remaining.length) return true;
       try {
         await client.fetchQuery(missingPriceQuery(remaining, options));

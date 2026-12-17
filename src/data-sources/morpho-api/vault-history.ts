@@ -26,16 +26,19 @@ const apyPoint = z.object({ timestamp, apy: z.number().finite() });
 type Point = { timestamp: number; value: number };
 const byTime = (left: { timestamp: number }, right: { timestamp: number }) => left.timestamp - right.timestamp;
 
-export async function fetchCurrentVaultApy(chainId: SupportedNetworks, address: string, signal?: AbortSignal): Promise<number | null> {
-  const path = `/v0/vaults-v2/${chainId}:${address.toLowerCase()}/apy/history`;
-  const response = await morphoReadApiFetcher(path, new URLSearchParams({ lookback: 'six_hours' }), signal);
-  const { data } = history.parse(response);
+function parseApyPoints(data: unknown[]) {
   const points = data.flatMap((item) => {
     const point = apyPoint.safeParse(item);
     return point.success ? [point.data] : [];
   });
-  if (data.length && !points.length) throw new Error('Invalid current vault APY');
-  return points.sort(byTime).at(-1)?.apy ?? null;
+  if (data.length && !points.length) throw new Error('Invalid vault APY history');
+  return points;
+}
+
+export async function fetchCurrentVaultApy(chainId: SupportedNetworks, address: string, signal?: AbortSignal): Promise<number | null> {
+  const path = `/v0/vaults-v2/${chainId}:${address.toLowerCase()}/apy/history`;
+  const response = await morphoReadApiFetcher(path, new URLSearchParams({ lookback: 'six_hours' }), signal);
+  return parseApyPoints(history.parse(response).data).sort(byTime).at(-1)?.apy ?? null;
 }
 
 export async function fetchMorphoVaultV2History({
@@ -95,15 +98,16 @@ export async function fetchMorphoVaultV2History({
     if (value !== null) sixHourRates.push({ timestamp: point.timestamp, value });
   }
   if (sixHourRates.length < 2) {
-    const apy = await read('apy').catch((error: unknown) => {
-      signal?.throwIfAborted();
-      if (sharePrice.length < 2) throw error;
-      return [];
-    });
-    for (const item of apy) {
-      const row = apyPoint.safeParse(item);
-      if (!row.success || row.data.timestamp < startTimestamp || row.data.timestamp > endTimestamp) continue;
-      nativeApy.push({ timestamp: row.data.timestamp, value: row.data.apy });
+    const apy = await read('apy')
+      .then(parseApyPoints)
+      .catch((error: unknown) => {
+        signal?.throwIfAborted();
+        if (sharePrice.length < 2) throw error;
+        return [];
+      });
+    for (const point of apy) {
+      if (point.timestamp < startTimestamp || point.timestamp > endTimestamp) continue;
+      nativeApy.push({ timestamp: point.timestamp, value: point.apy });
     }
   }
   return {

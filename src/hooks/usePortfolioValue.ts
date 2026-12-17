@@ -23,8 +23,8 @@ export function usePortfolioPrices(positions: MarketPositionWithEarnings[], vaul
   const enabled =
     positions.some((p) => supportsMorphoApiChainId(p.market.morphoBlue.chain.id)) ||
     Boolean(vaults?.some((vault) => supportsMorphoApiChainId(vault.networkId)));
-  const { data: prices = EMPTY_PRICES, isLoading, error } = usePriceCatalog(enabled);
-  return { prices, isLoading: enabled && isLoading, error: enabled ? error : null };
+  const { data, isLoading, error } = usePriceCatalog(enabled);
+  return { prices: data?.prices ?? EMPTY_PRICES, isLoading: enabled && isLoading, error: enabled ? (error ?? data?.error ?? null) : null };
 }
 
 type UsePortfolioValueReturn = {

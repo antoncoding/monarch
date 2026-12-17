@@ -861,6 +861,63 @@ test('REST vault charts use the requested window, raw asset decimals, RAY and th
   assert.equal(result.nativeApyLookbackSeconds, 30 * 86400);
 });
 
+test('malformed APY history is unavailable unless usable share prices remain', async (t) => {
+  const load = () =>
+    fetchMorphoVaultV2History({
+      chainId: 1,
+      vaultAddress: userAddress,
+      timeframe: '6m',
+      assetDecimals: 6,
+      startTimestamp: 2,
+      endTimestamp: 4,
+    });
+  let apy = 'broken';
+  let state = [];
+  t.mock.method(globalThis, 'fetch', async (url) =>
+    url.includes('/apy/')
+      ? Response.json({ data: [{ timestamp: 1, apy }] })
+      : state.length
+        ? Response.json({ data: state })
+        : new Response(null, { status: 503 }),
+  );
+  await assert.rejects(load(), /Invalid vault APY/);
+  apy = 0.05;
+  assert.deepEqual((await load()).nativeApy, []);
+  apy = 'broken';
+  state = [2, 3].map((timestamp) => ({ timestamp, total_assets: '1500000', share_price_ray: String(10n ** 27n) }));
+  assert.equal((await load()).sharePrice.length, 2);
+});
+
+test('a malformed price refresh retains only the affected quote while explicit absence removes it', async (t) => {
+  const { usePriceCatalog } = require('../src/hooks/useTokenPrices');
+  const { render, query } = observe(t, () => usePriceCatalog(true));
+  const timestamp = Math.floor(Date.now() / 1000);
+  let price = { usd: 3, timestamp };
+  let usd = 2;
+  const request = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({
+      data: [
+        { chain_id: 1, address: userAddress, price: { usd, timestamp } },
+        { chain_id: 8453, address: userAddress, price },
+      ],
+    }),
+  );
+  render();
+  const catalog = query('tokenPrices');
+  await catalog.fetch();
+  price = { usd: 'broken', timestamp };
+  usd = 4;
+  await catalog.fetch();
+  assert.ok(render().data.error);
+  assert.equal(render().data.prices.get(getTokenPriceKey(userAddress, 1)), 4);
+  assert.equal(render().data.prices.get(getTokenPriceKey(userAddress, 8453)), 3);
+  price = null;
+  await catalog.fetch();
+  assert.equal(render().data.error, null);
+  assert.equal(render().data.prices.size, 1);
+  assert.equal(request.mock.callCount(), 3);
+});
+
 test('bulk prices exclude stale quotes, isolate chains and backfill mixed chains in one call', async (t) => {
   const now = Math.floor(Date.now() / 1000);
   const get = t.mock.method(globalThis, 'fetch', async (url, init) => {
@@ -881,7 +938,7 @@ test('bulk prices exclude stale quotes, isolate chains and backfill mixed chains
       data: { p0: { items: [{ address: userAddress, chain: { id: 8453 }, price: { usd: 3 } }] }, p1: { items: [] } },
     });
   });
-  assert.deepEqual(await fetchPriceCatalog(), new Map([[getTokenPriceKey(userAddress, 1), 2]]));
+  assert.deepEqual((await fetchPriceCatalog()).prices, new Map([[getTokenPriceKey(userAddress, 1), 2]]));
   assert.deepEqual(
     await fetchMissingPrices([8453, 10, 42793].map((chainId) => ({ chainId, address: userAddress }))),
     new Map([[getTokenPriceKey(userAddress, 8453), 3]]),
@@ -1027,7 +1084,7 @@ test('portfolio totals and yield use only quoted holdings without scheduling a G
   await assert.rejects(catalog.fetch(), /503/);
   assert.equal(render().totalUsd, 10);
   assert.ok(render().error);
-  client.setQueryData(catalog.queryKey, new Map([[getTokenPriceKey(userAddress, 1), 10]]));
+  client.setQueryData(catalog.queryKey, { prices: new Map([[getTokenPriceKey(userAddress, 1), 10]]), error: null });
   const unpriced = render();
   assert.ok(unpriced.assetBreakdown.length > 0 && unpriced.assetBreakdown.every((row) => row.usdValue === null));
   assert.equal(unpriced.portfolioAnalytics.annualizedApy, null);
@@ -1251,7 +1308,8 @@ test('hiding a settled market price observer does not re-enable stale queries on
     subscribe === focusManager.subscribe ? visible : serverStore(subscribe, get, server),
   );
   const keys = [tokenPriceKeys.catalog, tokenPriceKeys.batch(tokens)];
-  for (const key of keys) client.setQueryData(key, new Map());
+  client.setQueryData(keys[0], { prices: new Map(), error: null });
+  client.setQueryData(keys[1], new Map());
   render();
   const queries = keys.map((queryKey) => client.getQueryCache().find({ queryKey }));
   const observers = queries.map((query) => new QueryObserver(client, query.options));
@@ -1324,7 +1382,7 @@ test('refreshing prices with a smaller backfill keeps the previous chain quote d
   const { client, render, query } = observe(t, () => useTokenPrices(tokens));
   render();
   const catalog = query('tokenPrices');
-  client.setQueryData(catalog.queryKey, new Map());
+  client.setQueryData(catalog.queryKey, { prices: new Map(), error: null });
   render();
   const known = getTokenPriceKey(userAddress, 1);
   const stillMissing = getTokenPriceKey(userAddress, 8453);
@@ -1336,7 +1394,7 @@ test('refreshing prices with a smaller backfill keeps the previous chain quote d
     ]),
   );
   assert.equal(render().prices.get(stillMissing), 3);
-  client.setQueryData(catalog.queryKey, new Map([[known, 4]]));
+  client.setQueryData(catalog.queryKey, { prices: new Map([[known, 4]]), error: null });
   assert.equal(render().prices.get(known), 4);
   const next = query('tokenPrices');
   const mock = t.mock.method(globalThis, 'fetch', async () => Response.json({}, { status: 503 }));
