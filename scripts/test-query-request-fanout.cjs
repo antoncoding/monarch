@@ -640,3 +640,49 @@ test('a chain-specific position error preserves results on healthy chains', asyn
   );
   assert.equal(sourceError.network, 10);
 });
+
+test('oversized fallback history filters locally across pages without leaking excluded markets', async (t) => {
+  const { fetchUserTransactions, fetchAllUserTransactions } = require('../src/hooks/queries/fetchUserTransactions');
+  const id = `0x${'ab'.repeat(32)}`;
+  const userAddress = '0x1111111111111111111111111111111111111111';
+  t.mock.method(console, 'warn', () => {});
+  const excluded = `0x${'ff'.repeat(32)}`;
+  const keys = [id, ...Array.from({ length: 100 }, (_, i) => `0x${i.toString(16).padStart(64, '0')}`)];
+  const filters = { chainId: 1, userAddress: [userAddress], marketUniqueKeys: keys, timestampGte: 100, timestampLte: 200 };
+  const pages = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (url === 'https://indexer.invalid') return Response.json({}, { status: 503 });
+    const { where, first, skip } = JSON.parse(init.body).variables;
+    pages.push({ where, skip });
+    const rows = [excluded, id.toUpperCase(), id].map((uniqueKey, i) => ({
+      market: { uniqueKey },
+      hash: '0x1234',
+      logIndex: i,
+      type: 'Supply',
+      timestamp: 150 - i,
+      data: { assets: '10', shares: '1' },
+    }));
+    const items = rows.slice(skip, skip + first);
+    return Response.json({ data: { transactions: { items, pageInfo: { countTotal: rows.length, count: items.length } } } });
+  });
+  const history = await fetchAllUserTransactions(filters, 2);
+  assert.deepEqual(
+    pages.map((p) => p.skip),
+    [0, 2],
+  );
+  for (const page of pages) {
+    assert.deepEqual(page.where, { userAddress_in: [userAddress], chainId_in: [1], timestamp_gte: 100, timestamp_lte: 200 });
+  }
+  assert.deepEqual(
+    history.items.map((tx) => tx.logIndex),
+    [1, 2],
+  );
+  const page = await fetchUserTransactions({ ...filters, chainId: 1, first: 1, skip: 1 });
+  assert.deepEqual(
+    page.items.map((tx) => tx.logIndex),
+    [2],
+  );
+  assert.deepEqual(page.pageInfo, { count: 1, countTotal: 2 });
+  await fetchAllUserTransactions({ ...filters, marketUniqueKeys: keys.slice(0, 100) });
+  assert.deepEqual(pages.at(-1).where.marketUniqueKey_in, keys.slice(0, 100));
+});

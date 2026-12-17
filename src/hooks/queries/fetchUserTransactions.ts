@@ -12,6 +12,7 @@ import {
 } from '@/utils/user-transactions';
 
 const MAX_FALLBACK_PAGES = 50;
+const MAX_MORPHO_MARKET_FILTER = 100;
 
 const canUseMonarchTransactions = (filters: TransactionFilters): boolean => !filters.assetIds?.length;
 
@@ -92,7 +93,7 @@ export async function fetchUserTransactions(filters: TransactionFilters, signal?
     }
   }
 
-  return fetchMorphoFallbackTransactions(filters, signal);
+  return fetchMorphoHistory(filters, signal);
 }
 
 export async function fetchAllUserTransactions(
@@ -137,46 +138,49 @@ export async function fetchAllUserTransactions(
     }
   }
 
+  return fetchMorphoHistory({ ...frozenFilters, first: undefined, skip: 0 }, signal, pageSize);
+}
+
+async function fetchMorphoHistory(
+  filters: TransactionFilters,
+  signal?: AbortSignal,
+  paginationSize?: number,
+): Promise<TransactionResponse> {
+  // Morpho rejects more than 100 market IDs. In that case page the same
+  // account, chain and time range once and apply the market scope before slicing.
+  const keys = filters.marketUniqueKeys;
+  const allowed = keys && keys.length > MAX_MORPHO_MARKET_FILTER ? new Set(keys.map((key) => key.toLowerCase())) : null;
+  if (!allowed && paginationSize === undefined) return fetchMorphoFallbackTransactions(filters, signal);
+
+  const pageSize = paginationSize ?? 1000;
   const allItems: UserTransaction[] = [];
-  const firstPageFilters: TransactionFilters = {
-    ...frozenFilters,
+  const query: TransactionFilters = {
+    ...filters,
+    timestampLte: filters.timestampLte ?? Math.floor(Date.now() / 1000),
+    marketUniqueKeys: allowed ? undefined : keys,
     first: pageSize,
-    skip: 0,
   };
-  const firstPage = await fetchMorphoFallbackTransactions(firstPageFilters, signal);
-
-  if (firstPage.error && firstPage.items.length === 0) {
-    return firstPage;
-  }
-
-  allItems.push(...firstPage.items);
-
-  const totalPages = Math.ceil(firstPage.pageInfo.countTotal / pageSize);
-  if (totalPages > MAX_FALLBACK_PAGES) {
-    return emptyTransactionResponse(`Fallback transaction history exceeded the safe pagination limit (${totalPages} pages)`);
-  }
-
-  for (let page = 1; page < totalPages; page++) {
-    const result = await fetchMorphoFallbackTransactions(
-      {
-        ...frozenFilters,
-        first: pageSize,
-        skip: page * pageSize,
-      },
-      signal,
-    );
-    if (result.error) return emptyTransactionResponse(result.error);
-    allItems.push(...result.items);
+  const skip = filters.skip ?? 0;
+  const end = filters.first === undefined ? undefined : skip + filters.first;
+  let totalPages = 1;
+  for (let page = 0; page < totalPages; page++) {
+    const response = await fetchMorphoFallbackTransactions({ ...query, skip: page * pageSize }, signal);
+    if (response.error) return emptyTransactionResponse(response.error);
+    if (!Number.isInteger(response.pageInfo?.countTotal) || (!response.items.length && page * pageSize < response.pageInfo.countTotal)) {
+      return emptyTransactionResponse('Incomplete Morpho transaction history page');
+    }
+    if (page === 0) {
+      totalPages = Math.ceil(response.pageInfo.countTotal / pageSize);
+      if (totalPages > MAX_FALLBACK_PAGES) {
+        return emptyTransactionResponse(`Fallback transaction history exceeded the safe pagination limit (${totalPages} pages)`);
+      }
+    }
+    for (const tx of response.items) {
+      if (!allowed || allowed.has(tx.data.market?.uniqueKey?.toLowerCase())) allItems.push(tx);
+    }
   }
 
   allItems.sort(compareUserTransactions);
-
-  return {
-    items: allItems,
-    pageInfo: {
-      count: allItems.length,
-      countTotal: firstPage.pageInfo.countTotal,
-    },
-    error: null,
-  };
+  const items = allItems.slice(skip, end);
+  return { items, pageInfo: { count: items.length, countTotal: allItems.length }, error: null };
 }
