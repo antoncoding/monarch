@@ -1,6 +1,5 @@
 /**
- * Query for batch-fetching MetaMorpho vaults with their public allocator config,
- * flow caps, and full allocation data in a single request.
+ * Query for batch-fetching MetaMorpho vaults with their full allocation data in a single request.
  * Used by the Pull Liquidity feature.
  */
 export const publicAllocatorVaultsQuery = `
@@ -14,20 +13,6 @@ export const publicAllocatorVaultsQuery = `
           address
           symbol
           decimals
-        }
-        publicAllocatorConfig {
-          fee
-          admin
-          flowCaps {
-            maxIn
-            maxOut
-            market {
-              uniqueKey: marketId
-            }
-          }
-        }
-        allocators {
-          address
         }
         state {
           totalAssets

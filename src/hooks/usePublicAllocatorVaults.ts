@@ -1,16 +1,11 @@
-import { useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useCustomRpcContext } from '@/components/providers/CustomRpcProvider';
+import { useCallback, useMemo } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { fetchPublicAllocatorVaults, type PublicAllocatorVault } from '@/data-sources/morpho-api/public-allocator-vaults';
 import type { SupportedNetworks } from '@/utils/networks';
 
-export type FlowCapsByMarket = Map<string, { maxIn: bigint; maxOut: bigint }>;
-
-export type ProcessedPublicAllocatorVault = PublicAllocatorVault & {
-  /** Flow caps keyed by market uniqueKey */
-  flowCapsByMarket: FlowCapsByMarket;
-  /** PA fee as bigint */
-  feeBigInt: bigint;
-};
+export type ProcessedPublicAllocatorVault = PublicAllocatorVault;
+const EMPTY_VAULTS: PublicAllocatorVault[] = [];
 
 /**
  * Hook that batch-fetches all supplying vaults for a market and filters to
@@ -18,7 +13,14 @@ export type ProcessedPublicAllocatorVault = PublicAllocatorVault & {
  * mapped by market ID for easy lookup.
  */
 export function usePublicAllocatorVaults(supplyingVaultAddresses: string[], chainId: SupportedNetworks) {
-  const addressesKey = [...supplyingVaultAddresses].sort().join(',');
+  const { customRpcUrls } = useCustomRpcContext();
+  const customRpcUrl = customRpcUrls[chainId];
+  const client = useQueryClient();
+  const addressesKey = supplyingVaultAddresses
+    .map((address) => address.toLowerCase())
+    .sort()
+    .join(',');
+  const queryKey = useMemo(() => ['public-allocator-vaults', addressesKey, chainId, customRpcUrl], [addressesKey, chainId, customRpcUrl]);
 
   const {
     data: rawVaults,
@@ -26,38 +28,20 @@ export function usePublicAllocatorVaults(supplyingVaultAddresses: string[], chai
     error,
     refetch,
   } = useQuery<PublicAllocatorVault[]>({
-    queryKey: ['public-allocator-vaults', addressesKey, chainId],
-    queryFn: () => fetchPublicAllocatorVaults(supplyingVaultAddresses, chainId),
+    queryKey,
+    queryFn: () => fetchPublicAllocatorVaults(supplyingVaultAddresses, chainId, customRpcUrl),
+    retry: false,
     enabled: supplyingVaultAddresses.length > 0,
     staleTime: 30_000,
   });
 
-  // Process vaults: build flow cap maps and parse fee
-  const vaults: ProcessedPublicAllocatorVault[] = useMemo(() => {
-    if (!rawVaults) return [];
+  // A modal can hold a callback created before the latest verification.
+  const isCurrent = useCallback(() => {
+    const state = client.getQueryState(queryKey);
+    return state?.status === 'success' && state.data === rawVaults;
+  }, [client, queryKey, rawVaults]);
 
-    return rawVaults.map((vault) => {
-      const flowCapsByMarket: FlowCapsByMarket = new Map();
-
-      for (const cap of vault.publicAllocatorConfig.flowCaps) {
-        flowCapsByMarket.set(cap.market.uniqueKey, {
-          maxIn: BigInt(cap.maxIn),
-          maxOut: BigInt(cap.maxOut),
-        });
-      }
-
-      return {
-        ...vault,
-        flowCapsByMarket,
-        feeBigInt: BigInt(vault.publicAllocatorConfig.fee),
-      };
-    });
-  }, [rawVaults]);
-
-  return {
-    vaults,
-    isLoading,
-    error,
-    refetch,
-  };
+  // Cached permissions and fees cannot authorize an executable allocation
+  // after the latest role or cap read has failed.
+  return { isCurrent, vaults: error ? EMPTY_VAULTS : (rawVaults ?? EMPTY_VAULTS), isLoading, error, refetch };
 }

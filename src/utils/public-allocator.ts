@@ -43,7 +43,7 @@ export function buildBundlerReallocateCalldata(
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000' as Address;
 
 /**
- * Calculate max pullable liquidity from a vault into the target market (API data only).
+ * Calculate max pullable liquidity from a vault into the target market using verified flow caps.
  *
  * Bounded by:
  * 1. Per-source: min(flowCap.maxOut, vaultSupply, marketLiquidity)
@@ -139,7 +139,7 @@ export function getVaultPullableAmountLive(
 // ── Auto-Allocation Algorithms ──
 
 /**
- * Auto-allocate a pull amount across source markets greedily (API data).
+ * Auto-allocate a pull amount across source markets greedily.
  * Pulls from the most liquid source first.
  */
 export function autoAllocateWithdrawals(

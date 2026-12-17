@@ -66,8 +66,7 @@ export function useMarketLiquiditySourcing(market: Market | undefined, network: 
   const isNetworkSupported = !!allocatorAddress;
   const marketKey = market?.uniqueKey ?? '';
 
-  // Batch-fetch all PA-enabled vaults upfront (API data)
-  const { vaults: paVaults, isLoading, refetch } = usePublicAllocatorVaults(supplyingVaultAddresses, network);
+  const { vaults: paVaults, isLoading, refetch, isCurrent } = usePublicAllocatorVaults(supplyingVaultAddresses, network);
 
   // Pre-compute pullable amounts for each vault, sorted by most pullable
   const vaultsWithPullable = useMemo(() => {
@@ -98,7 +97,7 @@ export function useMarketLiquiditySourcing(market: Market | undefined, network: 
    */
   const computeReallocation = useCallback(
     (extraAmountNeeded: bigint): ReallocationPlan | null => {
-      if (!market || !allocatorAddress || extraAmountNeeded <= 0n || vaultsWithPullable.length === 0) {
+      if (!market || !allocatorAddress || extraAmountNeeded <= 0n || vaultsWithPullable.length === 0 || !isCurrent()) {
         return null;
       }
 
@@ -151,7 +150,7 @@ export function useMarketLiquiditySourcing(market: Market | undefined, network: 
         targetMarketParams,
       };
     },
-    [market, allocatorAddress, marketKey, vaultsWithPullable],
+    [market, allocatorAddress, marketKey, vaultsWithPullable, isCurrent],
   );
 
   return {

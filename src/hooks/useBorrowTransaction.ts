@@ -149,10 +149,9 @@ export function useBorrowTransaction({ market, collateralAmount, borrowAmount, o
       if (borrowAmount > 0n && borrowAmount > marketLiquidity && liquiditySourcing?.canSourceLiquidity) {
         const extraNeeded = borrowAmount - marketLiquidity;
         const reallocation = liquiditySourcing.computeReallocation(extraNeeded);
-        if (reallocation) {
-          transactions.push(reallocation.bundlerCalldata);
-          reallocationFee = reallocation.fee;
-        }
+        if (!reallocation) throw new Error('Available liquidity changed. Refresh the market and try again.');
+        transactions.push(reallocation.bundlerCalldata);
+        reallocationFee = reallocation.fee;
       }
 
       // --- ETH Flow: Skip permit2/ERC20 approval, native ETH can't be permit-signed ---
