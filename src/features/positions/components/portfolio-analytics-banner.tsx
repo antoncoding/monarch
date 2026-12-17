@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { ChevronDownIcon, Pencil2Icon } from '@radix-ui/react-icons';
-import { IoEllipsisVertical } from 'react-icons/io5';
+import { IoEllipsisVertical, IoWarningOutline } from 'react-icons/io5';
 import type { Address } from 'viem';
 import { PulseLoader } from 'react-spinners';
 import { Button } from '@/components/ui/button';
@@ -168,8 +168,8 @@ function PortfolioMetricBox({
   breakdown,
 }: {
   label: string;
-  value: string;
-  caption: string;
+  value: ReactNode;
+  caption?: string;
   action?: ReactNode;
   isLoading: boolean;
   error?: Error | null;
@@ -215,7 +215,7 @@ function PortfolioMetricBox({
         ) : error ? (
           <span className={cn(METRIC_VALUE_CLASS, 'text-secondary')}>—</span>
         ) : (
-          <span className={cn(METRIC_VALUE_CLASS, muted && 'text-secondary')}>{value}</span>
+          <span className={cn(METRIC_VALUE_CLASS, 'inline-flex items-center gap-1', muted && 'text-secondary')}>{value}</span>
         )}
       </div>
       {caption && !isLoading ? (
@@ -333,11 +333,39 @@ export function PortfolioAnalyticsBanner({
           />
           <PortfolioMetricBox
             label={averageRateLabel}
-            value={formatRate(displayRate)}
-            caption={
-              displayRate !== null && !analyticsLoading && !valueError && !earningsError && portfolioAnalytics.unpricedSourceCount > 0
-                ? `${portfolioAnalytics.pricedSourceCount} of ${portfolioAnalytics.totalSourceCount} positions included`
-                : ''
+            value={
+              <>
+                {formatRate(displayRate)}
+                {portfolioAnalytics.unpricedSourceCount > 0 && (
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-6 w-6 p-1 text-secondary focus-visible:ring-2 focus-visible:ring-primary"
+                        aria-label={`Which positions are included in average ${rateLabel}?`}
+                      >
+                        <IoWarningOutline
+                          className="h-4 w-4"
+                          aria-hidden="true"
+                        />
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent
+                      align="start"
+                      aria-label={`Average ${rateLabel} coverage`}
+                      className="max-w-[calc(100vw-2rem)] text-sm"
+                    >
+                      <p>
+                        {portfolioAnalytics.pricedSourceCount} of {portfolioAnalytics.totalSourceCount} positions included.
+                      </p>
+                      <p className="mt-1 text-secondary">
+                        The average excludes earnings and deposits for positions missing a USD price or data for this period.
+                      </p>
+                    </PopoverContent>
+                  </Popover>
+                )}
+              </>
             }
             action={
               <PositionsPeriodSettingsButton
