@@ -45,6 +45,7 @@ type MonarchMarketsPageResponse = {
 };
 
 type MapMonarchMarketRowsOptions = {
+  signal?: AbortSignal;
   resolveUnknownTokens?: boolean;
   trustedTokens?: ERC20Token[];
   previousMarkets?: readonly Market[];
@@ -127,9 +128,15 @@ const getMarketTokenInputs = (markets: MonarchMarketRow[]): TokenAddressInput[] 
   const tokens: TokenAddressInput[] = [];
 
   for (const market of markets) {
-    if (!isSupportedChain(market.chainId)) {
+    if (
+      !isSupportedChain(market.chainId) ||
+      !isMarketRegistryEntryAllowed({
+        loanAssetAddress: market.loanToken,
+        collateralAssetAddress: market.collateralToken,
+        irmAddress: market.irm,
+      })
+    )
       continue;
-    }
 
     const chainId = market.chainId as SupportedNetworks;
     tokens.push(
@@ -236,6 +243,7 @@ const mapMonarchMarketRows = async (
   const resolution = await resolveTokenInfos(getMarketTokenInputs(rows), customRpcUrls, {
     resolveUnknownTokens: options.resolveUnknownTokens,
     trustedTokens: options.trustedTokens,
+    signal: options.signal,
   });
   const tokenMetadataUnavailable = resolution.unavailableTokenKeys.size > 0;
   const previousMarkets = tokenMetadataUnavailable ? options.previousMarkets : undefined;
@@ -305,7 +313,7 @@ export const mapNewlyRecognizedMarkets = (
 export const fetchMonarchMarkets = async (
   network?: SupportedNetworks,
   customRpcUrls: CustomRpcUrls = {},
-  options: MapMonarchMarketRowsOptions & { signal?: AbortSignal } = {},
+  options: MapMonarchMarketRowsOptions = {},
 ): Promise<MonarchMarketsResult & { robinhoodRows: MonarchMarketRow[] }> => {
   const query = buildEnvioMarketsPageQuery({
     useChainIdFilter: network !== undefined,
@@ -345,17 +353,23 @@ export const fetchMonarchMarket = async (
   uniqueKey: string,
   network: SupportedNetworks,
   customRpcUrls: CustomRpcUrls = {},
+  signal?: AbortSignal,
 ): Promise<Market | null> => {
-  const rows = await fetchMonarchMarketsPage(envioMarketByIdQuery, {
-    chainId: network,
-    marketId: normalizeAddress(uniqueKey),
-    zeroAddress: MONARCH_MARKETS_ZERO_ADDRESS,
-  });
+  const rows = await fetchMonarchMarketsPage(
+    envioMarketByIdQuery,
+    {
+      chainId: network,
+      marketId: normalizeAddress(uniqueKey),
+      zeroAddress: MONARCH_MARKETS_ZERO_ADDRESS,
+    },
+    signal,
+  );
 
   const {
     markets: [market],
   } = await mapMonarchMarketRows(rows, customRpcUrls, {
     resolveUnknownTokens: true,
+    signal,
   });
   return market ?? null;
 };
@@ -382,5 +396,5 @@ export const fetchMonarchMarketsByIds = async (
     );
   }
   signal?.throwIfAborted();
-  return (await mapMonarchMarketRows(rows, customRpcUrls, { resolveUnknownTokens: true })).markets;
+  return (await mapMonarchMarketRows(rows, customRpcUrls, { resolveUnknownTokens: true, signal })).markets;
 };

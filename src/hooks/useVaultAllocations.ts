@@ -2,11 +2,11 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { Address } from 'viem';
 import { useCustomRpcContext } from '@/components/providers/CustomRpcProvider';
-import { fetchMonarchMarket } from '@/data-sources/monarch-api';
-import { fetchMorphoMarket } from '@/data-sources/morpho-api/market';
+import { fetchMarketShells } from './queries/fetchMarketShells';
+import { getMarketIdentityKey } from '@/utils/market-identity';
 import type { CollateralAllocation, MarketAllocation } from '@/types/vaultAllocations';
 import type { VaultV2Cap } from '@/data-sources/monarch-api/vaults';
-import { supportsMorphoApi } from '@/config/dataSources';
+import { paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { parseCapIdParams } from '@/utils/morpho';
 import type { SupportedNetworks } from '@/utils/networks';
 import { findToken } from '@/utils/tokens';
@@ -30,30 +30,6 @@ type UseVaultAllocationsReturn = {
 };
 
 const EMPTY_MARKET_MAP = new Map<string, Market>();
-
-const fetchVaultCapMarket = async (
-  marketId: string,
-  chainId: SupportedNetworks,
-  customRpcUrls: Partial<Record<SupportedNetworks, string>>,
-): Promise<Market | null> => {
-  try {
-    const monarchMarket = await fetchMonarchMarket(marketId, chainId, customRpcUrls);
-    if (monarchMarket) return monarchMarket;
-  } catch (error) {
-    console.warn(`[VaultAllocations] Failed to fetch Monarch market ${marketId} on ${chainId}:`, error);
-  }
-
-  if (supportsMorphoApi(chainId)) {
-    try {
-      const morphoMarket = await fetchMorphoMarket(marketId, chainId);
-      if (morphoMarket) return morphoMarket;
-    } catch (error) {
-      console.warn(`[VaultAllocations] Failed to fetch Morpho market ${marketId} on ${chainId}:`, error);
-    }
-  }
-
-  return null;
-};
 
 /**
  * Hook that parses vault caps, filters valid ones, fetches allocations,
@@ -155,36 +131,18 @@ export function useVaultAllocations({
     refetch: refetchCapMarkets,
   } = useQuery({
     queryKey: ['vault-cap-markets', vaultAddress.toLowerCase(), chainId, marketIdsKey, rpcIdentity],
-    queryFn: async () => {
-      const results = await Promise.allSettled(
-        marketIds.map(async (marketId) => ({
-          marketId,
-          market: await fetchVaultCapMarket(marketId, chainId, customRpcUrls),
-        })),
+    queryFn: async ({ signal }) => {
+      const markets = await fetchMarketShells(
+        marketIds.map((marketUniqueKey) => ({ chainId, marketUniqueKey })),
+        customRpcUrls,
+        signal,
       );
-      const nextMarkets = new Map<string, Market>();
-      const unresolvedMarketIds: string[] = [];
-
-      for (const [index, result] of results.entries()) {
-        if (result.status !== 'fulfilled') {
-          unresolvedMarketIds.push(marketIds[index] ?? `index:${index}`);
-          continue;
-        }
-
-        if (!result.value.market) {
-          unresolvedMarketIds.push(result.value.marketId);
-          continue;
-        }
-
-        nextMarkets.set(result.value.marketId.toLowerCase(), result.value.market);
-      }
-
-      if (unresolvedMarketIds.length > 0) {
-        throw new Error(`Failed to resolve vault cap markets: ${unresolvedMarketIds.join(', ')}`);
-      }
-
-      return nextMarkets;
+      // An incomplete cap set must not replace complete allocations on refresh.
+      const unresolved = marketIds.filter((id) => !markets.has(getMarketIdentityKey(chainId, id)));
+      if (unresolved.length) throw new Error(`Failed to resolve vault cap markets: ${unresolved.join(', ')}`);
+      return markets;
     },
+    ...paginatedQueryOptions,
     enabled: enabled && marketIds.length > 0,
     staleTime: 30_000,
   });
@@ -195,7 +153,7 @@ export function useVaultAllocations({
     const parsed: Omit<MarketAllocation, 'allocation'>[] = [];
 
     for (const { cap, marketId } of marketCapEntries) {
-      const market = capMarketsById.get(marketId.toLowerCase());
+      const market = capMarketsById.get(getMarketIdentityKey(chainId, marketId));
 
       // Only include if we can find the market
       if (market) {
@@ -212,7 +170,7 @@ export function useVaultAllocations({
     }
 
     return { validMarketCaps: valid, parsedMarketCaps: parsed };
-  }, [capMarketsById, marketCapEntries]);
+  }, [capMarketsById, marketCapEntries, chainId]);
 
   // Combine all valid caps for fetching allocations
   const allValidCaps = useMemo(
@@ -269,7 +227,7 @@ export function useVaultAllocations({
     loading,
     error: capMarketsError ?? error,
     refetch: () => {
-      void refetchCapMarkets();
+      void refetchCapMarkets({ cancelRefetch: false });
       void refetch();
     },
   };

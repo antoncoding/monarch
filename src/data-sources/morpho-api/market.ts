@@ -129,15 +129,19 @@ const filterRegistryMarkets = (markets: Market[]): Market[] =>
   );
 
 // Fetcher for market details from Morpho API
-export const fetchMorphoMarket = async (uniqueKey: string, network: SupportedNetworks): Promise<Market | null> => {
+export const fetchMorphoMarket = async (uniqueKey: string, network: SupportedNetworks, signal?: AbortSignal): Promise<Market | null> => {
   if (!supportsMorphoApi(network)) {
     return null;
   }
 
-  const response = await morphoGraphqlFetcher<MarketGraphQLResponse>(marketDetailQuery, {
-    uniqueKey,
-    chainId: network,
-  });
+  const response = await morphoGraphqlFetcher<MarketGraphQLResponse>(
+    marketDetailQuery,
+    {
+      uniqueKey,
+      chainId: network,
+    },
+    { signal },
+  );
   if (!response || !response.data || !response.data.marketByUniqueKey) {
     throw new Error('Market data not found in Morpho API response');
   }

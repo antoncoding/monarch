@@ -1,11 +1,9 @@
-import { monarchRead, monarchReadSignal } from '@/data-sources/monarch-api/fetchers';
+import { fetchMonarchData } from '@/data-sources/monarch-api/fetchers';
 import { paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useDeferredQueryEnable } from '@/hooks/useDeferredQueryEnable';
 import { useMarketPreferences, type CustomTagConfig, type FlowTimeWindow } from '@/stores/useMarketPreferences';
-import { getMonarchApiAuthHeaders } from '@/utils/monarchApiAuth';
-import { DATA_API_BASE_URL } from '@/utils/urls';
 
 // Re-export types for convenience
 export type { FlowTimeWindow } from '@/stores/useMarketPreferences';
@@ -95,19 +93,6 @@ const PAGE_SIZE = 1000;
 const MARKET_METRICS_REFRESH_MS = 15 * 60 * 1000;
 const MARKET_METRICS_QUERY_SCHEMA_VERSION = 3;
 
-const getMarketMetricsClientUrl = (searchParams?: URLSearchParams): string => {
-  if (!DATA_API_BASE_URL) {
-    throw new Error('NEXT_PUBLIC_DATA_API_BASE_URL is required.');
-  }
-
-  const baseUrl = `${DATA_API_BASE_URL}/v1/markets/metrics`;
-  if (!searchParams || searchParams.size === 0) {
-    return baseUrl;
-  }
-
-  return `${baseUrl}?${searchParams.toString()}`;
-};
-
 const fetchMarketMetricsPage = async (
   params: MarketMetricsParams,
   limit: number,
@@ -125,18 +110,7 @@ const fetchMarketMetricsPage = async (
   searchParams.set('limit', String(limit));
   searchParams.set('offset', String(offset));
 
-  return monarchRead(async () => {
-    const response = await fetch(getMarketMetricsClientUrl(searchParams), {
-      signal: monarchReadSignal(signal),
-      headers: getMonarchApiAuthHeaders(),
-    });
-
-    if (!response.ok) {
-      throw new Error('Failed to fetch market metrics');
-    }
-
-    return response.json();
-  }, signal);
+  return fetchMonarchData<MarketMetricsResponse>(`/v1/markets/metrics?${searchParams}`, { signal });
 };
 
 /**

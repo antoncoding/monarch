@@ -1,6 +1,7 @@
 // biome-ignore-all lint/style/noDoneCallback: node:test passes TestContext, not a completion callback.
 'use strict';
 process.env.NEXT_PUBLIC_MONARCH_API_NEW = 'https://indexer.invalid';
+process.env.NEXT_PUBLIC_DATA_API_BASE_URL = 'https://data.invalid';
 require('tsx/cjs');
 for (const extension of ['.png', '.svg', '.webp', '.jpg']) {
   require.extensions[extension] = (module) => {
@@ -781,4 +782,50 @@ test('restored metadata and a later Merkl page pause while hidden and reject rep
   resume();
   await result;
   assert.deepEqual(pages, ['0', '1']);
+});
+
+test('closed token tooltips do not subscribe to asset risk data', (t) => {
+  const { TokenIcon } = require('../src/components/shared/token-icon');
+  const { TooltipProvider } = require('../src/components/ui/tooltip');
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  const icon = React.createElement(TokenIcon, {
+    address: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+    chainId: 1,
+    width: 20,
+    height: 20,
+    showExplorerLink: true,
+  });
+  const markup = renderToString(React.createElement(QueryClientProvider, { client }, React.createElement(TooltipProvider, null, icon)));
+  assert.match(markup, /USDC/);
+  assert.equal(client.getQueryCache().findAll({ queryKey: ['asset-risk'] }).length, 0);
+});
+
+test('failed listed token reads do not replay on new icons or reconnect and allow manual recovery', async (t) => {
+  const { QueryObserver } = require('@tanstack/react-query');
+  const { useListedTokensQuery } = require('../src/hooks/queries/useListedTokensQuery');
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  client.setQueryData(['persisted-api-response', 'morpho-listed-tokens:v1:https://data.invalid'], null);
+  function Probe() {
+    useListedTokensQuery(false);
+    return null;
+  }
+  renderToString(React.createElement(QueryClientProvider, { client }, React.createElement(Probe)));
+  const query = client.getQueryCache().find({ queryKey: ['morpho-listed-tokens', true], exact: false });
+  const request = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }));
+  await assert.rejects(query.fetch(), /503/);
+  const observer = new QueryObserver(client, query.options);
+  const stop = observer.subscribe(() => {});
+  try {
+    query.onOnline();
+    assert.equal(query.state.fetchStatus, 'idle');
+    assert.equal(request.mock.callCount(), 1);
+    request.mock.mockImplementation(async () => Response.json({ updatedAt: 123, tokens: [] }));
+    const result = await observer.refetch();
+    assert.equal(result.isSuccess, true);
+    assert.equal(request.mock.callCount(), 2);
+  } finally {
+    stop();
+  }
 });

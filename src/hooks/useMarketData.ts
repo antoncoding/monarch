@@ -61,15 +61,16 @@ const fetchRpcMarketSnapshot = async (
   }
 };
 
-const fetchFallbackMarketShell = async (uniqueKey: string, network: SupportedNetworks): Promise<Market | null> => {
+const fetchFallbackMarketShell = async (uniqueKey: string, network: SupportedNetworks, signal: AbortSignal): Promise<Market | null> => {
   if (supportsMorphoApi(network)) {
     try {
       console.log(`Attempting to fetch market shell via Morpho API for ${uniqueKey}`);
-      const morphoMarket = await fetchMorphoMarket(uniqueKey, network);
+      const morphoMarket = await fetchMorphoMarket(uniqueKey, network, signal);
       if (morphoMarket) {
         return morphoMarket;
       }
     } catch (morphoError) {
+      signal.throwIfAborted();
       console.error('Failed to fetch market shell via Morpho API:', morphoError);
     }
   }
@@ -77,11 +78,12 @@ const fetchFallbackMarketShell = async (uniqueKey: string, network: SupportedNet
   return null;
 };
 
-const fetchMonarchMarketState = async (uniqueKey: string, network: SupportedNetworks) => {
+const fetchMonarchMarketState = async (uniqueKey: string, network: SupportedNetworks, signal: AbortSignal) => {
   try {
     console.log(`Attempting to fetch market state via Monarch API for ${uniqueKey}`);
-    return { market: await fetchMonarchMarket(uniqueKey, network), tokenMetadataError: null };
+    return { market: await fetchMonarchMarket(uniqueKey, network, {}, signal), tokenMetadataError: null };
   } catch (monarchError) {
+    signal.throwIfAborted();
     console.error('Failed to fetch market state via Monarch API:', monarchError);
     return { market: null, tokenMetadataError: monarchError instanceof TokenMetadataUnavailableError ? monarchError : null };
   }
@@ -96,7 +98,7 @@ export const useMarketData = (uniqueKey: string | undefined, network: SupportedN
 
   const { data, dataUpdatedAt, error, isFetchedAfterMount, isLoading, isSuccess, refetch } = useQuery<Market | null>({
     queryKey: queryKey,
-    queryFn: async (): Promise<Market | null> => {
+    queryFn: async ({ signal }): Promise<Market | null> => {
       console.log('fetching market');
 
       if (!uniqueKey || !network) {
@@ -110,8 +112,8 @@ export const useMarketData = (uniqueKey: string | undefined, network: SupportedN
 
       const [snapshot, { market: monarchMarket, tokenMetadataError }, fallbackMarketShell] = await Promise.all([
         fetchRpcMarketSnapshot(uniqueKey, network, publicClient),
-        fetchMonarchMarketState(uniqueKey, network),
-        fetchFallbackMarketShell(uniqueKey, network),
+        fetchMonarchMarketState(uniqueKey, network, signal),
+        fetchFallbackMarketShell(uniqueKey, network, signal),
       ]);
 
       let finalMarket = fallbackMarketShell;
@@ -144,7 +146,7 @@ export const useMarketData = (uniqueKey: string | undefined, network: SupportedN
     staleTime: 30_000, // 30 seconds - individual market view needs accuracy
     refetchInterval: 30_000, // Match staleTime for consistency
     placeholderData: (previousData) => previousData ?? null,
-    retry: 1,
+    retry: (attempt, error) => !(error instanceof TokenMetadataUnavailableError) && attempt < 1,
   });
 
   useEffect(() => {
