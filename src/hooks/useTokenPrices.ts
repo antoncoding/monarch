@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo, useSyncExternalStore } from 'react';
+import { focusManager, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { fetchTokenPrices, getTokenPriceKey, type TokenPriceInput } from '@/data-sources/morpho-api/prices';
 import { fetchMajorPrices, type MajorPrices } from '@/utils/majorPrices';
 import { findToken, supportedTokens, TokenPeg } from '@/utils/tokens';
@@ -76,6 +76,13 @@ const normalizeTokens = (tokens: TokenPriceInput[]): TokenPriceInput[] => {
  */
 export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPricesOptions): UseTokenPricesReturn => {
   const queryClient = useQueryClient();
+  // A restored tab can discover several overlapping token sets before it is
+  // visible. Only submit the final set to the shared Morpho queue.
+  const visible = useSyncExternalStore(
+    focusManager.subscribe,
+    () => focusManager.isFocused(),
+    () => true,
+  );
   const stableTokens = useMemo(() => normalizeTokens(tokens), [tokens]);
 
   // If we need ETH/BTC peg fallbacks, add reference tokens for those pegs on the same chains.
@@ -155,7 +162,7 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
 
       return entries;
     },
-    enabled: tokensToFetch.length > 0,
+    enabled: visible && tokensToFetch.length > 0,
     staleTime: TOKEN_PRICE_STALE_TIME,
     gcTime: TOKEN_PRICE_GC_TIME,
     ...(options?.refetchOnWindowFocus === undefined ? {} : { refetchOnWindowFocus: options.refetchOnWindowFocus }),
@@ -188,7 +195,7 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
   const { data: majorPrices } = useQuery<MajorPrices, Error>({
     queryKey: ['majorPrices'],
     queryFn: fetchMajorPrices,
-    enabled: needsMajorPrices,
+    enabled: visible && needsMajorPrices,
     staleTime: 60_000,
     gcTime: 5 * 60 * 1000,
     ...(options?.refetchOnWindowFocus === undefined ? {} : { refetchOnWindowFocus: options.refetchOnWindowFocus }),
@@ -274,7 +281,7 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
   return {
     prices: pricesWithFallback,
     directPriceKeys,
-    isLoading: tokensWithPegRefs.length > 0 && hasUncachedTokens && batchPriceQuery.isLoading,
+    isLoading: tokensWithPegRefs.length > 0 && hasUncachedTokens && (!visible || batchPriceQuery.isLoading),
     error: batchPriceQuery.error ?? null,
   };
 };
