@@ -1,7 +1,11 @@
 import { CheckIcon } from '@radix-ui/react-icons';
 import { Button } from '@/components/ui/button';
+import { Tooltip } from '@/components/ui/tooltip';
 import { Modal, ModalBody, ModalFooter, ModalHeader } from '@/components/common/Modal';
 import { useDisclosure } from '@/hooks/useDisclosure';
+import { getPeriodTimestamp, type EarningsTimeRange } from '@/hooks/usePositionsWithEarnings';
+import { useAppSettings } from '@/stores/useAppSettings';
+import { formatCompactTimeRange } from '@/utils/timezone';
 import type { EarningsPeriod } from '@/stores/usePositionsFilters';
 import { cn } from '@/utils/components';
 
@@ -27,6 +31,11 @@ export const getPositionsPeriodLabel = (period: EarningsPeriod): string =>
 export const getPositionsPeriodShortLabel = (period: EarningsPeriod): string =>
   POSITIONS_PERIOD_OPTIONS.find((option) => option.value === period)?.shortLabel ?? period;
 
+export function EarningsPeriodRange({ startTimestamp, endTimestamp }: EarningsTimeRange) {
+  const timeZone = useAppSettings((state) => state.timeZone);
+  return formatCompactTimeRange(new Date(startTimestamp * 1000), new Date(endTimestamp * 1000), timeZone);
+}
+
 type PositionsPeriodSettingsButtonProps = {
   period: EarningsPeriod;
   onPeriodChange: (period: EarningsPeriod) => void;
@@ -38,17 +47,34 @@ export function PositionsPeriodSettingsButton({ period, onPeriodChange, classNam
   const selectedLabel = getPositionsPeriodLabel(period);
   const buttonLabel = period === 'yesterday' ? selectedLabel : getPositionsPeriodShortLabel(period);
 
+  const start = getPeriodTimestamp('yesterday');
+  const yesterdayRange = (
+    <EarningsPeriodRange
+      startTimestamp={start}
+      endTimestamp={start + 86_400}
+    />
+  );
+  const button = (
+    <Button
+      variant="surface"
+      size="xs"
+      className={cn('h-5 min-w-0 px-1.5 text-[11px] font-normal leading-none text-secondary shadow-none focus-visible:ring-2', className)}
+      onClick={onOpen}
+      aria-label={`Analytics period settings, currently ${selectedLabel}`}
+    >
+      {buttonLabel}
+    </Button>
+  );
+
   return (
     <>
-      <Button
-        variant="surface"
-        size="xs"
-        className={cn('h-5 min-w-0 px-1.5 text-[11px] font-normal leading-none text-secondary shadow-none', className)}
-        onClick={onOpen}
-        aria-label={`Analytics period settings, currently ${selectedLabel}`}
-      >
-        {buttonLabel}
-      </Button>
+      {period === 'yesterday' ? (
+        <Tooltip content={yesterdayRange}>
+          <span className="inline-flex">{button}</span>
+        </Tooltip>
+      ) : (
+        button
+      )}
       <Modal
         isOpen={isOpen}
         onOpenChange={onOpenChange}
@@ -87,7 +113,10 @@ export function PositionsPeriodSettingsButton({ period, onPeriodChange, classNam
                         selected ? 'bg-hovered text-primary' : 'text-secondary hover:bg-hovered',
                       )}
                     >
-                      <span className="text-sm">{option.label}</span>
+                      <span className="text-sm">
+                        {option.label}
+                        {option.value === 'yesterday' && <span className="block text-xs text-secondary">{yesterdayRange}</span>}
+                      </span>
                       <span className="flex h-5 min-w-5 items-center justify-center rounded-sm text-xs text-secondary">
                         {selected ? <CheckIcon className="h-3.5 w-3.5 text-[var(--palette-orange)]" /> : option.shortLabel}
                       </span>

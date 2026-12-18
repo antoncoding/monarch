@@ -56,7 +56,7 @@ import { PositionActionsDropdown } from './position-actions-dropdown';
 import { SuppliedMarketPositionActionsDropdown } from './supplied-market-position-actions-dropdown';
 import { SuppliedMarketsDetail } from './supplied-markets-detail';
 import { CollateralIconsDisplay } from './collateral-icons-display';
-import { getPositionsPeriodShortLabel } from './positions-period-settings';
+import { EarningsPeriodRange, getPositionsPeriodShortLabel } from './positions-period-settings';
 import { RiArrowRightLine, RiSparklingFill } from 'react-icons/ri';
 import type { GroupedPosition, MarketPositionWithEarnings } from '@/utils/types';
 import type { SimplifiedCampaign } from '@/utils/merklTypes';
@@ -168,8 +168,6 @@ function InterestAccruedDisplay({
   blockData,
   periodEnd,
 }: InterestAccruedDisplayProps) {
-  const timeZone = useResolvedTimeZone();
-
   if (isEarningsLoading) {
     return (
       <div className="flex items-center justify-center">
@@ -192,28 +190,21 @@ function InterestAccruedDisplay({
 
   return (
     <Tooltip
-      content={(() => {
-        if (!blockData) return 'Loading timestamp data...';
-
-        const startTimestamp = blockData.timestamp * 1000;
-        const endTimestamp = periodEnd ? periodEnd * 1000 : Date.now();
-        const exactTokenAmount = `${earningsPreview.full} ${assetSymbol}`;
-
-        return (
-          <TooltipContent
-            title="Interest Accrued Time Period"
-            detail={
-              <div className="space-y-1">
-                <div>
-                  Calculated from {formatDateTimeInTimeZone(new Date(startTimestamp), timeZone)} to{' '}
-                  {formatDateTimeInTimeZone(new Date(endTimestamp), timeZone)}
-                </div>
-                <div>Exact amount: {exactTokenAmount}</div>
-              </div>
-            }
-          />
-        );
-      })()}
+      content={
+        <TooltipContent
+          title={`${earningsPreview.full} ${assetSymbol}`}
+          secondaryDetail={
+            blockData ? (
+              <EarningsPeriodRange
+                startTimestamp={blockData.timestamp}
+                endTimestamp={periodEnd ?? Date.now() / 1000}
+              />
+            ) : (
+              'Loading timestamp data...'
+            )
+          }
+        />
+      }
     >
       <div className="cursor-help">
         {(() => {
