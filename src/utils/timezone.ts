@@ -48,8 +48,8 @@ function getPart(parts: Intl.DateTimeFormatPart[], type: Intl.DateTimeFormatPart
   return parts.find((part) => part.type === type)?.value ?? '';
 }
 
-export function formatCompactTimeRange(start: Date, end: Date, timeZone: string): string {
-  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime())) return '-';
+export function formatCompactTimeRange(start: Date, end: Date, timeZone: string) {
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime())) return null;
 
   const formatter = createFormatter(timeZone, 'compact');
   const from = formatter.formatToParts(start);
@@ -63,7 +63,9 @@ export function formatCompactTimeRange(start: Date, end: Date, timeZone: string)
   };
   const startZone = getPart(from, 'timeZoneName');
   const endZone = getPart(to, 'timeZoneName');
-  return `${label(from)}${startZone === endZone ? '' : ` ${startZone}`} – ${label(to)} ${endZone}`;
+  return startZone === endZone
+    ? { range: `${label(from)} – ${label(to)}`, zone: endZone }
+    : { range: `${label(from)} ${startZone} – ${label(to)} ${endZone}`, zone: null };
 }
 
 export function formatDateInTimeZone(date: Date, timeZonePreference: string): string {

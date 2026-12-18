@@ -33,7 +33,14 @@ export const getPositionsPeriodShortLabel = (period: EarningsPeriod): string =>
 
 export function EarningsPeriodRange({ startTimestamp, endTimestamp }: EarningsTimeRange) {
   const timeZone = useAppSettings((state) => state.timeZone);
-  return formatCompactTimeRange(new Date(startTimestamp * 1000), new Date(endTimestamp * 1000), timeZone);
+  const period = formatCompactTimeRange(new Date(startTimestamp * 1000), new Date(endTimestamp * 1000), timeZone);
+  if (!period) return '—';
+  return (
+    <>
+      {period.range}
+      {period.zone && <span className="text-xs text-secondary"> {period.zone}</span>}
+    </>
+  );
 }
 
 type PositionsPeriodSettingsButtonProps = {
@@ -48,12 +55,6 @@ export function PositionsPeriodSettingsButton({ period, onPeriodChange, classNam
   const buttonLabel = period === 'yesterday' ? selectedLabel : getPositionsPeriodShortLabel(period);
 
   const start = getPeriodTimestamp('yesterday');
-  const yesterdayRange = (
-    <EarningsPeriodRange
-      startTimestamp={start}
-      endTimestamp={start + 86_400}
-    />
-  );
   const button = (
     <Button
       variant="surface"
@@ -69,7 +70,15 @@ export function PositionsPeriodSettingsButton({ period, onPeriodChange, classNam
   return (
     <>
       {period === 'yesterday' ? (
-        <Tooltip content={yesterdayRange}>
+        <Tooltip
+          className="px-3 py-2"
+          content={
+            <EarningsPeriodRange
+              startTimestamp={start}
+              endTimestamp={start + 86_400}
+            />
+          }
+        >
           <span className="inline-flex">{button}</span>
         </Tooltip>
       ) : (
@@ -113,10 +122,7 @@ export function PositionsPeriodSettingsButton({ period, onPeriodChange, classNam
                         selected ? 'bg-hovered text-primary' : 'text-secondary hover:bg-hovered',
                       )}
                     >
-                      <span className="text-sm">
-                        {option.label}
-                        {option.value === 'yesterday' && <span className="block text-xs text-secondary">{yesterdayRange}</span>}
-                      </span>
+                      <span className="text-sm">{option.label}</span>
                       <span className="flex h-5 min-w-5 items-center justify-center rounded-sm text-xs text-secondary">
                         {selected ? <CheckIcon className="h-3.5 w-3.5 text-[var(--palette-orange)]" /> : option.shortLabel}
                       </span>

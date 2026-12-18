@@ -190,6 +190,7 @@ function InterestAccruedDisplay({
 
   return (
     <Tooltip
+      className="px-3 py-2.5"
       content={
         <TooltipContent
           title={`${earningsPreview.full} ${assetSymbol}`}
