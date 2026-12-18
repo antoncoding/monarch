@@ -100,20 +100,37 @@ export const envioUserPositionForMarketQuery = `
   }
 `;
 
-export const buildEnvioPositionDailyFlowsPageQuery = (afterCursor: boolean): string => `
+const dailySupplyFields = 'market_id bucketStart lastUpdate totalSupplyAssets totalSupplyShares totalBorrowAssets fee rateAtTarget';
+
+const dailySupplyStates = `
+    opening: MarketDailySnapshot(
+      where: {market_id: {_in: $ids}, bucketStart: {_lt: $startBucket}}
+      distinct_on: [market_id]
+      order_by: [{market_id: asc}, {bucketStart: desc}]
+      limit: $limit
+    ) { ${dailySupplyFields} }
+    closing: MarketDailySnapshot(
+      where: {market_id: {_in: $ids}, bucketStart: {_eq: $startBucket}}
+      limit: $limit
+    ) { ${dailySupplyFields} }
+`;
+
+export const buildEnvioPositionDailyFlowsPageQuery = (afterCursor: boolean, includeRates = false): string => `
   query EnvioPositionDailyFlowsPage(
+    ${includeRates ? '$ids: [String!]!' : ''}
     $user: String!
-    $chainId: Int!
+    $chainIds: [Int!]!
     $marketIds: [String!]!
     $startBucket: numeric!
     $endBucket: numeric!
     $limit: Int!
     ${afterCursor ? '$cursorBucket: numeric! $cursorId: String!' : ''}
   ) {
+    ${includeRates ? dailySupplyStates : ''}
     PositionDailyFlow(
       where: {
         user: { _eq: $user }
-        chainId: { _eq: $chainId }
+        chainId: { _in: $chainIds }
         marketId: { _in: $marketIds }
         bucketStart: { _gte: $startBucket, _lt: $endBucket }
         ${
@@ -130,8 +147,14 @@ export const buildEnvioPositionDailyFlowsPageQuery = (afterCursor: boolean): str
     ) {
       id
       marketId
+      chainId
       bucketStart
+      firstActivityTimestamp
       lastActivityTimestamp
+      openingSupplyShares
+      closingSupplyShares
+      suppliedAssets
+      withdrawnAssets
       netSupplyAssets
     }
   }
@@ -288,13 +311,15 @@ export const buildEnvioUserTransactionsPageQuery = ({
   useMarketFilter,
   useTimestampGte,
   useTimestampLte,
+  supplyOnly = false,
 }: {
   useHashFilter: boolean;
   useMarketFilter: boolean;
   useTimestampGte: boolean;
   useTimestampLte: boolean;
+  supplyOnly?: boolean;
 }): string => {
-  const variableDeclarations = ['$chainId: Int!', '$userAddresses: [String!]!', '$limit: Int!', '$offset: Int!'];
+  const variableDeclarations = ['$chainIds: [Int!]!', '$userAddresses: [String!]!', '$limit: Int!', '$offset: Int!'];
 
   if (useMarketFilter) {
     variableDeclarations.push('$marketIds: [String!]!');
@@ -313,7 +338,7 @@ export const buildEnvioUserTransactionsPageQuery = ({
   }
 
   const buildWhere = (userField: 'onBehalf' | 'borrower'): string => {
-    const whereClauses = ['chainId: { _eq: $chainId }', `${userField}: { _in: $userAddresses }`];
+    const whereClauses = ['chainId: { _in: $chainIds }', `${userField}: { _in: $userAddresses }`];
 
     if (useMarketFilter) {
       whereClauses.push('market_id: { _in: $marketIds }');
@@ -349,6 +374,7 @@ export const buildEnvioUserTransactionsPageQuery = ({
         order_by: [{ timestamp: desc }, { txHash: desc }, { id: desc }]
       ) {
         id
+        chainId
         txHash
         timestamp
         market_id
@@ -362,19 +388,24 @@ export const buildEnvioUserTransactionsPageQuery = ({
         order_by: [{ timestamp: desc }, { txHash: desc }, { id: desc }]
       ) {
         id
+        chainId
         txHash
         timestamp
         market_id
         assets
         shares
       }
-      borrows: Morpho_Borrow(
+      ${
+        supplyOnly
+          ? ''
+          : `borrows: Morpho_Borrow(
         where: { ${buildWhere('onBehalf')} }
         limit: $limit
         offset: $offset
         order_by: [{ timestamp: desc }, { txHash: desc }, { id: desc }]
       ) {
         id
+        chainId
         txHash
         timestamp
         market_id
@@ -388,6 +419,7 @@ export const buildEnvioUserTransactionsPageQuery = ({
         order_by: [{ timestamp: desc }, { txHash: desc }, { id: desc }]
       ) {
         id
+        chainId
         txHash
         timestamp
         market_id
@@ -401,6 +433,7 @@ export const buildEnvioUserTransactionsPageQuery = ({
         order_by: [{ timestamp: desc }, { txHash: desc }, { id: desc }]
       ) {
         id
+        chainId
         txHash
         timestamp
         market_id
@@ -413,6 +446,7 @@ export const buildEnvioUserTransactionsPageQuery = ({
         order_by: [{ timestamp: desc }, { txHash: desc }, { id: desc }]
       ) {
         id
+        chainId
         txHash
         timestamp
         market_id
@@ -425,10 +459,12 @@ export const buildEnvioUserTransactionsPageQuery = ({
         order_by: [{ timestamp: desc }, { txHash: desc }, { id: desc }]
       ) {
         id
+        chainId
         txHash
         timestamp
         market_id
         repaidAssets
+      }`
       }
     }
   `;

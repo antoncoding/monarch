@@ -1,3 +1,4 @@
+import type { SupplyChange } from './position-earnings-history';
 import { type SupplyPositionHistory, type UserTransaction, UserTxTypes } from './types';
 
 export type EarningsCalculation = {
@@ -19,17 +20,20 @@ const calculateApy = (earned: bigint, averageSuppliedAssets: bigint, effectiveTi
   return (Number(earned) / Number(averageSuppliedAssets) + 1) ** (ONE_YEAR / effectiveTime) - 1;
 };
 
+// An indexed full day has two midnight valuations and no opening RPC block.
+// The other block-zero case is lifetime history, which has no end snapshot.
+export const getSnapshotBounds = (block: number, requiresEndSnapshots?: boolean): 'block' | 'utc' =>
+  block === 0 && requiresEndSnapshots ? 'utc' : 'block';
+
 export function calculateEarningsFromSnapshot(
   endingBalance: bigint,
   startingBalance: bigint,
-  transactions: UserTransaction[],
+  transactions: SupplyChange[],
   start: number,
   end: number = Math.floor(Date.now() / 1000),
+  bounds: 'block' | 'utc' = 'block',
 ): EarningsCalculation {
-  // Get transactions after snapshot timestamp
-  const txsWithinPeriod = transactions
-    .filter((tx) => Number(tx.timestamp) > start && Number(tx.timestamp) < end)
-    .sort((a, b) => (a.timestamp > b.timestamp ? 1 : -1));
+  const txsWithinPeriod = filterTransactionsInPeriod(transactions, start, end, bounds).sort((a, b) => a.timestamp - b.timestamp);
 
   const depositsAfter = txsWithinPeriod
     .filter((tx) => tx.type === UserTxTypes.MarketSupply)
@@ -120,7 +124,7 @@ export function calculateLifetimeEarningsFromHistory(
       }
 
       const timestamp = Number(transaction.timestamp);
-      if (timestamp >= end) {
+      if (timestamp > end) {
         return false;
       }
 
@@ -188,10 +192,14 @@ export function calculateLifetimeEarningsFromHistory(
   };
 }
 
-export function filterTransactionsInPeriod(
-  transactions: UserTransaction[],
+// UTC buckets begin at midnight. Block snapshots already include every
+// transaction in the opening block, including events at its timestamp.
+export function filterTransactionsInPeriod<T extends { timestamp: number }>(
+  transactions: T[],
   start: number,
   end: number = Math.floor(Date.now() / 1000),
-): UserTransaction[] {
-  return transactions.filter((tx) => Number(tx.timestamp) > start && Number(tx.timestamp) < end);
+  bounds: 'block' | 'utc' = 'block',
+): T[] {
+  if (bounds === 'utc') return transactions.filter((tx) => tx.timestamp >= start && tx.timestamp < end);
+  return transactions.filter((tx) => tx.timestamp > start && tx.timestamp <= end);
 }

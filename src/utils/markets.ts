@@ -1,6 +1,6 @@
 import { isAddress, zeroAddress } from 'viem';
 import { blacklistTokens } from '@/utils/tokens';
-import type { Market } from '@/utils/types';
+import type { Market, MarketPosition } from '@/utils/types';
 
 const ZERO_ADDRESS = zeroAddress.toLowerCase();
 
@@ -72,6 +72,33 @@ export const isMarketRegistryEntryAllowed = ({
   return true;
 };
 
+const legacyWusdlMarketIds = [
+  '0xfd3e5c20340aeba93f78f7dc4657dc1e11b553c68c545acc836321a14b47e457',
+  '0x8d18658cd2688b702222c11467133c1c2237bd058ba2467e47bc360067ebe038',
+  '0xa9d6a0caea685bb0099ba2d52a58fb7ed33a6447616c25df93bdb8330337a9c3',
+  '0x394494c539655eb489089b33eba5119ff7e322646cac3fa3e817814164bab094',
+  '0x50e26162f35945381884ea34bf5c1d5d9f15c9305febbc1f890c916963ba0f2b',
+];
+
+// The contract now reports 6 decimals. Morpho's five legacy Ethereum markets
+// still account for the old 18-decimal amounts. Only use this scale for
+// position reporting, never for wallet balances, approvals or token transfers.
+export function getPositionLoanDecimals(market: Pick<Market, 'uniqueKey' | 'morphoBlue' | 'loanAsset'>): number {
+  return market.morphoBlue.chain.id === 1 && market.uniqueKey && legacyWusdlMarketIds.includes(market.uniqueKey.toLowerCase())
+    ? 18
+    : market.loanAsset.decimals;
+}
+
+// Different generations of a market may use different scales for the same
+// asset. Sum in the highest precision present, independent of row order.
+export function getGroupReportingDecimals({ markets }: { markets: readonly Pick<MarketPosition, 'market'>[] }): number {
+  return markets.reduce((max, { market }) => Math.max(max, getPositionLoanDecimals(market)), 0);
+}
+
+export function scaleReportingAmount(amount: bigint, decimals: number, groupDecimals: number): bigint {
+  return decimals === groupDecimals ? amount : amount * 10n ** BigInt(groupDecimals - decimals);
+}
+
 const explicitlyBlacklistedMarkets = [
   '0x8eaf7b29f02ba8d8c1d7aeb587403dcb16e2e943e4e2f5f94b0963c2386406c9', // PAXG / USDC market with wrong oracle
   '0x7e79c25831c97175922df132d09b02f93103a2306b1d71e57a7714ddd4c15d13', // Relend USDC / USDC: Should be considered unrecoverable
@@ -80,12 +107,7 @@ const explicitlyBlacklistedMarkets = [
   '0x0f9563442d64ab3bd3bcb27058db0b0d4046a4c46f0acd811dacae9551d2b129', // sdeUSD / USDC market from Elixir affected by incident
   '0xb74aae3bada73b0bd1087bd110d35afaa390de0451e5745091fbb5d296684e1c',
 
-  // wUSDL markets, decimal changed
-  '0xfd3e5c20340aeba93f78f7dc4657dc1e11b553c68c545acc836321a14b47e457', // wUSDL/wstETH, decimal changed.
-  '0x8d18658cd2688b702222c11467133c1c2237bd058ba2467e47bc360067ebe038',
-  '0xa9d6a0caea685bb0099ba2d52a58fb7ed33a6447616c25df93bdb8330337a9c3',
-  '0x394494c539655eb489089b33eba5119ff7e322646cac3fa3e817814164bab094',
-  '0x50e26162f35945381884ea34bf5c1d5d9f15c9305febbc1f890c916963ba0f2b',
+  ...legacyWusdlMarketIds,
 
   // Base markets reported as scams
   '0x2f8575b969c805ddf210592d3c0feaa59bd97b89facdd8afc72608d9bf5bf373',

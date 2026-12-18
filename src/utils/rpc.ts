@@ -92,7 +92,7 @@ export const POSITION_MULTICALL_BYTES = 8 * 1024;
 // Only position analytics share this queue. Signing, simulations and transaction
 // receipts still use their own transports. Queue each physical call, including
 // chunks that viem creates internally for a large multicall.
-export const analyticsReads = createReadQueue(6, 100);
+const analyticsReads = createReadQueue(6, 100);
 
 export const getAnalyticsClient = (chainId: SupportedNetworks, customRpcUrl: string | undefined, signal: AbortSignal): PublicClient => {
   const transport: Transport = (config) => {

@@ -13,7 +13,7 @@ const FALLBACK_TIME_ZONES = [
   'Australia/Sydney',
 ];
 
-type DateTimeFormatKind = 'date' | 'dateTime' | 'time';
+type DateTimeFormatKind = 'date' | 'dateTime' | 'time' | 'compact';
 
 function createFormatter(timeZonePreference: string, kind: DateTimeFormatKind): Intl.DateTimeFormat {
   const timeZone = timeZonePreference === LOCAL_TIME_ZONE ? undefined : timeZonePreference;
@@ -29,7 +29,13 @@ function createFormatter(timeZonePreference: string, kind: DateTimeFormatKind): 
     second: '2-digit',
     timeZoneName: 'short',
   };
-  const options = kind === 'date' ? dateOptions : kind === 'time' ? timeOptions : { ...dateOptions, ...timeOptions };
+  const formats: Record<DateTimeFormatKind, Intl.DateTimeFormatOptions> = {
+    date: dateOptions,
+    time: timeOptions,
+    dateTime: { ...dateOptions, ...timeOptions },
+    compact: { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' },
+  };
+  const options = formats[kind];
 
   try {
     return new Intl.DateTimeFormat('en-US', { ...options, timeZone });
@@ -40,6 +46,26 @@ function createFormatter(timeZonePreference: string, kind: DateTimeFormatKind): 
 
 function getPart(parts: Intl.DateTimeFormatPart[], type: Intl.DateTimeFormatPartTypes): string {
   return parts.find((part) => part.type === type)?.value ?? '';
+}
+
+export function formatCompactTimeRange(start: Date, end: Date, timeZone: string) {
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime())) return null;
+
+  const formatter = createFormatter(timeZone, 'compact');
+  const from = formatter.formatToParts(start);
+  const to = formatter.formatToParts(end);
+  const showYear = getPart(from, 'year') !== getPart(to, 'year');
+  const label = (parts: Intl.DateTimeFormatPart[]) => {
+    const date = `${getPart(parts, 'month')} ${getPart(parts, 'day')}`;
+    const minutes = getPart(parts, 'minute');
+    const time = `${getPart(parts, 'hour')}${minutes === '00' ? '' : `:${minutes}`}${getPart(parts, 'dayPeriod')}`;
+    return `${date}${showYear ? `, ${getPart(parts, 'year')}` : ''}, ${time}`;
+  };
+  const startZone = getPart(from, 'timeZoneName');
+  const endZone = getPart(to, 'timeZoneName');
+  return startZone === endZone
+    ? { range: `${label(from)} – ${label(to)}`, zone: endZone }
+    : { range: `${label(from)} ${startZone} – ${label(to)} ${endZone}`, zone: null };
 }
 
 export function formatDateInTimeZone(date: Date, timeZonePreference: string): string {

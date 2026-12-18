@@ -4,7 +4,7 @@ import { persist } from 'zustand/middleware';
 /**
  * Earnings calculation periods for the positions summary page.
  */
-export const EARNINGS_PERIODS = ['day', 'week', 'month', 'threemonth', 'sixmonth', 'all'] as const;
+export const EARNINGS_PERIODS = ['yesterday', 'day', 'week', 'month', 'threemonth', 'sixmonth', 'all'] as const;
 
 export type EarningsPeriod = (typeof EARNINGS_PERIODS)[number];
 
@@ -24,7 +24,7 @@ type PositionsFiltersActions = {
 type PositionsFiltersStore = PositionsFiltersState & PositionsFiltersActions;
 
 const DEFAULT_STATE: PositionsFiltersState = {
-  period: 'month',
+  period: 'yesterday',
 };
 
 const isEarningsPeriod = (value: unknown): value is EarningsPeriod => (EARNINGS_PERIODS as readonly unknown[]).includes(value);

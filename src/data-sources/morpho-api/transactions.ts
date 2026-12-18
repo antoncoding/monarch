@@ -79,10 +79,6 @@ export const fetchMorphoTransactions = async (filters: TransactionFilters, signa
     // Morpho exposes transaction hashes as txHash, but MarketTransactionFilters still uses hash.
     whereClause.hash = filters.hash;
   }
-  if (filters.assetIds && filters.assetIds.length > 0) {
-    whereClause.assetAddress_in = filters.assetIds;
-  }
-
   try {
     const result = await morphoGraphqlFetcher<MorphoTransactionsApiResponse>(
       userTransactionsQuery,

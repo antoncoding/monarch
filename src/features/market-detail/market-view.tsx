@@ -99,7 +99,10 @@ function MarketContent() {
 
   const { address } = useConnection();
 
-  const { position: userPosition, refetch: refetchUserPosition } = useUserPosition(address, network, marketKey);
+  const { position: userPosition, refetch: refetchUserPosition } = useUserPosition(
+    address,
+    market?.morphoBlue.chain.id === network && market?.uniqueKey.toLowerCase() === marketKey?.toLowerCase() ? market : undefined,
+  );
 
   // Get all warnings for this market (hook handles undefined market)
   const baseWarnings = useMarketWarnings(market);
@@ -122,12 +125,12 @@ function MarketContent() {
     data: borrowersData,
     isLoading: borrowersLoading,
     totalCount: borrowersTotalCount,
-  } = useAllMarketBorrowers(market?.uniqueKey, network, market?.state);
+  } = useAllMarketBorrowers(selectedTab === 'analysis' ? market?.uniqueKey : undefined, network, market?.state);
   const {
     data: suppliersData,
     isLoading: suppliersLoading,
     totalCount: suppliersTotalCount,
-  } = useAllMarketSuppliers(market?.uniqueKey, network);
+  } = useAllMarketSuppliers(selectedTab === 'analysis' ? market?.uniqueKey : undefined, network);
 
   const { mutateAsync: switchChainAsync } = useSwitchChain();
 

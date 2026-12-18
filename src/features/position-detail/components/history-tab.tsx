@@ -1,5 +1,6 @@
 'use client';
 
+import { getPositionLoanDecimals } from '@/utils/markets';
 import { useMemo, useState } from 'react';
 import { now, getLocalTimeZone, type ZonedDateTime } from '@internationalized/date';
 import moment from 'moment';
@@ -26,6 +27,7 @@ import { usePositionChartTransactions } from '@/hooks/usePositionChartTransactio
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useStyledToast } from '@/hooks/useStyledToast';
 import { formatReadable } from '@/utils/balance';
+import { formatCompactTokenAmount } from '@/utils/token-amount-format';
 import { UserTxTypes, type Market } from '@/utils/types';
 import { actionTypeToText } from '@/utils/morpho';
 import type { GroupedPosition } from '@/utils/types';
@@ -78,6 +80,7 @@ export function HistoryTab({
   const {
     data,
     isLoading: loadingHistory,
+    error: historyError,
     refetch,
   } = useUserTransactionsQuery({
     filters: {
@@ -333,6 +336,16 @@ export function HistoryTab({
             </TableRow>
           </TableHeader>
           <TableBody className="text-sm">
+            {historyError && history.length > 0 && (
+              <TableRow>
+                <TableCell
+                  colSpan={5}
+                  role="alert"
+                >
+                  Could not refresh transactions. Showing the last results.
+                </TableCell>
+              </TableRow>
+            )}
             {loading ? (
               renderSkeletonRows(8)
             ) : history.length === 0 ? (
@@ -341,7 +354,7 @@ export function HistoryTab({
                   colSpan={5}
                   className="px-4 py-3 text-center text-gray-400"
                 >
-                  No transactions found
+                  {historyError ? 'Transaction history is temporarily unavailable.' : 'No transactions found'}
                 </TableCell>
               </TableRow>
             ) : (
@@ -351,8 +364,14 @@ export function HistoryTab({
                 const market = marketMap.get(getChainScopedMarketKey(chainId, tx.data.market.uniqueKey));
                 if (!market) return null;
 
-                const isSupply = tx.type === UserTxTypes.MarketSupply;
-                const isWithdraw = tx.type === UserTxTypes.MarketWithdraw;
+                const isCollateral = tx.type === UserTxTypes.MarketSupplyCollateral || tx.type === UserTxTypes.MarketWithdrawCollateral;
+                const asset = isCollateral ? market.collateralAsset : market.loanAsset;
+                const amount = BigInt(tx.data.assets);
+                const amountLabel = isCollateral
+                  ? formatCompactTokenAmount(amount, asset.decimals)
+                  : formatReadable(formatUnits(amount, getPositionLoanDecimals(market)));
+                const isSupply = tx.type === UserTxTypes.MarketSupply || tx.type === UserTxTypes.MarketSupplyCollateral;
+                const isWithdraw = tx.type === UserTxTypes.MarketWithdraw || tx.type === UserTxTypes.MarketWithdrawCollateral;
                 const actionLabel = actionTypeToText(tx.type);
                 const sign = isSupply ? '+' : '-';
                 const actionClass = isSupply ? 'text-green-500' : isWithdraw ? 'text-red-500' : 'text-secondary';
@@ -394,12 +413,12 @@ export function HistoryTab({
                       <div className="flex items-center justify-end gap-1.5 text-sm">
                         <span>
                           {sign}
-                          {formatReadable(Number(formatUnits(BigInt(tx.data.assets), market.loanAsset.decimals)))}
+                          {amountLabel}
                         </span>
                         <TokenIcon
-                          address={market.loanAsset.address}
+                          address={asset.address}
                           chainId={market.morphoBlue.chain.id}
-                          symbol={market.loanAsset.symbol}
+                          symbol={asset.symbol}
                           width={16}
                           height={16}
                         />

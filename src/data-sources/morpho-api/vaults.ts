@@ -1,7 +1,8 @@
 import { MORPHO_API_SUPPORTED_NETWORKS, supportsMorphoApiChainId } from '@/config/dataSources';
-import { allVaultsQuery, vaultApysQuery, vaultV2MetadataQuery } from '@/graphql/vault-queries';
+import { allVaultsQuery, vaultV2MetadataQuery } from '@/graphql/vault-queries';
 import { z } from 'zod';
-import { morphoGraphqlFetcher, morphoReadApiFetcher } from './fetchers';
+import { getVaultKey } from '@/constants/vaults/known_vaults';
+import { morphoGraphqlFetcher, fetchMorphoList } from './fetchers';
 
 export type VaultAddressByNetwork = {
   address: string;
@@ -57,7 +58,6 @@ type ApiVault = {
   } | null;
   state?: {
     allocation?: ({ market?: { marketId?: string } | null } | null)[] | null;
-    apy?: number | null;
     totalAssets: string;
   } | null;
   asset?: {
@@ -73,15 +73,6 @@ type AllVaultsApiResponse = {
       pageInfo?: {
         countTotal: number;
       };
-    };
-  };
-  errors?: { message: string }[];
-};
-
-type VaultApysApiResponse = {
-  data?: {
-    vaults?: {
-      items?: (Pick<ApiVault, 'address' | 'chain' | 'state'> | null)[];
     };
   };
   errors?: { message: string }[];
@@ -124,7 +115,6 @@ type VaultV2MetadataApiResponse = {
   errors?: { message: string }[];
 };
 
-const getVaultApyKey = (address: string, chainId: number) => `${address.toLowerCase()}-${chainId}`;
 const getVaultNetworkId = (vault: VaultAddressByNetwork) => vault.chainId ?? vault.networkId;
 const getSupportedVaultNetworkId = (vault: VaultAddressByNetwork) => {
   const chainId = getVaultNetworkId(vault);
@@ -324,74 +314,8 @@ export const fetchListedMorphoVaultV2Metadata = async (): Promise<MorphoVaultV2M
   }
 };
 
-export const fetchMorphoVaultApys = async (vaults: VaultAddressByNetwork[]): Promise<Map<string, number>> => {
-  if (vaults.length === 0) {
-    return new Map();
-  }
-
-  const supportedVaults = vaults.filter((vault) => getVaultRequestKey(vault));
-  const requestedKeys = new Set(
-    supportedVaults
-      .map((vault) => {
-        const chainId = getSupportedVaultNetworkId(vault);
-        return chainId ? getVaultApyKey(vault.address, chainId) : null;
-      })
-      .filter((key): key is string => Boolean(key)),
-  );
-  if (requestedKeys.size === 0) {
-    return new Map();
-  }
-
-  const addresses = [...new Set(supportedVaults.map((vault) => vault.address.toLowerCase()))];
-  const chainIds = [
-    ...new Set(supportedVaults.map((vault) => getSupportedVaultNetworkId(vault)).filter((chainId): chainId is number => chainId !== null)),
-  ];
-
-  try {
-    const response = await morphoGraphqlFetcher<VaultApysApiResponse>(vaultApysQuery, {
-      first: addresses.length * chainIds.length,
-      where: {
-        address_in: addresses,
-        chainId_in: chainIds,
-      },
-    });
-
-    if (!response) {
-      return new Map();
-    }
-
-    const items = response.data?.vaults?.items ?? [];
-    const apys = new Map<string, number>();
-
-    for (const vault of items) {
-      if (!vault?.chain || !vault.state) {
-        continue;
-      }
-
-      const key = getVaultApyKey(vault.address, vault.chain.id);
-      const apy = vault.state.apy;
-      if (apy === null || apy === undefined) {
-        continue;
-      }
-      if (!requestedKeys.has(key)) {
-        continue;
-      }
-      apys.set(key, apy);
-    }
-
-    return apys;
-  } catch (error) {
-    console.warn('Error fetching Morpho vault APYs:', error);
-    return new Map();
-  }
-};
-
 export type VaultV2PositionReference = { address: string; chainId: number };
 
-const vaultPositionPageSchema = z.object({
-  cursor: z.string().min(1).nullable(),
-  data: z.array(z.unknown()),
-});
 const vaultPositionReferenceSchema = z.object({
   vault_address: z.string().regex(/^0x[0-9a-fA-F]{40}$/),
   chain_id: z.number().int().positive(),
@@ -401,38 +325,57 @@ const vaultPositionReferenceSchema = z.object({
  * The REST endpoint spans supported chains in one page instead of one call per chain.
  * Live balances are still confirmed onchain by the positions query.
  */
-export const fetchUserVaultV2PositionReferences = async (userAddress: string): Promise<VaultV2PositionReference[]> => {
-  const params = new URLSearchParams({
-    chain_ids: MORPHO_API_SUPPORTED_NETWORKS.join(','),
-    active_only: 'false',
-    limit: '100',
-  });
+export const fetchUserVaultV2PositionReferences = async (
+  userAddress: string,
+  signal?: AbortSignal,
+): Promise<VaultV2PositionReference[]> => {
+  const items = await fetchMorphoList(
+    `/v0/vaults-v2/users/${userAddress.toLowerCase()}/positions`,
+    {
+      chain_ids: MORPHO_API_SUPPORTED_NETWORKS.join(','),
+      active_only: 'false',
+      limit: '100',
+    },
+    signal,
+  );
   const positions = new Map<string, VaultV2PositionReference>();
-  const cursors = new Set<string>();
-  let hasMalformedPositions = false;
-  for (;;) {
-    const parsedPage = vaultPositionPageSchema.safeParse(
-      await morphoReadApiFetcher(`/v0/vaults-v2/users/${userAddress.toLowerCase()}/positions`, params),
-    );
-    if (!parsedPage.success) throw new Error('Morpho vault positions unavailable');
-    const page = parsedPage.data;
-    for (const item of page.data) {
-      const parsed = vaultPositionReferenceSchema.safeParse(item);
-      if (!parsed.success) {
-        hasMalformedPositions = true;
-        continue;
-      }
-      if (!supportsMorphoApiChainId(parsed.data.chain_id)) continue;
-      const { vault_address, chain_id } = parsed.data;
-      const address = vault_address.toLowerCase();
-      positions.set(`${chain_id}:${address}`, { address, chainId: chain_id });
-    }
-    if (page.cursor === null) {
-      if (hasMalformedPositions && positions.size === 0) throw new Error('Morpho vault positions unavailable');
-      return Array.from(positions.values());
-    }
-    if (cursors.has(page.cursor)) throw new Error('Morpho vault positions pagination did not advance');
-    cursors.add(page.cursor);
-    params.set('cursor', page.cursor);
+  for (const item of items) {
+    const parsed = vaultPositionReferenceSchema.safeParse(item);
+    if (!parsed.success || !supportsMorphoApiChainId(parsed.data.chain_id)) continue;
+    const { vault_address, chain_id } = parsed.data;
+    const address = vault_address.toLowerCase();
+    positions.set(`${chain_id}:${address}`, { address, chainId: chain_id });
   }
+  if (items.length && !positions.size) throw new Error('Morpho vault positions unavailable');
+  return Array.from(positions.values());
 };
+
+const curatorSchema = z.object({
+  name: z.string().min(1),
+  image_url: z.string().url().startsWith('https://').nullable(),
+});
+const curatorClaims = z.object({ addresses: z.array(z.unknown()) });
+const curatorAddress = z.object({ chain_id: z.number().int(), curator_address: z.string().regex(/^0x[0-9a-f]{40}$/i) });
+
+// Holdings already contain the onchain curator, including on unlisted vaults.
+// The registry can associate one address with multiple profiles.
+export async function fetchCurators(signal?: AbortSignal) {
+  const rows = await fetchMorphoList('/v0/curators', { limit: '1000' }, signal);
+  const curators = new Map<string, MorphoVaultCurator | null>();
+  for (const item of rows) {
+    // Even an unusable profile can make another curator's claim ambiguous.
+    const claims = curatorClaims.safeParse(item);
+    if (!claims.success) continue;
+    const profile = curatorSchema.safeParse(item);
+    const curator = profile.success ? { name: profile.data.name, image: profile.data.image_url ?? undefined } : null;
+    for (const address of claims.data.addresses) {
+      const entry = curatorAddress.safeParse(address);
+      if (!entry.success || !supportsMorphoApiChainId(entry.data.chain_id)) continue;
+      const key = getVaultKey(entry.data.curator_address, entry.data.chain_id);
+      const previous = curators.get(key);
+      curators.set(key, previous === undefined || previous === curator ? curator : null);
+    }
+  }
+  if (rows.length && !curators.size) throw new Error('Morpho curator registry unavailable');
+  return curators;
+}

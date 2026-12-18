@@ -1,8 +1,8 @@
-import { paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
+import { FAILURE_COOLDOWN_MS, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { useQuery } from '@tanstack/react-query';
 import { fetchAllUserTransactions, fetchUserTransactions } from './fetchUserTransactions';
 import { ALL_SUPPORTED_NETWORKS } from '@/utils/networks';
-import { compareUserTransactions, type TransactionFilters, type TransactionResponse } from '@/utils/user-transactions';
+import { type TransactionFilters, type TransactionResponse } from '@/utils/user-transactions';
 
 /**
  * Filter options for the hook.
@@ -20,11 +20,12 @@ type UseUserTransactionsQueryOptions = {
   /**
    * When true, automatically paginates to fetch ALL transactions.
    * Required when using chainIds with multiple values.
-   * For multi-chain queries, fetches all chains in parallel.
+   * For multi-chain queries, pages all chains together.
    */
   paginate?: boolean;
   /** Page size for pagination (default 1000) */
   pageSize?: number;
+  supplyOnly?: boolean;
 };
 
 /**
@@ -32,7 +33,7 @@ type UseUserTransactionsQueryOptions = {
  *
  * Data fetching strategy:
  * - For non-paginated queries: requires single chainId, fetches with skip/first
- * - For paginated queries: can use multiple chainIds, fetches ALL data in parallel
+ * - For paginated queries: can use multiple chainIds, pages all selected chains together
  * - Tries Monarch first when the requested filters are supported by Envio
  * - Falls back to Morpho API when Monarch is empty, unsupported, or fails
  */
@@ -51,37 +52,17 @@ export const useUserTransactionsQuery = (options: UseUserTransactionsQueryOption
       filters.skip,
       filters.first,
       filters.hash,
-      filters.assetIds,
       paginate,
       pageSize,
+      ...(options.supplyOnly ? ['supply-only'] : []),
     ],
     queryFn: async ({ signal }) => {
       if (paginate) {
         const chainIds = filters.chainIds ?? (filters.chainId ? [filters.chainId] : ALL_SUPPORTED_NETWORKS);
-        const results = await Promise.all(
-          chainIds.map((chainId) =>
-            fetchAllUserTransactions(
-              {
-                ...filters,
-                chainId,
-              },
-              pageSize,
-              signal,
-            ),
-          ),
-        );
-        const allItems = results.flatMap((result) => result.items);
-        allItems.sort(compareUserTransactions);
-        const error = results.find((result) => result.error)?.error ?? null;
-
-        return {
-          items: allItems,
-          pageInfo: {
-            count: allItems.length,
-            countTotal: allItems.length,
-          },
-          error,
-        };
+        const result = await fetchAllUserTransactions(filters, chainIds, pageSize, signal, options.supplyOnly);
+        // A partial refresh carries fresh rows and explicitly names the missing chains.
+        if (result.error && result.failedChainIds?.length === chainIds.length) throw new Error(result.error);
+        return result;
       }
 
       // Non-paginate mode: requires single chainId
@@ -90,7 +71,7 @@ export const useUserTransactionsQuery = (options: UseUserTransactionsQueryOption
       }
 
       // Simple case: fetch once with limit
-      return fetchUserTransactions(
+      const result = await fetchUserTransactions(
         {
           ...filters,
           chainId: filters.chainId,
@@ -98,10 +79,13 @@ export const useUserTransactionsQuery = (options: UseUserTransactionsQueryOption
         },
         signal,
       );
+      if (result.error) throw new Error(result.error);
+      return result;
     },
-    ...(paginate && paginatedQueryOptions),
+    ...paginatedQueryOptions,
     enabled: enabled && filters.userAddress.length > 0,
-    staleTime: 60 * 1000,
+    // A partial multi-chain response succeeds, but keep failed chains off the immediate reconnect path.
+    staleTime: ({ state }) => (state.data?.error ? FAILURE_COOLDOWN_MS : 60_000),
     refetchOnWindowFocus: false,
   });
 };

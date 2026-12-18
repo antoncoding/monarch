@@ -2,7 +2,7 @@ import { supportsMorphoApiChainId } from '@/config/dataSources';
 import { fetchMonarchAdaptersByAddress, isRecognizedMorphoMarketAdapterType } from '@/data-sources/monarch-api/vaults';
 import { fetchMonarchUserTransactions } from '@/data-sources/monarch-api/user-transactions';
 import { fetchMorphoTransactions } from '@/data-sources/morpho-api/transactions';
-import { isSupportedChain, type SupportedNetworks } from '@/utils/networks';
+import { isSupportedChain } from '@/utils/networks';
 import type { UserTransaction } from '@/utils/types';
 import {
   compareUserTransactions,
@@ -14,34 +14,26 @@ import {
 const MAX_FALLBACK_PAGES = 50;
 const MAX_MORPHO_MARKET_FILTER = 100;
 
-const canUseMonarchTransactions = (filters: TransactionFilters): boolean => !filters.assetIds?.length;
-
-const shouldFallbackOnEmptyMonarchHistory = async (filters: TransactionFilters): Promise<boolean> => {
-  if (!isSupportedChain(filters.chainId) || filters.userAddress.length === 0) {
-    return false;
-  }
-
-  const normalizedAddresses = Array.from(new Set(filters.userAddress.map((address) => address.toLowerCase()).filter(Boolean)));
-  if (normalizedAddresses.length === 0) {
-    return false;
-  }
-
+// Resolve empty adapter histories in one lookup, without querying every empty chain.
+async function getAdapterChains(users: string[], chains: number[], signal?: AbortSignal): Promise<number[] | null> {
+  const addresses = [...new Set(users.map((address) => address.toLowerCase()).filter(Boolean))];
+  if (!addresses.length || !chains.length) return [];
   try {
-    const adapterDetails = await fetchMonarchAdaptersByAddress(normalizedAddresses, filters.chainId as SupportedNetworks);
-    if (adapterDetails.length === 0) {
-      return false;
-    }
-
-    return normalizedAddresses.every((address) =>
-      adapterDetails.some(
-        (adapterDetail) => adapterDetail.address === address && isRecognizedMorphoMarketAdapterType(adapterDetail.adapterType),
+    const adapters = await fetchMonarchAdaptersByAddress(addresses, chains, signal);
+    return chains.filter((chainId) =>
+      addresses.every((address) =>
+        adapters.some(
+          (adapter) =>
+            adapter.chainId === chainId && adapter.address === address && isRecognizedMorphoMarketAdapterType(adapter.adapterType),
+        ),
       ),
     );
-  } catch (adapterLookupError) {
-    console.warn(`Failed to resolve adapter metadata for chain ${filters.chainId}:`, adapterLookupError);
-    return false;
+  } catch (error) {
+    signal?.throwIfAborted();
+    console.warn('Adapter metadata unavailable', error);
+    return null;
   }
-};
+}
 
 const fetchMorphoFallbackTransactions = async (filters: TransactionFilters, signal?: AbortSignal): Promise<TransactionResponse> => {
   const { chainId } = filters;
@@ -79,66 +71,80 @@ export async function fetchUserTransactions(filters: TransactionFilters, signal?
     return emptyTransactionResponse(`Unsupported chain: ${chainId}`);
   }
 
-  if (canUseMonarchTransactions(filters)) {
-    try {
-      const response = await fetchMonarchUserTransactions(filters, signal);
-      signal?.throwIfAborted();
-      const shouldFallbackOnEmpty = !response.error && response.items.length === 0 && (await shouldFallbackOnEmptyMonarchHistory(filters));
-      if (!response.error && !shouldFallbackOnEmpty) {
-        return response;
-      }
-    } catch (monarchError) {
-      signal?.throwIfAborted();
-      console.warn(`Monarch API failed for chain ${chainId}, falling back to Morpho API:`, monarchError);
+  try {
+    const response = await fetchMonarchUserTransactions(filters, [chainId], signal);
+    signal?.throwIfAborted();
+    if (!response.error) {
+      if (response.items.length) return response;
+      const adapters = await getAdapterChains(filters.userAddress, [chainId], signal);
+      if (!adapters) return emptyTransactionResponse('Adapter metadata unavailable');
+      if (!adapters.length) return response;
     }
+  } catch (monarchError) {
+    signal?.throwIfAborted();
+    console.warn(`Monarch API failed for chain ${chainId}, falling back to Morpho API:`, monarchError);
   }
 
   return fetchMorphoHistory(filters, signal);
 }
 
 export async function fetchAllUserTransactions(
-  filters: TransactionFilters,
+  filters: Omit<TransactionFilters, 'chainId'>,
+  chainIds: number[],
   pageSize = 1000,
   signal?: AbortSignal,
+  supplyOnly = false,
 ): Promise<TransactionResponse> {
-  const frozenFilters: TransactionFilters = {
-    ...filters,
-    timestampLte: filters.timestampLte ?? Math.floor(Date.now() / 1000),
-  };
-  const { chainId } = filters;
-
-  if (frozenFilters.userAddress.length === 0) {
-    return emptyTransactionResponse();
+  const networks = [...new Set(chainIds)];
+  if (!networks.length || !filters.userAddress.length) return emptyTransactionResponse();
+  if (!networks.every(isSupportedChain)) throw new Error('Unsupported transaction chain');
+  const frozen = { ...filters, first: undefined, skip: 0, timestampLte: filters.timestampLte ?? Math.floor(Date.now() / 1000) };
+  let indexed: TransactionResponse | undefined;
+  let canIsolate = false;
+  try {
+    indexed = await fetchMonarchUserTransactions(frozen, networks, signal, supplyOnly);
+    canIsolate = !!indexed.error;
+  } catch (error) {
+    signal?.throwIfAborted();
+    canIsolate = error instanceof Error && (error.name === 'TimeoutError' || error.message.startsWith('Monarch API request failed: 504'));
+    console.warn('Monarch user activity unavailable, checking fallback', error);
   }
-
-  if (!isSupportedChain(chainId)) {
-    console.warn(`Unsupported chain: ${chainId}`);
-    return emptyTransactionResponse(`Unsupported chain: ${chainId}`);
+  // Account activity is paged once across chains. Preserve the adapter fallback
+  // only where that chain has no matching events.
+  const items = indexed?.error ? [] : (indexed?.items ?? []);
+  let error: string | null = null;
+  const failedChainIds: number[] = [];
+  let fallbackChains = networks;
+  if (indexed && !indexed.error) {
+    const populated = new Set(items.map((item) => item.chainId));
+    const empty = networks.filter((id) => !populated.has(id));
+    const adapters = await getAdapterChains(filters.userAddress, empty, signal);
+    if (!adapters) {
+      failedChainIds.push(...empty);
+      error = 'Adapter metadata unavailable';
+    }
+    fallbackChains = adapters ?? [];
   }
-
-  if (canUseMonarchTransactions(frozenFilters)) {
-    try {
-      const response = await fetchMonarchUserTransactions(
-        {
-          ...frozenFilters,
-          first: undefined,
-          skip: 0,
-        },
-        signal,
-      );
-      signal?.throwIfAborted();
-      const shouldFallbackOnEmpty =
-        !response.error && response.items.length === 0 && (await shouldFallbackOnEmptyMonarchHistory(frozenFilters));
-      if (!response.error && !shouldFallbackOnEmpty) {
-        return response;
-      }
-    } catch (monarchError) {
-      signal?.throwIfAborted();
-      console.warn(`Monarch API failed for chain ${chainId}, falling back to Morpho API:`, monarchError);
+  for (const chainId of fallbackChains) {
+    signal?.throwIfAborted();
+    // Etherlink has no Morpho fallback. Allow one page after a batch
+    // timeout or page limit. A full page is incomplete, never a partial success.
+    const fallback =
+      canIsolate && networks.length > 1 && !supportsMorphoApiChainId(chainId)
+        ? await fetchMonarchUserTransactions(frozen, [chainId], signal, supplyOnly, 1).catch(() => {
+            signal?.throwIfAborted();
+            return emptyTransactionResponse('Monarch transaction history unavailable');
+          })
+        : await fetchMorphoHistory({ ...frozen, chainId }, signal, pageSize);
+    if (fallback.error) {
+      failedChainIds.push(chainId);
+      error ??= fallback.error;
+    } else {
+      items.push(...fallback.items);
     }
   }
-
-  return fetchMorphoHistory({ ...frozenFilters, first: undefined, skip: 0 }, signal, pageSize);
+  items.sort(compareUserTransactions);
+  return { items, pageInfo: { count: items.length, countTotal: items.length }, error, failedChainIds };
 }
 
 async function fetchMorphoHistory(

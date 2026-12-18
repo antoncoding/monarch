@@ -37,7 +37,7 @@ export function BorrowModalGlobal({
     chainId,
   });
 
-  const { position, refetch: refetchPosition } = useUserPosition(address, chainId, market.uniqueKey);
+  const { position, refetch: refetchPosition } = useUserPosition(address, market);
 
   const handleRefetch = useCallback(() => {
     refetchPosition();

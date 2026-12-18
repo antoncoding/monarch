@@ -212,16 +212,16 @@ Market metrics: external data API via `/v1/markets/metrics`
 | Data Type | Source | Refresh | Query Hook |
 |-----------|--------|---------|------------|
 | Markets list | Monarch multi-chain → Morpho per supported missing chain | 5 min stale | `useMarketsQuery` |
-| Rolling market `24h/7d/30d` rates | Morpho API rolling fields → archive RPC snapshots + Morpho SDK math fallback | 15 min stale | `useMarketRateEnrichmentQuery` |
+| Rolling market `24h/7d/30d` rates | Morpho API rolling fields for targeted selectors → archive RPC snapshots + Morpho SDK math fallback | 15 min stale | `useMarketRateEnrichmentQuery` |
 | Market metrics and flags | Monarch API | 15 min stale | `useMarketMetricsQuery` and `useMarketDiscoveryFlagsQuery`; see `docs/MARKET_FLAGS.md` for the compact flags shape |
 | Market state (APY, utilization, balances) | Monarch market state + Morpho shell + RPC snapshot | 30s stale | `useMarketData` |
 | Market historical chart series | Monarch GraphQL → Morpho API | 5 min stale | `useMarketHistoricalData` |
-| User positions | Monarch position discovery/lifetime supply aggregates + on-chain snapshots + market registry from `useProcessedMarkets` | 5 min | `useUserPositions` |
-| User transaction history | Monarch GraphQL → Morpho API (`assetIds` queries still skip Monarch) | 60s | `useUserTransactionsQuery` |
+| User positions | Monarch position discovery/lifetime supply aggregates + on-chain snapshots + targeted market batches | 5 min | `useUserPositions` |
+| User transaction history | Monarch cross-chain activity pages → Morpho fallback for missing adapter histories or an outage | 60s | `useUserTransactionsQuery` |
 | Listed V1 vaults and allocations | Morpho API | On demand for labels and trusted vaults, 30 min stale, no polling or focus/reconnect refresh | `useAllMorphoVaultsQuery` |
 | User V2 vault metadata/holdings | Monarch GraphQL + Morpho REST holder discovery + on-chain enrichment | 60s | `useUserVaultsV2Query` |
 | Vault detail/settings metadata | Monarch GraphQL + narrow RPC fallback | 30s | `useVaultV2Data` |
-| Vault detail native-yield/deposits/share-price history | Morpho Vault V2 historical state → archive RPC fallback for deposits and share price | 5 min stale | `useVaultHistoryQuery` |
+| Vault detail native-yield/deposits/share-price history | Morpho REST Vault V2 state and APY history → archive RPC fallback for deposits and share price | 5 min stale | `useVaultHistoryQuery` |
 | Vault V2 rewards | Merkl API opportunities via `/api/merkl` | 5 min | `useVaultV2RewardsQuery` |
 | Market detail participants/activity | Monarch GraphQL + Morpho API fallback | 2-5 min stale | `useMarketSuppliers` / `useMarketBorrowers` / `useMarketSupplies` / `useMarketBorrows` |
 | Vault allocations | On-chain multicall | 30s | `useAllocationsQuery` |
@@ -247,12 +247,13 @@ Hooks omitted from this matrix are local-state hooks or pure view/composition he
 | `useProcessedMarkets` | Blacklist/filtering layer on top of market registry, plus RPC historical-rate enrichment and USD backfill | `useMarketsQuery` + RPC/archive snapshots + `useTokenPrices` | Inherits `useMarketsQuery`; also needs a Monarch-native token price source if we want to remove Morpho price reads |
 | `useMarketData` | Single-market detail shell with freshest live state | Monarch live-state overlay on Morpho shell, then RPC snapshot override | Whitelist, supplying-vault, and rolling-APY metadata parity if we want to remove the shell fallback entirely |
 | `useMarketHistoricalData` | Historical market chart series | Monarch historical snapshots first; Morpho API only for fallback | Already aligned for the current asset-only market charts |
-| `useTokenPrices` | Token USD price lookup and peg fallback used by markets/admin stats | Morpho price API + major price fallback | Intentionally Morpho/major-price backed today |
-| `useUserPositions` | Discover all current and exited markets where a user has positions, then attach lifetime supply aggregates and live balances | Monarch batched `Position` discovery/aggregates + RPC snapshots/oracle reads + targeted market batches with Morpho and transaction-discovery fallbacks | Monarch market registry/detail if position objects should no longer depend on Morpho API market metadata |
-| `useUserPosition` | Single-market user position | RPC snapshot first; if snapshot unavailable, Monarch position state when local market exists; then Morpho API fallback | Same market-registry/detail gap as `useUserPositions` |
-| `useUserTransactionsQuery` / `fetchUserTransactions` | User history across one or many chains | Monarch user-event tables first; fallback Morpho API; `assetIds` filter still bypasses Monarch | Asset-address filtered history support to fully back reports and any asset-scoped history views |
-| `useUserPositionsSummaryData` | Portfolio earnings summary for current and exited supply positions | Lifetime `Position` aggregates plus cursor-filtered recent events for all time; bounded period events + RPC boundary snapshots otherwise | Inherits the remaining `useUserPositions` and `useUserTransactionsQuery` gaps; the aggregate path requires the earnings-enabled Envio schema |
-| `usePositionReport` | Asset-scoped earnings/report generation | `fetchUserTransactions(assetIds=...)` + RPC block/snapshot helpers | Still blocked on Monarch support for `assetIds`-scoped user history |
+| `usePortfolioPrices` | Positions and saved portfolios share one bulk price catalog | Morpho bulk REST prices | Exclude unquoted balances from USD totals and APY. Keep their token amounts in the breakdown. |
+| `useTokenPrices` | Token USD price lookup and peg fallback used by markets/admin stats | Morpho bulk REST prices, batched GraphQL for missing quotes + major price fallback | A complete bulk source for unlisted token prices |
+| `useUserPositions` | Discover all current and exited markets where a user has positions, then attach lifetime supply aggregates and live balances | Monarch batched `Position` discovery/aggregates + RPC balances and oracle reads, targeted market batches and Morpho REST discovery fallback | Backfill missing token metadata for all indexed markets |
+| `useUserPosition` | Single-market user position | Caller-supplied market with RPC snapshot, then Monarch position state and finally Morpho REST shares | Same market-registry/detail gap as `useUserPositions` |
+| `useUserTransactionsQuery` / `fetchUserTransactions` | User history across one or many chains | Monarch user-event tables across requested chains with a per-chain fallback for missing adapter history or an outage | Replace remaining GraphQL outage and adapter fallbacks |
+| `useUserPositionsSummaryData` | Portfolio earnings summary for current and exited supply positions | Lifetime aggregates and cursor-filtered recent events for all time. Presets use boundary snapshots, daily supply flows and exact events for intraday timing. Custom ranges use raw events. | Inherits the remaining `useUserPositions` and `useUserTransactionsQuery` gaps; the aggregate path requires the earnings-enabled Envio schema |
+| `usePositionReport` | Asset-scoped earnings/report generation | `fetchAllUserTransactions` by selected chain and loan-asset market IDs, including exits, plus RPC snapshots | Same fallback gap as wallet history |
 | `usePositionHistoryChart` | Derive chart points for one asset/market group | Daily net-flow buckets for all time; bounded period transactions and boundary snapshots otherwise | The daily path requires Envio `PositionDailyFlow`; a data-API join could further reduce multi-market payloads |
 
 #### Market Detail And Admin Reads
@@ -276,14 +277,14 @@ Hooks omitted from this matrix are local-state hooks or pure view/composition he
 | `usePublicAllocatorVaults` | Identify eligible supplying vaults | Morpho allocation data and RPC multicalls for allocator permissions, fees and flow caps | Vault allocation data still uses Morpho GraphQL |
 | `useAllocationsQuery` | Live vault `allocation(capId)` values | Pure RPC multicall | No Envio gap |
 | `usePublicAllocatorLiveData` | Live flow caps, vault supply, and liquidity for allocator UX | Pure RPC multicall | No Envio gap |
-| `useVaultHistoryQuery` | Vault detail selected-period realized yield, current 6-hour native yield, total-deposit, and share-price charts | Morpho Vault V2 historical `avgApy` + `totalAssets` + `sharePrice`; realized/implied yield derived from share-price growth; archive RPC data source for `totalAssets` + `previewRedeem` fallback | Historical vault state snapshots or an equivalent accrued-assets series; cumulative Monarch deposit/withdraw totals do not include accrued yield |
+| `useVaultHistoryQuery` | Vault detail selected-period realized yield, native yield over the REST averaging window, total-deposit, and share-price charts | Morpho REST `apy` + `total_assets` + `share_price_ray`; realized/implied yield derived from share-price growth; archive RPC data source for `totalAssets` + `previewRedeem` fallback | Historical vault state snapshots or an equivalent accrued-assets series; cumulative Monarch deposit/withdraw totals do not include accrued yield |
 | `useVaultHistoricalApy` / `useErc4626VaultAPR` | Historical 4626 yield and expected carry calculations | Pure RPC share-price snapshots + RPC Morpho market reads | No Envio gap |
 
 #### RPC Helpers And External Reads
 
 | Hook / Family | Responsibility | Infra Today | Full Monarch Support Still Needs |
 |---------------|----------------|-------------|----------------------------------|
-| `useCurrentBlocks` / `useBlockTimestamps` / `usePositionSnapshots` / `useFreshMarketsState` / `useHistoricalSupplierPositions` | Block, snapshot, and live-state helpers used by positions/charts | Pure RPC reads via viem/wagmi | No Envio gap |
+| `useBlocksAtTimestamps` / `usePositionSnapshots` / `useFreshMarketsState` / `useHistoricalSupplierPositions` | Block, snapshot, and live-state helpers used by positions/charts | Pure RPC reads via viem/wagmi | No Envio gap |
 | `useUserBalancesQuery` | ERC20 wallet balances across chains | Pure RPC multicall via wagmi | No Envio gap |
 | `useTokensQuery` | Token metadata lookup for app UI | Local token registry + Pendle assets API + cached Morpho-listed tokens from data-api + deferred Robinhood Stock Token catalog via `/api/robinhood-tokens` | Not part of Monarch migration |
 | `useOracleMetadata` / `useAllOracleMetadata` | Oracle classification and feed metadata | Scanner gist JSON | Not part of Monarch migration |
@@ -302,11 +303,13 @@ Split: allMarkets vs whitelistedMarkets
 **Position Data Flow:**
 ```
 1. Discover current and exited market keys plus lifetime supply aggregates via Monarch batched `Position` reads; fall back to Morpho API and transaction discovery
-2. Fetch on-chain snapshots per market (`usePositionSnapshots`)
+2. Batch live balances and oracle prices by chain in `useUserPositions`.
 3. Combine live balances with market hints and fresh cached details. `fetchMarketShells` batches missing chain and market pairs through Monarch, then Morpho.
 4. Group by loan asset
-5. Calculate all-time earnings from lifetime aggregates plus events strictly after the indexed block/log cursor; use boundary snapshots and bounded event windows for shorter periods
-6. Build all-time charts from completed sparse `PositionDailyFlow` buckets, with current balances as the live endpoint
+5. Calculate all-time earnings from lifetime aggregates plus events strictly after the indexed block/log cursor.
+6. Default to the previous UTC day unless a saved period exists. For direct supplies, fetch daily flows and market states together. Accrue the market independently to each midnight with the Blue SDK. Use the existing block snapshots on chains where the indexed balances cannot be verified. Rolling periods still end at the live balance.
+7. Subtract deposits and add withdrawals to the change in balance. Fetch exact events when a cutoff splits activity or several timestamps affect personal APY. Receipts, incomplete coverage and custom ranges still use transaction history.
+8. Build all-time charts from completed sparse `PositionDailyFlow` buckets, with current balances as the live endpoint
 ```
 
 **Vault Data Flow:**
@@ -393,11 +396,11 @@ Fallback Strategy:
 4. Each network still fails independently (partial data OK)
 ```
 
-### GraphQL Fetchers
+### API fetchers
 
 **Morpho API** (`/src/data-sources/morpho-api/fetchers.ts`):
-- Endpoint: `https://blue-api.morpho.org/graphql`
-- `cache: 'no-store'` (disable browser cache)
+- REST reads at `https://api.morpho.org` cover position discovery, market listings, bulk token prices, curator profiles and vault history. The legacy GraphQL endpoint still provides some batch and fallback reads.
+- Both transports use a shared read queue and persist a cooldown when the browser exposes a 429. See [migration status](MORPHO_API_MIGRATION.md) for remaining gaps.
 - Preserves valid partial data for NOT_FOUND-only errors. Other GraphQL failures reject. See the [fetcher contract](../src/data-sources/morpho-api/fetchers.ts).
 
 **Monarch GraphQL** (`/src/data-sources/monarch-api/fetchers.ts`):
@@ -458,7 +461,7 @@ Fallback Strategy:
 ### APIs
 | Service | Endpoint | Purpose |
 |---------|----------|---------|
-| Morpho API | `https://blue-api.morpho.org/graphql` | Markets, vaults, positions |
+| Morpho API | `https://api.morpho.org` and remaining legacy GraphQL | Markets, vaults, positions |
 | Monarch GraphQL | `https://api.monarchlend.xyz/graphql` | Autovault metadata, market live state, historical charts, market detail/activity, admin transactions |
 | Monarch Metrics | External data API `/v1/markets/metrics` | Market metrics and admin stats |
 | Merkl API | `https://api.merkl.xyz` via `/api/merkl` | Market reward campaigns, Vault V2 reward opportunities, configured HOLD opportunity lookups, and user claimable rewards with server-side API-key auth |

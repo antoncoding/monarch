@@ -1,5 +1,6 @@
 'use client';
 
+import { getPositionLoanDecimals } from '@/utils/markets';
 import { motion } from 'framer-motion';
 import { PulseLoader } from 'react-spinners';
 import { TableContainerWithHeader } from '@/components/common/table-container-with-header';
@@ -22,6 +23,8 @@ type SuppliedMarketsDetailProps = {
   account: string;
   groupedPosition: GroupedPosition;
   snapshotsByChain: Record<number, Map<string, PositionSnapshot>>;
+  endSnapshotsByChain?: Record<number, Map<string, PositionSnapshot>>;
+  endTimestamp?: number;
   chainBlockData: Record<number, { block: number; timestamp: number }>;
   isEarningsLoading: boolean;
   isOwner: boolean;
@@ -42,10 +45,10 @@ function MarketRow({
   isOwner: boolean;
 }) {
   const { open } = useModal();
-  const suppliedAmount = Number(formatBalance(position.state.supplyAssets, position.market.loanAsset.decimals));
+  const suppliedAmount = Number(formatBalance(position.state.supplyAssets, getPositionLoanDecimals(position.market)));
   const percentageOfPortfolio = totalSupply > 0 ? (suppliedAmount / totalSupply) * 100 : 0;
   const earned = BigInt(position.earned ?? '0');
-  const earnedPreview = earned === 0n ? null : formatTokenAmountPreview(earned, position.market.loanAsset.decimals);
+  const earnedPreview = earned === 0n ? null : formatTokenAmountPreview(earned, getPositionLoanDecimals(position.market));
   const hasActiveSupply = hasActiveSupplyPosition(position);
 
   return (
@@ -164,6 +167,8 @@ export function SuppliedMarketsDetail({
   groupedPosition,
   snapshotsByChain,
   chainBlockData,
+  endSnapshotsByChain,
+  endTimestamp,
   isEarningsLoading,
   isOwner,
   useDailyBuckets,
@@ -176,15 +181,22 @@ export function SuppliedMarketsDetail({
   } = usePositionChartTransactions({
     account,
     groupedPosition,
+    endTimestamp,
     startTimestamp: chainBlockData[groupedPosition.chainId]?.timestamp,
     useDailyBuckets,
   });
 
+  const missingClose =
+    endTimestamp !== undefined &&
+    groupedPosition.markets.some(
+      (position) => !endSnapshotsByChain?.[groupedPosition.chainId]?.has(position.market.uniqueKey.toLowerCase()),
+    );
+
   // Sort markets by size
   const sortedMarkets = [...groupedPosition.markets].sort(
     (a, b) =>
-      Number(formatBalance(b.state.supplyAssets, b.market.loanAsset.decimals)) -
-      Number(formatBalance(a.state.supplyAssets, a.market.loanAsset.decimals)),
+      Number(formatBalance(b.state.supplyAssets, getPositionLoanDecimals(b.market))) -
+      Number(formatBalance(a.state.supplyAssets, getPositionLoanDecimals(a.market))),
   );
 
   const totalSupply = groupedPosition.totalSupply;
@@ -210,7 +222,7 @@ export function SuppliedMarketsDetail({
               margin={4}
             />
           </div>
-        ) : transactionError ? (
+        ) : transactionError || missingClose ? (
           <div
             role="alert"
             className="flex min-h-[180px] items-center justify-center text-sm text-secondary"
@@ -224,6 +236,9 @@ export function SuppliedMarketsDetail({
             transactions={transactions}
             snapshotsByChain={snapshotsByChain}
             chainBlockData={chainBlockData}
+            endTimestamp={endTimestamp}
+            requiresEndSnapshots={endTimestamp !== undefined}
+            endSnapshotsByChain={endSnapshotsByChain}
           />
         )}
 

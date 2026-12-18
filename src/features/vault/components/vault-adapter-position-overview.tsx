@@ -15,6 +15,7 @@ import type { GroupedPosition, MarketPositionWithEarnings } from '@/utils/types'
 import type { SupportedNetworks } from '@/utils/networks';
 
 const PERIOD_LABELS: Record<EarningsPeriod, string> = {
+  yesterday: 'Yesterday (UTC)',
   day: '24h',
   week: '7d',
   month: '30d',

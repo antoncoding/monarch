@@ -1,5 +1,7 @@
 'use client';
 
+import { getGroupReportingDecimals, getPositionLoanDecimals } from '@/utils/markets';
+import { getSnapshotBounds } from '@/utils/interest';
 import { useState, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import type { Address } from 'viem';
@@ -412,6 +414,7 @@ function useChartParams(props: UserPositionsChartProps) {
 
       const markets = groupedPosition.markets.map((position) => ({
         uniqueKey: position.market.uniqueKey,
+        decimals: getPositionLoanDecimals(position.market),
         collateralSymbol: position.market.collateralAsset?.symbol ?? 'Unknown',
         collateralAddress: position.market.collateralAsset?.address ?? '',
         currentSupplyAssets:
@@ -421,11 +424,12 @@ function useChartParams(props: UserPositionsChartProps) {
 
       return {
         markets,
-        loanAssetDecimals: groupedPosition.loanAssetDecimals,
+        loanAssetDecimals: getGroupReportingDecimals(groupedPosition),
         loanAssetSymbol: groupedPosition.loanAssetSymbol,
         chainId: chainId as SupportedNetworks,
         startTimestamp,
         endTimestamp,
+        bounds: getSnapshotBounds(blockData.block, props.requiresEndSnapshots),
         transactions,
         snapshots: chainSnapshots,
       };
@@ -457,6 +461,7 @@ export function UserPositionsChart(props: UserPositionsChartProps) {
     chainId: chartParams?.chainId ?? (1 as SupportedNetworks),
     startTimestamp: chartParams?.startTimestamp ?? 0,
     endTimestamp: chartParams?.endTimestamp ?? 0,
+    bounds: chartParams?.bounds,
     transactions: chartParams?.transactions ?? [],
     snapshots: chartParams?.snapshots,
     debug,

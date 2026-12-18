@@ -11,6 +11,7 @@ const MONARCH_USER_TRANSACTIONS_TIMEOUT_MS = 15_000;
 
 type MonarchUserActivityRow = {
   id: string;
+  chainId: number;
   txHash: string;
   timestamp: string | number;
   market_id: string;
@@ -20,6 +21,7 @@ type MonarchUserActivityRow = {
 
 type MonarchUserLiquidationRow = {
   id: string;
+  chainId: number;
   txHash: string;
   timestamp: string | number;
   market_id: string;
@@ -57,22 +59,17 @@ const getEventCursor = (id: string, expectedChainId: number): Pick<UserTransacti
   return { blockNumber: parsedBlockNumber, logIndex: parsedLogIndex };
 };
 
-const mapActivityRows = (
-  rows: MonarchUserActivityRow[] | undefined,
-  type: UserTxTypes,
-  chainId: number,
-  sharesFallback = '0',
-): UserTransaction[] => {
+const mapActivityRows = (rows: MonarchUserActivityRow[] | undefined, type: UserTxTypes): UserTransaction[] => {
   return (rows ?? []).map((row) => ({
     id: row.id,
-    chainId,
-    ...getEventCursor(row.id, chainId),
+    chainId: row.chainId,
+    ...getEventCursor(row.id, row.chainId),
     hash: row.txHash,
     timestamp: toTimestamp(row.timestamp),
     type,
     data: {
       __typename: type,
-      shares: row.shares ?? sharesFallback,
+      shares: row.shares ?? '0',
       assets: row.assets,
       market: {
         uniqueKey: row.market_id,
@@ -81,11 +78,11 @@ const mapActivityRows = (
   }));
 };
 
-const mapLiquidationRows = (rows: MonarchUserLiquidationRow[] | undefined, chainId: number): UserTransaction[] => {
+const mapLiquidationRows = (rows: MonarchUserLiquidationRow[] | undefined): UserTransaction[] => {
   return (rows ?? []).map((row) => ({
     id: row.id,
-    chainId,
-    ...getEventCursor(row.id, chainId),
+    chainId: row.chainId,
+    ...getEventCursor(row.id, row.chainId),
     hash: row.txHash,
     timestamp: toTimestamp(row.timestamp),
     type: UserTxTypes.MarketLiquidation,
@@ -130,7 +127,14 @@ const getUserAddressVariants = (userAddresses: string[]): string[] => {
   return Array.from(variants);
 };
 
-export const fetchMonarchUserTransactions = async (filters: TransactionFilters, signal?: AbortSignal): Promise<TransactionResponse> => {
+export const fetchMonarchUserTransactions = async (
+  filters: Omit<TransactionFilters, 'chainId'>,
+  chainIds: number[],
+  signal?: AbortSignal,
+  supplyOnly = false,
+  maxPagesPerChain = MAX_PAGES,
+): Promise<TransactionResponse> => {
+  if (!chainIds.length || !filters.userAddress.length) return emptyTransactionResponse();
   const effectiveTimestampLte = filters.timestampLte ?? Math.floor(Date.now() / 1000);
   const requestedSkip = filters.skip ?? 0;
   const requestedFirst = filters.first;
@@ -144,9 +148,10 @@ export const fetchMonarchUserTransactions = async (filters: TransactionFilters, 
     useMarketFilter: Boolean(filters.marketUniqueKeys?.length),
     useTimestampGte: filters.timestampGte !== undefined && filters.timestampGte !== null,
     useTimestampLte: true,
+    supplyOnly,
   });
   const variables: Record<string, unknown> = {
-    chainId: filters.chainId,
+    chainIds,
     userAddresses: getUserAddressVariants(filters.userAddress),
     limit: boundedResultSize ?? MONARCH_USER_TRANSACTIONS_BATCH_SIZE,
     offset: 0,
@@ -167,7 +172,9 @@ export const fetchMonarchUserTransactions = async (filters: TransactionFilters, 
 
   const allTransactions: UserTransaction[] = [];
 
-  const pageCount = boundedResultSize === undefined ? MAX_PAGES : 1;
+  // Each chain used to have its own history budget. Keep that allowance
+  // without querying networks in parallel or replaying earlier pages.
+  let pageCount = boundedResultSize === undefined ? maxPagesPerChain : 1;
   for (let page = 0; page < pageCount; page++) {
     variables.offset = page * MONARCH_USER_TRANSACTIONS_BATCH_SIZE;
 
@@ -176,15 +183,23 @@ export const fetchMonarchUserTransactions = async (filters: TransactionFilters, 
       timeoutMs: MONARCH_USER_TRANSACTIONS_TIMEOUT_MS,
     });
     const data = response.data;
+    if (
+      !data ||
+      !Array.isArray(data.supplies) ||
+      !Array.isArray(data.withdraws) ||
+      (!supplyOnly && ![data.borrows, data.repays, data.supplyCollateral, data.withdrawCollateral, data.liquidations].every(Array.isArray))
+    ) {
+      throw new Error('Monarch user activity unavailable');
+    }
 
     allTransactions.push(
-      ...mapActivityRows(data?.supplies, UserTxTypes.MarketSupply, filters.chainId),
-      ...mapActivityRows(data?.withdraws, UserTxTypes.MarketWithdraw, filters.chainId),
-      ...mapActivityRows(data?.borrows, UserTxTypes.MarketBorrow, filters.chainId),
-      ...mapActivityRows(data?.repays, UserTxTypes.MarketRepay, filters.chainId),
-      ...mapActivityRows(data?.supplyCollateral, UserTxTypes.MarketSupplyCollateral, filters.chainId),
-      ...mapActivityRows(data?.withdrawCollateral, UserTxTypes.MarketWithdrawCollateral, filters.chainId),
-      ...mapLiquidationRows(data?.liquidations, filters.chainId),
+      ...mapActivityRows(data?.supplies, UserTxTypes.MarketSupply),
+      ...mapActivityRows(data?.withdraws, UserTxTypes.MarketWithdraw),
+      ...mapActivityRows(data?.borrows, UserTxTypes.MarketBorrow),
+      ...mapActivityRows(data?.repays, UserTxTypes.MarketRepay),
+      ...mapActivityRows(data?.supplyCollateral, UserTxTypes.MarketSupplyCollateral),
+      ...mapActivityRows(data?.withdrawCollateral, UserTxTypes.MarketWithdrawCollateral),
+      ...mapLiquidationRows(data?.liquidations),
     );
 
     if (boundedResultSize !== undefined) {
@@ -197,7 +212,10 @@ export const fetchMonarchUserTransactions = async (filters: TransactionFilters, 
     }
 
     if (page === pageCount - 1) {
-      return emptyTransactionResponse('Monarch user transaction history exceeded the safe pagination limit');
+      // Only networks that actually contributed activity earn extra pages.
+      const activeChains = new Set(allTransactions.map((tx) => tx.chainId));
+      pageCount = maxPagesPerChain * Math.min(activeChains.size, chainIds.length);
+      if (page + 1 >= pageCount) return emptyTransactionResponse('Monarch user transaction history exceeded the safe pagination limit');
     }
   }
 

@@ -7,7 +7,12 @@ import { getAssetBlacklistKey, getBlacklistedAssetKeys, useBlacklistedAssets } f
 import { getBlacklistedMarketKeys, useBlacklistedMarkets } from '@/stores/useBlacklistedMarkets';
 import { useAppSettings } from '@/stores/useAppSettings';
 import { getMarketIdentityKey } from '@/utils/market-identity';
-import { blacklistedMarketAssets, isForceUnwhitelisted, isMarketVisibleWithWhitelistGuard } from '@/utils/markets';
+import {
+  blacklistedMarketAssets,
+  isForceUnwhitelisted,
+  isMarketRegistryEntryAllowed,
+  isMarketVisibleWithWhitelistGuard,
+} from '@/utils/markets';
 import type { Market } from '@/utils/types';
 
 type UseProcessedMarketsOptions = {
@@ -147,7 +152,17 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
 
     // Apply market and asset blacklist filters
     const blacklistFiltered = rawMarketsUnfiltered.filter((market) => {
-      if (allBlacklistedMarketKeys.has(market.uniqueKey.toLowerCase())) return false;
+      // Apply the hard guard to restored snapshots too. Opting into troubled
+      // markets does not opt into invalid tokens or personal blocks.
+      if (
+        !isMarketRegistryEntryAllowed({
+          loanAssetAddress: market.loanAsset?.address,
+          collateralAssetAddress: market.collateralAsset?.address,
+          irmAddress: market.irmAddress,
+        }) ||
+        allBlacklistedMarketKeys.has(market.uniqueKey.toLowerCase())
+      )
+        return false;
 
       const chainId = market.morphoBlue.chain.id;
       return !(

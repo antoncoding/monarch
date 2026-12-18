@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { calculateEarningsFromSnapshot, calculateLifetimeEarningsFromHistory } from '@/utils/interest';
+import type { SupplyChange } from '@/utils/position-earnings-history';
+import { calculateEarningsFromSnapshot, calculateLifetimeEarningsFromHistory, getSnapshotBounds } from '@/utils/interest';
 import type { MarketPosition, UserTransaction, MarketPositionWithEarnings } from '@/utils/types';
 import { hasActiveSupplyPosition, initializePositionWithEmptyEarnings, type PositionSnapshot } from '@/utils/positions';
 import { isSupplyPositionTransaction } from '@/utils/transactionGrouping';
@@ -15,12 +16,17 @@ type UsePositionsWithEarningsOptions = {
   endBlockData?: Record<number, { block: number; timestamp: number }>;
   fallbackEndTimestamp?: number;
   requiresEndSnapshots?: boolean;
+  yesterday?: boolean;
   useLifetimeHistory?: boolean;
+  changesByMarket?: Map<string, SupplyChange[]>;
+  amountsOnly?: boolean;
 };
 
 // Simple helper for the period timestamp calculation
 export const getPeriodTimestamp = (period: EarningsPeriod, endTimestamp: number = Math.floor(Date.now() / 1000)): number => {
   switch (period) {
+    case 'yesterday':
+      return Math.floor(endTimestamp / 86_400) * 86_400 - 86_400;
     case 'day':
       return endTimestamp - 86_400;
     case 'week':
@@ -96,14 +102,28 @@ export const usePositionsWithEarnings = (
       const earnings =
         options.useLifetimeHistory && position.supplyHistory
           ? calculateLifetimeEarningsFromHistory(endingBalance, position.supplyHistory, marketTxs, endTimestamp)
-          : calculateEarningsFromSnapshot(endingBalance, pastBalance, marketTxs, startTimestamp, endTimestamp);
+          : calculateEarningsFromSnapshot(
+              endingBalance,
+              pastBalance,
+              options.changesByMarket?.get(`${chainId}:${marketIdLower}`) ?? marketTxs,
+              startTimestamp,
+              endTimestamp,
+              getSnapshotBounds(chainData.block, options.requiresEndSnapshots),
+            );
 
       return {
         ...position,
+        awaitingFirstDay:
+          options.yesterday &&
+          hasActiveSupplyPosition(position) &&
+          pastSnapshot.supplyShares === '0' &&
+          endSnapshot?.supplyShares === '0' &&
+          earnings.totalDeposits === 0n &&
+          earnings.totalWithdraws === 0n,
         earned: earnings.earned.toString(),
-        actualApy: earnings.apy,
-        avgCapital: earnings.avgCapital.toString(),
-        effectiveTime: earnings.effectiveTime,
+        actualApy: options.amountsOnly ? 0 : earnings.apy,
+        avgCapital: options.amountsOnly ? '0' : earnings.avgCapital.toString(),
+        effectiveTime: options.amountsOnly ? 0 : earnings.effectiveTime,
         totalDeposits: earnings.totalDeposits.toString(),
         totalWithdraws: earnings.totalWithdraws.toString(),
         hasSupplyHistory,
@@ -118,6 +138,9 @@ export const usePositionsWithEarnings = (
     options.endBlockData,
     options.fallbackEndTimestamp,
     options.requiresEndSnapshots,
+    options.yesterday,
     options.useLifetimeHistory,
+    options.changesByMarket,
+    options.amountsOnly,
   ]);
 };

@@ -2,7 +2,7 @@ import { formatUnits, type Address, type PublicClient } from 'viem';
 import { vaultv2Abi } from '@/abis/vaultv2';
 import { fetchBlocksWithTimestamps, type BlockWithTimestamp } from '@/utils/blockEstimation';
 import type { SupportedNetworks } from '@/utils/networks';
-import { getClient } from '@/utils/rpc';
+import { getAnalyticsClient } from '@/utils/rpc';
 
 const PARALLEL_BATCH_SIZE = 6;
 
@@ -18,6 +18,7 @@ export type RpcVaultHistory = {
 };
 
 type FetchRpcVaultHistoryArgs = {
+  signal: AbortSignal;
   assetDecimals: number;
   chainId: SupportedNetworks;
   endTimestamp: number;
@@ -84,8 +85,9 @@ export async function fetchRpcVaultHistory({
   intervalSeconds,
   startTimestamp,
   vaultAddress,
+  signal,
 }: FetchRpcVaultHistoryArgs): Promise<RpcVaultHistory> {
-  const client = getClient(chainId, customRpcUrl);
+  const client = getAnalyticsClient(chainId, customRpcUrl, signal);
   const [currentBlock, shareDecimals] = await Promise.all([
     client.getBlockNumber(),
     client.readContract({
@@ -104,6 +106,7 @@ export async function fetchRpcVaultHistory({
   const totalAssets: RpcVaultHistoryPoint[] = [];
 
   for (let index = 0; index < blocks.length; index += PARALLEL_BATCH_SIZE) {
+    signal.throwIfAborted();
     const batch = blocks.slice(index, index + PARALLEL_BATCH_SIZE);
     const results = await Promise.all(
       batch.map((block) => fetchVaultHistoryPoint(client, vaultAddress, oneShareUnit, assetDecimals, block)),

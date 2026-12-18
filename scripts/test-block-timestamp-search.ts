@@ -64,3 +64,20 @@ test('returns the latest block for a target newer than the available chain head'
   assert.deepEqual(result, { blockNumber: 1_000, timestamp: 2_000 });
   assert.equal(reads, 0);
 });
+
+test('a wrong static block time still finds the correct side of a historical boundary in a few reads', async () => {
+  let reads = 0;
+  const result = await findTimestampedBlock({
+    latestBlock: 20_000_000,
+    latestTimestamp: 10_000_000,
+    estimatedBlock: 17_408_000,
+    secondsPerBlockEstimate: 1,
+    targetTimestamp: 7_408_000,
+    getBlockTimestamp: async (n) => {
+      reads++;
+      return Math.floor(n / 2);
+    },
+  });
+  assert.ok(result.timestamp >= 7_408_000 && result.timestamp <= 7_408_060);
+  assert.ok(reads <= 3);
+});

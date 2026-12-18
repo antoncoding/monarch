@@ -156,22 +156,26 @@ async function fetchMorphoApi(url: string, init?: RequestInit): Promise<Response
 /** REST envelopes stay unknown until the resource caller validates its schema.
  * Empty lists are confirmed absence; HTTP, decoding and schema failures reject.
  */
-export async function morphoReadApiFetcher(path: string, params: URLSearchParams): Promise<unknown> {
+export async function morphoReadApiFetcher(path: string, params = new URLSearchParams(), signal?: AbortSignal): Promise<unknown> {
+  const query = params.toString();
   return queueMorphoRead(async () => {
-    const response = await fetchMorphoApi(`${MORPHO_READ_API_URL}${path}?${params}`, { signal: AbortSignal.timeout(15_000) });
+    const timeout = AbortSignal.timeout(15_000);
+    const response = await fetchMorphoApi(`${MORPHO_READ_API_URL}${path}${query ? `?${query}` : ''}`, {
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
     return response.json();
-  });
+  }, signal);
 }
 
 const pageSchema = z.object({ data: z.array(z.unknown()), cursor: z.string().min(1).nullable() });
 
 /** A failed page cannot confirm absence. Only a terminal cursor completes a list. */
-export async function fetchMorphoList(path: string, filters: Record<string, string>): Promise<unknown[]> {
+export async function fetchMorphoList(path: string, filters: Record<string, string>, signal?: AbortSignal): Promise<unknown[]> {
   const params = new URLSearchParams(filters);
   const cursors = new Set<string>();
   const rows: unknown[] = [];
   for (;;) {
-    const page = pageSchema.safeParse(await morphoReadApiFetcher(path, params));
+    const page = pageSchema.safeParse(await morphoReadApiFetcher(path, params, signal));
     if (!page.success) throw new Error(`Morpho list unavailable for ${path}`);
     rows.push(...page.data.data);
     const { cursor } = page.data;
@@ -206,12 +210,13 @@ export const morphoGraphqlFetcher = <T extends Record<string, unknown>>(
   query: string,
   variables: Record<string, unknown>,
   options: MorphoGraphqlFetcherOptions = {},
-): Promise<T | null> => queueMorphoRead(() => requestGraphql<T>(query, variables, options.timeoutMs), options.signal);
+): Promise<T | null> => queueMorphoRead(() => requestGraphql<T>(query, variables, options.timeoutMs, options.signal), options.signal);
 
 async function requestGraphql<T extends Record<string, unknown>>(
   query: string,
   variables: Record<string, unknown>,
   timeoutMs = 15_000,
+  signal?: AbortSignal,
 ): Promise<T | null> {
   const abortController = timeoutMs ? new AbortController() : undefined;
   const timeoutId = timeoutMs
@@ -226,7 +231,7 @@ async function requestGraphql<T extends Record<string, unknown>>(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ query, variables }),
       cache: 'no-store', // Disable browser caching to ensure fresh data
-      signal: abortController?.signal,
+      signal: abortController && signal ? AbortSignal.any([signal, abortController.signal]) : (signal ?? abortController?.signal),
     });
 
     const result = (await response.json()) as MorphoGraphqlResponse<T> | null;
@@ -251,6 +256,7 @@ async function requestGraphql<T extends Record<string, unknown>>(
 
     return result;
   } catch (error) {
+    signal?.throwIfAborted();
     if (error instanceof Error && error.name === 'AbortError' && timeoutMs) {
       throw new Error(`Network response was not ok from Morpho API: timeout after ${timeoutMs}ms`);
     }

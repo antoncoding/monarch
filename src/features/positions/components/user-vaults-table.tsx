@@ -15,7 +15,7 @@ import { TableContainerWithHeader } from '@/components/common/table-container-wi
 import { VaultIdentity } from '@/features/autovault/components/vault-identity';
 import type { UserVaultV2 } from '@/data-sources/monarch-api/vaults';
 import { useTokensQuery } from '@/hooks/queries/useTokensQuery';
-import { useMorphoVaultV2MetadataQuery } from '@/hooks/queries/useMorphoVaultV2MetadataQuery';
+import { useCuratorsQuery } from '@/hooks/queries/useMorphoVaultV2MetadataQuery';
 import { getVaultKey } from '@/constants/vaults/known_vaults';
 import { useAppSettings } from '@/stores/useAppSettings';
 import type { EarningsPeriod } from '@/stores/usePositionsFilters';
@@ -71,7 +71,7 @@ function VaultInterestAccruedDisplay({
       content={
         <TooltipContent
           title={`Interest accrued (${periodLabel})`}
-          detail="Estimated from vault share price change over the selected period and current vault shares."
+          detail="Estimated from vault share price change over the selected period and shares held at its close."
         />
       }
     >
@@ -120,11 +120,7 @@ export function UserVaultsTable({
   // Filter out vaults where user has no balance
   const activeVaults = useMemo(() => vaults.filter((vault) => vault.balance && vault.balance > 0n), [vaults]);
   // Curator branding enriches already-visible holdings; it never gates balances or actions.
-  const { data: vaultMetadata } = useMorphoVaultV2MetadataQuery({ vaults: activeVaults });
-  const metadataByVault = useMemo(
-    () => new Map(vaultMetadata?.map((vault) => [getVaultKey(vault.address, vault.chainId), vault])),
-    [vaultMetadata],
-  );
+  const { data: curators } = useCuratorsQuery(activeVaults.some((vault) => Boolean(vault.curator)));
 
   if (vaults.length === 0) {
     return null;
@@ -250,7 +246,7 @@ export function UserVaultsTable({
                           <VaultIdentity
                             address={vault.address as Address}
                             asset={vault.asset as Address}
-                            curator={metadataByVault.get(getVaultKey(vault.address, vault.networkId))?.curator}
+                            curator={curators?.get(getVaultKey(vault.curator, vault.networkId)) ?? undefined}
                             chainId={vault.networkId}
                             vaultName={vault.name || undefined}
                             variant="inline"
@@ -297,7 +293,7 @@ export function UserVaultsTable({
                               content={
                                 <TooltipContent
                                   title={`Historical ${rateLabel}`}
-                                  detail={`Annualized yield derived from share price change over the last ${selectedPeriodLabel}.`}
+                                  detail={`Annualized yield derived from share price change for ${selectedPeriodLabel}.`}
                                 />
                               }
                             >

@@ -1,6 +1,7 @@
 import { supportsMorphoApiChainId } from '@/config/dataSources';
 import { assetPricesQuery } from '@/graphql/morpho-api-queries';
-import { morphoGraphqlFetcher } from './fetchers';
+import { z } from 'zod';
+import { morphoGraphqlFetcher, morphoReadApiFetcher } from './fetchers';
 
 const MAX_ASSET_PRICE_ADDRESSES_PER_QUERY = 100;
 
@@ -31,11 +32,48 @@ export const getTokenPriceKey = (address: string, chainId: number): string => {
   return `${address.toLowerCase()}-${chainId}`;
 };
 
+const priceCatalog = z.object({ data: z.array(z.unknown()).nonempty() });
+const token = z.object({
+  chain_id: z.number().int(),
+  address: z.string().regex(/^0x[0-9a-f]{40}$/i),
+  price: z.unknown(),
+});
+const quote = z.object({ usd: z.number().finite().positive().nullable(), timestamp: z.number().int() });
+const MAX_PRICE_AGE_SECONDS = 24 * 60 * 60;
+
+// The same bulk feed as Monarch's listed-token job includes timestamped USD
+// prices. Do not use a daily token-list cache for prices or infer trust from it.
+export async function fetchPriceCatalog(signal?: AbortSignal, previous?: ReadonlyMap<string, number>) {
+  const { data } = priceCatalog.parse(await morphoReadApiFetcher('/markets/blue/tokens', undefined, signal));
+  const prices = new Map<string, number>();
+  let error: Error | null = null;
+  const cutoff = Date.now() / 1000 - MAX_PRICE_AGE_SECONDS;
+  for (const row of data) {
+    const parsed = token.safeParse(row);
+    if (!parsed.success || !supportsMorphoApiChainId(parsed.data.chain_id)) continue;
+    const { address, chain_id, price } = parsed.data;
+    if (price == null) continue;
+    const key = getTokenPriceKey(address, chain_id);
+    const result = quote.safeParse(price);
+    if (!result.success) {
+      // Retain only the affected pair. Valid quotes on other chains still update.
+      error ??= new Error('Some token prices are unavailable or out of date');
+      const last = previous?.get(key);
+      if (last !== undefined && !prices.has(key)) prices.set(key, last);
+      continue;
+    }
+    const { usd, timestamp } = result.data;
+    if (usd !== null && timestamp >= cutoff) prices.set(key, usd);
+  }
+  if (!prices.size) throw new Error('Morpho price catalog unavailable');
+  return { prices, error };
+}
+
 // Each alias has one chain and at most 100 addresses. A restored Markets
 // tab used to send all of these filters as simultaneous POST requests.
 const MAX_PRICE_FILTERS_PER_REQUEST = 16;
 
-export async function fetchTokenPrices(tokens: TokenPriceInput[], signal?: AbortSignal): Promise<Map<string, number>> {
+export async function fetchMissingPrices(tokens: TokenPriceInput[], signal?: AbortSignal): Promise<Map<string, number>> {
   const byChain = new Map<number, Set<string>>();
   for (const { address, chainId } of tokens) {
     if (!supportsMorphoApiChainId(chainId)) continue;

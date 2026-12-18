@@ -3,7 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Address } from 'viem';
 import { supportsMorphoApi } from '@/config/dataSources';
 import { fetchMonarchUserPositionMarketsForNetworks } from '@/data-sources/monarch-api';
-import { fetchMorphoUserPositionMarkets, fetchMorphoUserPositionMarketsForNetworks } from '@/data-sources/morpho-api/positions';
+import { fetchMorphoUserPositionMarketsForNetworks } from '@/data-sources/morpho-api/positions';
+import { isMarketRegistryEntryAllowed } from '@/utils/markets';
 import { getMarketIdentityKey } from '@/utils/market-identity';
 import { getMarketDetailCacheKey } from '@/utils/marketDetailCacheKey';
 import { ALL_SUPPORTED_NETWORKS, type SupportedNetworks } from '@/utils/networks';
@@ -39,30 +40,6 @@ type UseUserPositionsOptions = {
 const EMPTY_MARKET_HINTS: UserPositionMarketHint[] = [];
 const POSITION_MARKET_DETAIL_STALE_TIME_MS = 30_000;
 
-type PositionsFetchSource = 'morpho-api';
-
-export class PositionsFetchError extends Error {
-  network: SupportedNetworks;
-  source: PositionsFetchSource;
-  override cause?: unknown;
-
-  constructor({
-    network,
-    source,
-    cause,
-  }: {
-    network: SupportedNetworks;
-    source: PositionsFetchSource;
-    cause?: unknown;
-  }) {
-    super(`[Positions] Failed to fetch source markets for network ${network} via ${source}`);
-    this.name = 'PositionsFetchError';
-    this.network = network;
-    this.source = source;
-    this.cause = cause;
-  }
-}
-
 // Type returned by the first query
 type InitialDataResponse = {
   finalMarketKeys: PositionMarket[];
@@ -76,7 +53,7 @@ type PositionMarketSourceResult = {
 };
 
 // Type for the final processed position data
-type EnhancedMarketPosition = MarketPosition;
+type EnhancedPositions = { positions: MarketPosition[]; incomplete: boolean };
 
 export const positionKeys = {
   all: ['positions'] as const,
@@ -97,6 +74,7 @@ export const positionKeys = {
           const historyIdentity = history
             ? [
                 history.lastSupplyActivityTimestamp,
+                history.indexedSupplyShares,
                 history.lastSupplyActivityBlockNumber,
                 history.lastSupplyActivityLogIndex,
                 history.supplyAssetsPrincipal,
@@ -117,38 +95,6 @@ export const positionKeys = {
 };
 
 // --- Helper Fetch Function --- //
-
-const fetchSourceMarketKeysForNetwork = async (user: string, network: SupportedNetworks): Promise<PositionMarket[]> => {
-  if (!supportsMorphoApi(network)) {
-    return [];
-  }
-
-  try {
-    return await fetchMorphoUserPositionMarkets(user, network);
-  } catch (error) {
-    console.error(`Failed to fetch positions via Morpho API for network ${network}:`, error);
-    throw new PositionsFetchError({
-      network,
-      source: 'morpho-api',
-      cause: error,
-    });
-  }
-};
-
-const appendFulfilledPositionMarkets = (
-  results: PromiseSettledResult<PositionMarket[]>[],
-  sourcePositionMarkets: PositionMarket[],
-  fetchErrors: Error[],
-): void => {
-  for (const result of results) {
-    if (result.status === 'fulfilled') {
-      for (const market of result.value) sourcePositionMarkets.push(market);
-      continue;
-    }
-
-    fetchErrors.push(result.reason instanceof Error ? result.reason : new Error(String(result.reason)));
-  }
-};
 
 // A transport outage affects every chain. A GraphQL error may only affect the batch.
 const unavailableResponse =
@@ -176,37 +122,23 @@ const fetchSourceMarketKeys = async (
     monarchError = error instanceof Error ? error : new Error(String(error));
   }
 
-  const morphoApiNetworks = networksToFetch.filter((network) => supportsMorphoApi(network));
-  const sourcePositionMarkets: PositionMarket[] = [];
-  const fetchErrors: Error[] = [];
-
-  if (morphoApiNetworks.length > 0) {
-    const startedAt = Date.now();
-    try {
-      sourcePositionMarkets.push(...(await fetchMorphoUserPositionMarketsForNetworks(user, morphoApiNetworks, signal)));
-
-      if (process.env.NODE_ENV !== 'production') {
-        console.info(
-          `[Positions] Batched Morpho market-key fetch for ${morphoApiNetworks.length} chains completed in ${Date.now() - startedAt}ms`,
-        );
-      }
-    } catch (error) {
-      signal.throwIfAborted();
-      if (isProviderUnavailable(error)) {
-        // History can still recover closed positions if Monarch only failed its position query.
-        return { markets: [], needsTransactionHistory: !isProviderUnavailable(monarchError), error };
-      }
-      console.error('[Positions] Failed batched Morpho position lookup, falling back to per-network strategy:', error);
-      const morphoResults = await Promise.allSettled(morphoApiNetworks.map((network) => fetchSourceMarketKeysForNetwork(user, network)));
-      appendFulfilledPositionMarkets(morphoResults, sourcePositionMarkets, fetchErrors);
-    }
+  // The REST list covers all supported chains. Replaying a failed request
+  // once per chain only amplifies outages.
+  try {
+    return {
+      markets: await fetchMorphoUserPositionMarketsForNetworks(user, networksToFetch, signal),
+      needsTransactionHistory: true,
+      error: networksToFetch.every(supportsMorphoApi) ? undefined : monarchError,
+    };
+  } catch (error) {
+    signal.throwIfAborted();
+    return {
+      markets: [],
+      // Either provider may still have usable history after a query-specific error.
+      needsTransactionHistory: !(isProviderUnavailable(monarchError) && isProviderUnavailable(error)),
+      error: error instanceof Error ? error : monarchError,
+    };
   }
-
-  return {
-    markets: sourcePositionMarkets,
-    needsTransactionHistory: true,
-    error: fetchErrors[0] ?? (morphoApiNetworks.length < networksToFetch.length ? monarchError : undefined),
-  };
 };
 
 const appendUniquePositionMarkets = (markets: PositionMarket[], positionMarkets: Map<string, PositionMarket>): void => {
@@ -231,37 +163,15 @@ const fetchSupplyTransactionMarketKeys = async (
   const networksToFetch = chainIds ?? ALL_SUPPORTED_NETWORKS;
   // Closed supply positions have zero current state, so all-time supply/withdraw history is
   // the durable source of exited market IDs before the transaction query can be scoped by positions.
-  const transactionResults = await Promise.allSettled(
-    networksToFetch.map(async (chainId) => {
-      const response = await fetchAllUserTransactions(
-        {
-          userAddress: [user],
-          chainId,
-        },
-        undefined,
-        signal,
-      );
-
-      if (response.error && response.items.length === 0) {
-        throw new Error(response.error);
-      }
-
-      return response.items
-        .filter(isSupplyPositionTransaction)
-        .map((transaction) => transaction.data?.market?.uniqueKey)
-        .filter((marketUniqueKey): marketUniqueKey is string => Boolean(marketUniqueKey))
-        .map((marketUniqueKey) => ({
-          marketUniqueKey,
-          chainId,
-          hasSupplyHistory: true,
-        }));
-    }),
-  );
-
+  const response = await fetchAllUserTransactions({ userAddress: [user] }, networksToFetch, undefined, signal);
   const markets: PositionMarket[] = [];
-  const errors: Error[] = [];
-  appendFulfilledPositionMarkets(transactionResults, markets, errors);
-  return { markets, error: errors[0] };
+  for (const tx of response.items) {
+    const marketUniqueKey = tx.data?.market?.uniqueKey;
+    if (marketUniqueKey && tx.chainId && isSupplyPositionTransaction(tx)) {
+      markets.push({ marketUniqueKey, chainId: tx.chainId, hasSupplyHistory: true });
+    }
+  }
+  return { markets, error: response.error ? new Error(response.error) : undefined };
 };
 
 // --- Main Hook --- //
@@ -290,30 +200,31 @@ const useUserPositions = (
   const cachedMarketDetailsByKey = useApiResponseCache((state) => state.marketDetailsByKey);
   const setCachedMarketDetail = useApiResponseCache((state) => state.setMarketDetail);
   const blacklistedPositionMarketKeys = useMemo(() => getBlacklistedMarketKeys(customBlacklistedMarkets), [customBlacklistedMarkets]);
-  const blacklistedPositionKeysSignature = useMemo(
-    () => (showBlacklistedPositions ? '' : Array.from(blacklistedPositionMarketKeys).sort().join(',')),
-    [blacklistedPositionMarketKeys, showBlacklistedPositions],
-  );
-  const filterBlacklistedPositionMarkets = useCallback(
-    (markets: PositionMarket[]) => {
-      if (showBlacklistedPositions) {
-        return markets;
-      }
-
-      return markets.filter((market) => !blacklistedPositionMarketKeys.has(market.marketUniqueKey.toLowerCase()));
+  // Visibility is a local preference. Hydration or edits must not restart
+  // discovery, including its REST and transaction-history fallbacks.
+  const selectVisibleMarkets = useCallback(
+    (data: InitialDataResponse) => {
+      if (showBlacklistedPositions) return data;
+      return {
+        ...data,
+        finalMarketKeys: data.finalMarketKeys.filter(
+          ({ marketUniqueKey }) => !blacklistedPositionMarketKeys.has(marketUniqueKey.toLowerCase()),
+        ),
+      };
     },
-    [blacklistedPositionMarketKeys, showBlacklistedPositions],
+    [showBlacklistedPositions, blacklistedPositionMarketKeys],
   );
   const filterBlacklistedEnhancedPositions = useCallback(
-    (positions: EnhancedMarketPosition[] | undefined) => {
-      if (showBlacklistedPositions || !positions) {
-        return positions;
-      }
-
-      return positions.filter((position) => {
-        const marketKey = position.market?.uniqueKey;
-        return !marketKey || !blacklistedPositionMarketKeys.has(marketKey.toLowerCase());
-      });
+    (positions: MarketPosition[] | undefined) => {
+      return positions?.filter(
+        ({ market }) =>
+          isMarketRegistryEntryAllowed({
+            loanAssetAddress: market.loanAsset?.address,
+            collateralAssetAddress: market.collateralAsset?.address,
+            irmAddress: market.irmAddress,
+          }) &&
+          (showBlacklistedPositions || !blacklistedPositionMarketKeys.has(market.uniqueKey.toLowerCase())),
+      );
     },
     [blacklistedPositionMarketKeys, showBlacklistedPositions],
   );
@@ -327,6 +238,7 @@ const useUserPositions = (
   // 1. Query for relevant market keys, seeded from local cache so refreshes do not block first paint.
   const {
     data: initialData,
+    refetch: refetchInitialData,
     isLoading: isLoadingInitialData,
     isRefetching: isRefetchingInitialData,
     error: initialError,
@@ -337,9 +249,8 @@ const useUserPositions = (
       chainIdsSignature,
       marketHintsSignature,
       options.sourceMarketKeysProvided ? 'provided-source-market-keys' : 'discovered-source-market-keys',
-      showBlacklistedPositions ? 'include-blacklisted-markets' : 'exclude-blacklisted-markets',
-      blacklistedPositionKeysSignature,
     ],
+    select: selectVisibleMarkets,
     queryFn: async ({ queryKey, signal }) => {
       if (!user) throw new Error('Assertion failed: User should be defined here.');
 
@@ -359,9 +270,13 @@ const useUserPositions = (
         sourceError = sourceResult.error;
         sourceMarketKeys = sourceResult.markets;
         if (showEmpty && sourceResult.needsTransactionHistory) {
-          const history = await fetchSupplyTransactionMarketKeys(user, chainIds, signal);
-          transactionMarketKeys = history.markets;
-          sourceError ??= history.error;
+          try {
+            const history = await fetchSupplyTransactionMarketKeys(user, chainIds, signal);
+            transactionMarketKeys = history.markets;
+            sourceError ??= history.error;
+          } catch (error) {
+            sourceError ??= error instanceof Error ? error : new Error('Position history unavailable');
+          }
         }
       }
 
@@ -373,14 +288,14 @@ const useUserPositions = (
       if (sourceError && !uniqueMarketsMap.size && queryClient.getQueryData(queryKey)) throw sourceError;
       appendUniquePositionMarkets(readCachedPositionMarkets(), uniqueMarketsMap);
 
-      const finalMarketKeys = filterBlacklistedPositionMarkets(Array.from(uniqueMarketsMap.values()));
+      const finalMarketKeys = Array.from(uniqueMarketsMap.values());
       if (sourceError && finalMarketKeys.length === 0) throw sourceError;
       return { finalMarketKeys, sourceError };
     },
     enabled: !!user,
     initialData: () => {
       if (showEmpty) return undefined;
-      const finalMarketKeys = filterBlacklistedPositionMarkets(hasMarketHints ? marketHints : readCachedPositionMarkets());
+      const finalMarketKeys = hasMarketHints ? marketHints : readCachedPositionMarkets();
       return finalMarketKeys.length > 0 ? { finalMarketKeys } : undefined;
     },
     initialDataUpdatedAt: 0,
@@ -391,13 +306,15 @@ const useUserPositions = (
 
   // 2. Query for enhanced position data (snapshots), dependent on initialData
   const {
-    data: enhancedPositions,
+    data: enhanced,
+    dataUpdatedAt: balancesUpdatedAt,
     error: enhancedError,
+    isPlaceholderData,
     isLoading: isLoadingEnhanced,
     isRefetching: isRefetchingEnhanced,
-  } = useQuery<EnhancedMarketPosition[]>({
-    queryKey: positionKeys.enhanced(user, initialData, showEmpty),
-    queryFn: async ({ signal }) => {
+  } = useQuery<EnhancedPositions>({
+    queryKey: [...positionKeys.enhanced(user, initialData, showEmpty), customRpcUrls],
+    queryFn: async ({ client, queryKey, signal }) => {
       if (!initialData || !user) throw new Error('Assertion failed: initialData/user should be defined here.');
 
       const { finalMarketKeys } = initialData;
@@ -479,7 +396,7 @@ const useUserPositions = (
 
       signal.throwIfAborted();
       // Combine market data with snapshots
-      const validPositions: EnhancedMarketPosition[] = [];
+      const validPositions: MarketPosition[] = [];
       let hasUnavailablePositions = false;
       for (const marketInfo of finalMarketKeys) {
         const marketKey = getMarketIdentityKey(marketInfo.chainId, marketInfo.marketUniqueKey);
@@ -506,7 +423,10 @@ const useUserPositions = (
         }
       }
 
-      if (hasUnavailablePositions && validPositions.length === 0) {
+      // A missing snapshot is not an exit. Keep a complete cached portfolio on
+      // a failed refresh. On first load show confirmed rows with a warning.
+      const prior = client.getQueryData<EnhancedPositions>(queryKey);
+      if (hasUnavailablePositions && (!validPositions.length || (prior && !prior.incomplete))) {
         throw new Error('Could not load position balances and market details');
       }
 
@@ -522,7 +442,7 @@ const useUserPositions = (
         batchAddUserMarkets(marketsToCache);
       }
 
-      return validPositions;
+      return { positions: validPositions, incomplete: hasUnavailablePositions };
     },
     ...paginatedQueryOptions,
     enabled: !!initialData && !!user,
@@ -531,11 +451,11 @@ const useUserPositions = (
       const previousUser = typeof previousQuery?.queryKey[1] === 'string' ? previousQuery.queryKey[1].toLowerCase() : undefined;
       const currentUser = user?.toLowerCase();
 
-      if (!currentUser || previousUser !== currentUser || !previousData || previousData.length === 0) {
+      if (!currentUser || previousUser !== currentUser || !previousData?.positions.length) {
         return undefined;
       }
 
-      return filterBlacklistedEnhancedPositions(previousData);
+      return previousData;
     },
     staleTime: 30_000,
     gcTime: 5 * 60 * 1000,
@@ -545,18 +465,24 @@ const useUserPositions = (
   const refetch = useCallback(
     async (onSuccess?: () => void) => {
       try {
-        await queryClient.invalidateQueries({
-          queryKey: positionKeys.initialData(user ?? ''),
-        });
-        await queryClient.invalidateQueries({
-          queryKey: ['enhanced-positions', user],
-        });
+        const { data } = await refetchInitialData({ cancelRefetch: false });
+        // A new deposit can change the balance key. Refresh only the new
+        // scope and share any read already started by the observer.
+        if (data) {
+          await queryClient.invalidateQueries({ queryKey: positionKeys.enhanced(user, data, showEmpty) }, { cancelRefetch: false });
+        }
         onSuccess?.();
       } catch (error) {
         console.error('[Positions] Error during manual refetch:', error);
       }
     },
-    [queryClient, user],
+    [queryClient, user, showEmpty, refetchInitialData],
+  );
+
+  const enhancedPositions = enhanced?.positions;
+  const visiblePositions = useMemo(
+    () => filterBlacklistedEnhancedPositions(enhancedPositions) ?? [],
+    [filterBlacklistedEnhancedPositions, enhancedPositions],
   );
 
   // Combine refetching states
@@ -565,10 +491,18 @@ const useUserPositions = (
   const loading = Boolean(user) && (isLoadingInitialData || (isLoadingEnhanced && !enhancedPositions));
 
   return {
-    data: filterBlacklistedEnhancedPositions(enhancedPositions) ?? [],
+    data: visiblePositions,
+    balancesUpdatedAt,
+    balanceError: enhancedError,
+    isPlaceholderData,
     loading,
     isRefetching,
-    positionsError: initialError ?? enhancedError ?? initialData?.sourceError ?? null,
+    incomplete: Boolean(enhanced?.incomplete),
+    positionsError:
+      initialError ??
+      enhancedError ??
+      initialData?.sourceError ??
+      (enhanced?.incomplete ? new Error('Some market positions are unavailable') : null),
     refetch,
   };
 };

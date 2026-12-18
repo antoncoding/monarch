@@ -19,6 +19,7 @@ import {
   getLTVProgressColor,
   isInfiniteLtv,
 } from '@/modals/borrow/components/helpers';
+import { getPositionLoanDecimals } from '@/utils/markets';
 import { getMarketIdentityKey } from '@/utils/market-identity';
 import { getMarketRateEnrichmentKey } from '@/utils/market-rate-enrichment';
 import type { BorrowPositionRow } from '@/utils/positions';
@@ -50,7 +51,7 @@ function formatBorrowPositionPrice(row: BorrowPositionRow, oraclePrice: bigint):
   return formatMarketOraclePriceWithSymbol({
     oraclePrice,
     collateralDecimals: row.market.collateralAsset.decimals,
-    loanDecimals: row.market.loanAsset.decimals,
+    loanDecimals: getPositionLoanDecimals(row.market),
     loanSymbol: row.market.loanAsset.symbol,
   });
 }

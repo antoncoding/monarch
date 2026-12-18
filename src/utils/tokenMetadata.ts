@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { CustomRpcUrls } from '@/stores/useCustomRpc';
 import type { SupportedNetworks } from './networks';
 import { readPersistedApiResponses, writePersistedApiResponses } from './persistedApiResponseCache';
-import { getClient } from './rpc';
+import { getAnalyticsClient, getClient } from './rpc';
 import { findToken, infoToKey, type ERC20Token } from './tokens';
 import type { TokenInfo } from './types';
 
@@ -168,12 +168,14 @@ export const deserializeResolvedTokenInfos = <T>(value: Record<string, T>): Map<
 export const fetchOnchainTokenMetadataMap = async (
   tokens: TokenAddressInput[],
   customRpcUrls: CustomRpcUrls = {},
+  signal?: AbortSignal,
 ): Promise<Map<string, OnchainTokenMetadata>> => {
   const uniqueTokens = dedupeTokenInputs(tokens);
   const metadataByToken = new Map<string, OnchainTokenMetadata>();
 
   for (const [chainId, tokensForChain] of groupTokenInputsByChain(uniqueTokens)) {
-    const client = getClient(chainId, customRpcUrls[chainId]);
+    signal?.throwIfAborted();
+    const client = signal ? getAnalyticsClient(chainId, customRpcUrls[chainId], signal) : getClient(chainId, customRpcUrls[chainId]);
 
     for (let start = 0; start < tokensForChain.length; start += TOKEN_METADATA_BATCH_SIZE) {
       const tokenBatch = tokensForChain.slice(start, start + TOKEN_METADATA_BATCH_SIZE);
@@ -286,10 +288,12 @@ export const fetchTokenDecimalsMap = async (
 export const resolveUnknownTokenInfosOnchain = async (
   tokens: TokenAddressInput[],
   customRpcUrls: CustomRpcUrls = {},
+  signal?: AbortSignal,
 ): Promise<Map<string, ResolvedTokenInfo>> => {
   const uniqueTokens = dedupeTokenInputs(tokens);
   const resolvedTokenInfos = new Map<string, ResolvedTokenInfo>();
-  const onchainMetadataByToken = await fetchOnchainTokenMetadataMap(uniqueTokens, customRpcUrls);
+  const onchainMetadataByToken = await fetchOnchainTokenMetadataMap(uniqueTokens, customRpcUrls, signal);
+  signal?.throwIfAborted();
 
   for (const token of uniqueTokens) {
     const key = infoToKey(token.address, token.chainId);

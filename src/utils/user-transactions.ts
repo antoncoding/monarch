@@ -9,7 +9,6 @@ export type TransactionFilters = {
   skip?: number;
   first?: number;
   hash?: string;
-  assetIds?: string[];
 };
 
 export type TransactionResponse = {
@@ -19,6 +18,7 @@ export type TransactionResponse = {
     countTotal: number;
   };
   error: string | null;
+  failedChainIds?: number[];
 };
 
 export const emptyTransactionResponse = (error: string | null = null): TransactionResponse => ({

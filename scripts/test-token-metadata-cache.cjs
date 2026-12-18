@@ -584,3 +584,21 @@ test('a token endpoint 429 halts the scan and honors Retry-After without caching
   assert.equal((await resolveTokenInfos([base])).tokenInfos.size, 1);
   assert.equal(fetch.mock.callCount(), 2);
 });
+
+test('a sparse token API response recovers targeted markets with shared RPC reads and keeps unknown-token warnings', async () => {
+  const { getClient } = require('../src/utils/rpc');
+  const original = marketRow(mainnet);
+  const sibling = { ...original, marketId: `0x${'a'.repeat(64)}` };
+  mockMarketRegistry([original, sibling], () => tokensResponse([]));
+  const reads = mock.method(getClient(1), 'multicall', async ({ contracts }) => {
+    assert.equal(contracts.length, 1);
+    return [{ status: 'success', result: contracts[0].functionName === 'symbol' ? 'ALT' : 6 }];
+  });
+  const keys = [original, sibling].map((r) => ({ chainId: 1, marketUniqueKey: r.marketId }));
+  const markets = await fetchMonarchMarketsByIds(keys);
+  assert.equal(markets.length, 2);
+  assert.ok(markets.every((m) => m.collateralAsset.symbol === 'ALT' && m.warnings.some((w) => w.type === UNRECOGNIZED_COLLATERAL.type)));
+  assert.equal(reads.mock.callCount(), 2);
+  assert.deepEqual((await fetchMonarchMarkets()).markets, []);
+  assert.equal(reads.mock.callCount(), 2);
+});

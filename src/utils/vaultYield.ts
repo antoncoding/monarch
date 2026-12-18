@@ -97,6 +97,7 @@ export async function fetchVaultYieldSnapshots({
         }
 
         const decimalsResults = await client.multicall({
+          batchSize: 4096,
           contracts: networkVaults.map((vault) => ({
             address: vault.address,
             abi: erc4626Abi,
@@ -143,6 +144,7 @@ export async function fetchVaultYieldSnapshots({
         }));
 
         const currentPreviewResults = await client.multicall({
+          batchSize: 4096,
           contracts: previewContracts,
           allowFailure: true,
           blockNumber: currentBlock,
@@ -151,6 +153,7 @@ export async function fetchVaultYieldSnapshots({
         let pastPreviewResults: typeof currentPreviewResults | null = null;
         try {
           pastPreviewResults = await client.multicall({
+            batchSize: 4096,
             contracts: previewContracts,
             allowFailure: true,
             blockNumber: pastBlockNumber,

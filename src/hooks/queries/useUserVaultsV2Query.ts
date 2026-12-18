@@ -39,7 +39,7 @@ async function fetchAndProcessVaults({
   includeTotalAssets: boolean;
   userAddress: Address;
 }): Promise<UserVaultV2[]> {
-  const positions = includePositions ? await fetchUserVaultV2PositionReferences(userAddress) : undefined;
+  const positions = includePositions ? await fetchUserVaultV2PositionReferences(userAddress, signal) : undefined;
   signal.throwIfAborted();
   const validVaults = filterValidVaults(await fetchUserVaultV2DetailsAllNetworks(userAddress, positions));
 

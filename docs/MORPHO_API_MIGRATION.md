@@ -4,15 +4,15 @@ Checked 2026-12-16 against the deployed positions bundle, live Monarch indexer, 
 
 ## Confirmed failure
 
-The production example starts ten Morpho whitelist scans from `DataPrefetcher`, ten chain-specific Vault V2 holder lookups, and one global Vault V1 catalog lookup. Morpho rate-limits the CORS preflights with HTTP 429. The browser reports `TypeError: Failed to fetch`, and the default React Query policy retries twice: 63 logical Morpho attempts in about four seconds, with additional preflight traffic. This was bounded retry amplification, not an infinite React effect or recursive pagination loop.
+Before the request fixes in #664 and #666, the production example started ten Morpho whitelist scans from `DataPrefetcher`, ten chain-specific Vault V2 holder lookups, and one global Vault V1 catalog lookup. When the preflight failed, the browser reported `TypeError: Failed to fetch`. The default retry policy replayed the request groups twice, producing 63 logical attempts in about four seconds plus preflight traffic. The browser error alone cannot identify an IP block.
 
 Separately, `useUserPositions` issued one Monarch market-shell query per discovered market. The stress account below has 364 markets across eight chains. Those shells now use one targeted cross-chain query (chunks of at most 1,000 IDs), followed by one shared token-metadata resolution. Missing shells retain the Morpho fallback, also queried as targeted cross-chain batches instead of one call per market.
 
-The fix removes global whitelist prefetch, leaves whitelist fetching with its consumers, stops retrying browser fetch TypeErrors, replaces the ten holder GraphQL calls with the REST holder list, and honors a shared persisted Morpho `Retry-After` deadline. REST pages are sequential, forward opaque cursors unchanged, dedupe by chain/address, and reject a repeated cursor. Discovery still includes unlisted, transferred-in and exited shares; live balances still come from the existing RPC reads.
+The rebased branch keeps the merged request controls. Only label and trusted-vault consumers request the V1 directory. It has no periodic, focus or reconnect refresh. The REST holder list replaces the ten holder GraphQL calls. Browser fetch failures do not trigger automatic retries, and both Morpho transports honor the same persisted `Retry-After` deadline. REST pages are sequential, forward opaque cursors unchanged, dedupe by chain/address, and reject a repeated cursor. Discovery still includes unlisted, transferred-in and exited shares; live balances still come from the existing RPC reads.
 
 ## Preview accounts
 
-Preview: [PR #664 deployment](https://monarch-git-codex-fix-graphql-requ-63f21b-antoncodings-projects.vercel.app). Counts are indexed rows observed on 2026-12-16, before application visibility settings or live RPC balances.
+[PR #665 preview](https://monarch-git-codex-morpho-read-migration-antoncodings-projects.vercel.app) — counts are indexed rows observed on 2026-12-16, before application visibility settings or live RPC balances.
 
 | Account | Indexed positions | Active indexed positions | Chains |
 | --- | ---: | ---: | ---: |
@@ -62,20 +62,47 @@ query PreviewPositions($users: [String!]!, $limit: Int!, $offset: Int!) {
 
 If a page returns 1,000 rows, increment offset by the raw row count. The live indexer caps pages at 1,000 even when a larger limit is requested.
 
+## Browser verification
+
+On a fresh load, watch the actual requests to each provider including preflights, concurrent requests, and starts per second. The app queues background reads across chains within each page. These are local budgets, not a claim about other tabs or users sharing an IP.
+
+| Traffic | Concurrent tasks | Minimum time between starts |
+| --- | ---: | ---: |
+| Public RPC clients used by portfolio reads | 6 | 100 ms |
+| Monarch indexer | 4 | 50 ms |
+| Monarch data API | 2 | 200 ms |
+| Morpho, shared between REST and GraphQL | 2 | 250 ms |
+
+Wallet interactions use their existing transport. An HTTP response can still be downloading after the browser makes its headers available. A client cannot inspect a 429 hidden behind a failed preflight. Verify the persisted cooldown by returning a readable 429 on the first REST request and reloading. Direct market balances should still appear without USD totals. Check a personal market block with Show Blacklisted Positions off, both from the indexer and with the discovery operation returning 503. The Markets page has a separate opt-in for known troubled markets. Neither that opt-in nor a price quote grants an exception to personal blocks or hard token exclusions.
+
+## Earnings and principal
+
+[Morpho Blue performance](https://docs.morpho.org/api/blue/user-market-position-performance/) reports cumulative supply earnings, borrow costs and non-annualized returns for one market and account. The bulk positions list omits these fields. The stress wallet has 359 supply histories, so loading performance for each would consume 359 additional calls. Keep the indexed totals and event cursors for lifetime earnings. For rolling and custom periods, keep both boundary balances and cash flows. When a market closes at a profit, deposits minus withdrawals is negative even though outstanding capital is zero.
+
+In a read-only comparison, three closed positions matched exactly. On Ethereum at block 26,643,590 a quiet WETH market had gone 414 days since the stored market totals changed. Using stored totals gave 64,576,161,532 wei of lifetime earnings. Simulating interest accrual before reading totals gave 27,000,859,095,593 wei, exactly matching REST. A partial withdrawal also matched after accrual. The adapter differed by 231 raw units even then. Lifetime earnings still use the stored balance.
+
+For direct Blue supplies, Yesterday covers the previous UTC day, including the opening midnight and excluding the closing midnight. One batched indexer query combines `PositionDailyFlow` with the latest `MarketDailySnapshot` before the day and any update during the day. An idle wallet can still earn. If yesterday has no flow, use today's opening shares or the unchanged live shares after checking the indexed position and activity cursor. The SDK accrues from the last recorded market state to each cutoff independently, including fee shares. Unsupported markets or inconsistent shares use the existing chain-level snapshot path.
+
+The daily totals give the change in principal. Multiple activity times require a bounded supply and withdrawal query to weight the wallet's capital for realized APY. In a December 16, 2026 UTC replay, 20 of 30 accounts needed only the daily query and 10 needed the timing query. Across 105 markets, supply assets and shares matched Morpho at all 210 cutoffs. Replaying individual events against those values matched the earnings and APY of all 176 positions with capital. Eleven new deposits had no exposure that day.
+
+[Vault V2 performance](https://docs.morpho.org/api/vaults-v2/user-v2-vault-position-performance/) accounts for share transfers. Two cumulative readings can cover a UTC date range. Check `as_of.timestamp` because the history is hourly or based on the last position change. This is useful for a single vault. The portfolio currently estimates earnings from the current balance and share-price change over the window. Deposits or transfers within the period can make those measures diverge.
+
+If the indexer times out, the legacy activity fallback rejects `marketUniqueKey_in` above 100 IDs with HTTP 200 and `BAD_USER_INPUT`. For larger sets the fallback pages each account scope and chain over the same time interval and applies the allowed market IDs before returning rows. Exercise this case with blacklisted positions disabled.
+
 ## Use Monarch for facts it already indexes
 
 The checked `envio-indexer/schema.graphql` has `Market`, `MarketHourlySnapshot`, `MarketDailySnapshot`, `Position`, `PositionDailyFlow`, Morpho event tables, `Vault`, `VaultAdapter`, `Adapter`, `VaultCap`, and deposit/withdrawal tables. It has no Vault V2 share-transfer/holder table. The data-api metrics job still obtains market metadata/prices/listing from Morpho and uses the indexer for event flows; exposing cached flags does not remove that upstream dependency.
 
 | Read family | Appropriate source | Remaining work |
 | --- | --- | --- |
-| Market identity/state, user market positions | Monarch indexer + live RPC | Targeted market batching is included here; keep Morpho fallbacks isolated during migration. |
-| Earnings and market activity/participants | Monarch position aggregates, daily flows, events and snapshots | Remove remaining Morpho fallback dependencies after parity checks, especially asset-filtered reports. |
+| Market identity/state, user market positions | Monarch indexer + live RPC | Wallet and vault caps share targeted reads. Missing token metadata on these paths uses batched RPC. Blue REST covers discovery during indexer failures, including exited positions. |
+| Earnings and market activity/participants | Monarch position aggregates, daily flows, events and snapshots | Wallet history is requested across chains in one paginated query. Reports use chain and loan-asset market IDs. Outage, adapter and participant fallbacks still use GraphQL. |
 | Vault V2 configuration, roles, caps and adapters | Monarch indexer + existing RPC | Already primarily Monarch-backed. |
 | Vault V2 holder discovery, including transfers | Morpho REST `GET /v0/vaults-v2/users/{user-address}/positions` | Migrated here. Monarch can replace it after indexing ERC20 share transfers and backfilling holder state. Deposits or ownership alone are insufficient. |
-| Canonical USD token prices | Morpho REST `/v0/tokens/{chainId}:{address}/price`, cached by chain/address | Still GraphQL-backed in the app. REST is per token, so avoid replacing one batch with an uncontrolled request per row; share cached prices through the data API. |
-| Official market listing | Morpho REST `/v0/blue/markets` with documented `listed` filter | Cache centrally. The indexer has onchain facts, not Morpho's offchain registry membership. |
-| Vault V1 catalog and allocations | Morpho REST `/v0/vaults-v1` and targeted allocations, plus RPC | Still GraphQL-backed. REST directory membership differs: it includes listed vaults and V1 vaults referenced by V2 adapters. Preserve product membership deliberately. |
-| Vault V2 history/branding and market supplying vaults | REST history/details and targeted market vaults, or Monarch snapshots where equivalent | Still partly GraphQL-backed. Avoid an extra metadata/state/price call for every directory row. |
+| Canonical USD token prices | Morpho bulk `/markets/blue/tokens` for positions. Other consumers still backfill via batched GraphQL. | The portfolio and supply rows share one catalog. Unquoted balances stay visible separately and are excluded from USD and yield calculations. The bulk feed is used by Monarch's listed-token job and is outside the versioned OpenAPI contract. Add a shared backend price cache before replacing the remaining batches with per-token REST. |
+| Official market listing | Morpho REST `/v0/blue/markets` with documented `listed` filter | The directory is cursor-paged and cached. All 733 supported listed market IDs matched the previous source in a live comparison. |
+| Vault V1 catalog and allocations | Morpho REST `/v0/vaults-v1` and targeted allocations, plus RPC | The remaining catalog query includes allocations and descriptions. It matched all 589 previously displayed supplying relationships. Positive supply alone missed 158 of them. V1 allocator authorization, fees and caps now use contract multicalls. |
+| Vault V2 history/branding and market supplying vaults | REST history/details and targeted market vaults, or Monarch snapshots where equivalent | V2 history and wallet curator profiles now use REST. Settings and trusted-vault metadata still require unlisted vaults and branding. Hourly history uses share-price pairs six hours apart. Longer charts label the REST averaging window separately from the current six-hour rate. A five-minute, visible-tab refresh keeps the cached V1 allocation directory up to date. |
 | Instant rates | Existing Morpho SDK + indexed/RPC state | Preserve current instant rates: REST exposes realized APY windows, not the same measure. |
 | Rewards | Existing Merkl integration | Keep independent of Morpho GraphQL. |
 

@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import type { ChartTimeframe } from '@/stores/useMarketDetailChartState';
 import type { EarningsPeriod } from '@/stores/usePositionsFilters';
 
-type VaultAnalyticsPeriod = Exclude<EarningsPeriod, 'all'>;
+type VaultAnalyticsPeriod = Exclude<EarningsPeriod, 'all' | 'yesterday'>;
 
 type VaultAnalyticsPeriodControlProps = {
   value: VaultAnalyticsPeriod;

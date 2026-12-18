@@ -1,5 +1,6 @@
 'use client';
 
+import { getGroupReportingDecimals, getPositionLoanDecimals, scaleReportingAmount } from '@/utils/markets';
 import { useMemo } from 'react';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip } from 'recharts';
 import { PulseLoader } from 'react-spinners';
@@ -31,6 +32,7 @@ export function YieldAnalysisDistribution({ markets, periodLabel, isLoading = fa
   const chartColors = useChartColors();
 
   const pieData = useMemo((): PieEntry[] => {
+    const decimals = getGroupReportingDecimals({ markets });
     const symbolCounts: Record<string, number> = {};
     markets.forEach((position) => {
       const symbol = position.market.collateralAsset?.symbol ?? 'Unknown';
@@ -50,7 +52,7 @@ export function YieldAnalysisDistribution({ markets, periodLabel, isLoading = fa
 
     const weighted = markets
       .map((position) => {
-        const avgCapital = position.avgCapital ? BigInt(position.avgCapital) : 0n;
+        const avgCapital = scaleReportingAmount(BigInt(position.avgCapital ?? '0'), getPositionLoanDecimals(position.market), decimals);
         const effectiveTime = position.effectiveTime ?? 0;
         const weightedCapital = avgCapital > 0n && effectiveTime > 0 ? avgCapital * BigInt(effectiveTime) : 0n;
         return {
@@ -70,7 +72,6 @@ export function YieldAnalysisDistribution({ markets, periodLabel, isLoading = fa
     const toPercent = (value: bigint) => Number((value * 10_000n) / totalWeighted) / 100;
 
     const entries: PieEntry[] = weighted.map(({ position, avgCapital, weightedCapital }, i) => {
-      const decimals = position.market.loanAsset.decimals;
       const avgBalance = formatReadable(Number(formatBalance(avgCapital, decimals)));
       return {
         key: position.market.uniqueKey,

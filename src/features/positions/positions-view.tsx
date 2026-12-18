@@ -43,10 +43,16 @@ export default function Positions() {
   const {
     isPositionsLoading,
     positions: marketPositions,
+    periodStart,
+    periodEnd,
+    endSnapshotsByChain,
     error: positionsError,
+    holdingsError,
+    earningsError,
     refetch: refetchPositions,
     isRefetching: isPositionsRefetching,
     isEarningsLoading,
+    isInterestLoading,
     actualBlockData,
     snapshotsByChain,
     earningsRangesByChain,
@@ -62,7 +68,11 @@ export default function Positions() {
   } = useUserVaultsV2Query({ userAddress: account as Address, enabled: shouldFetchNativeAccountData, includePositions: true });
 
   // Fetch historical APY for vaults
-  const { data: vaultApyData, isLoading: isVaultApyLoading } = useVaultHistoricalApy(vaults, period);
+  const {
+    data: vaultApyData,
+    isLoading: isVaultApyLoading,
+    error: vaultApyError,
+  } = useVaultHistoricalApy(vaults, periodStart, periodEnd, account as Address);
 
   // Merge APY data into vaults
   const vaultsWithApy = useMemo(() => {
@@ -74,6 +84,7 @@ export default function Positions() {
         ...vault,
         actualApy: periodData?.actualApy,
         earnedAssets: periodData?.earnedAssets,
+        periodEndAssets: periodData?.periodEndAssets,
         earningsPeriodSeconds: periodData?.periodSeconds,
       };
     });
@@ -142,7 +153,9 @@ export default function Positions() {
             portfolioAnalytics={portfolioAnalytics}
             isValueLoading={isPricesLoading || isVaultsLoading}
             isEarningsLoading={isEarningsLoading || isVaultApyLoading}
-            valueError={pricesError ?? (marketPositions.length === 0 ? positionsError : null) ?? (hasVaults ? null : vaultsError)}
+            earningsError={earningsError ?? vaultApyError}
+            pricesError={pricesError}
+            valueError={holdingsError ?? (hasVaults ? null : vaultsError)}
             showPortfolioStats={showHeaderPortfolio}
           />
         </div>
@@ -167,10 +180,14 @@ export default function Positions() {
           )}
 
           {/* Morpho Blue Positions Section */}
-          {showNativeAccountSections && positionsError && (
+          {showNativeAccountSections && (positionsError || vaultApyError) && (
             <PositionsLoadError
               message={
-                marketPositions.length > 0 ? 'Some market positions may be missing or out of date.' : 'Could not load market positions.'
+                vaultApyError || (earningsError && marketPositions.length)
+                  ? 'Some earnings may be unavailable or out of date.'
+                  : marketPositions.length > 0
+                    ? 'Some market positions may be missing or out of date.'
+                    : 'Could not load market positions.'
               }
               isRetrying={isPositionsRefetching}
               onRetry={() => void refetchPositions()}
@@ -183,8 +200,11 @@ export default function Positions() {
               refetch={refetchPositions}
               isRefetching={isPositionsRefetching}
               isEarningsLoading={isEarningsLoading}
+              isInterestLoading={isInterestLoading}
               actualBlockData={actualBlockData}
               snapshotsByChain={snapshotsByChain}
+              earningsRangesByChain={earningsRangesByChain}
+              endSnapshotsByChain={endSnapshotsByChain}
             />
           )}
           {!loading && hasBorrowPositions && (

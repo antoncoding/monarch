@@ -1,232 +1,68 @@
-import { supportsMorphoApi } from '@/config/dataSources';
-import { userPositionMarketsQuery, userPositionsQuery, userPositionForMarketQuery } from '@/graphql/morpho-api-queries';
-import type { SupportedNetworks } from '@/utils/networks';
-import type { MarketPosition } from '@/utils/types';
-import { morphoGraphqlFetcher } from './fetchers';
+import { z } from 'zod';
+import { supportsMorphoApiChainId } from '@/config/dataSources';
+import { getMarketIdentityKey } from '@/utils/market-identity';
+import type { Market, MarketPosition } from '@/utils/types';
+import { fetchMorphoList } from './fetchers';
 
-// Type for the raw response from the Morpho API userPositionsQuery
-type MorphoUserPositionsApiResponse = {
-  data?: {
-    userByAddress?: {
-      marketPositions?: MarketPosition[];
-    };
-  };
-  errors?: { message: string }[];
-};
+const uint = z.string().regex(/^\d+$/);
+const identity = z
+  .object({
+    market_id: z.string().regex(/^0x[0-9a-f]{64}$/i),
+    chain_id: z.number().int(),
+  })
+  .passthrough();
+const positionSchema = identity.extend({
+  supply_shares: uint,
+  borrow_shares: uint,
+  collateral_assets: uint,
+});
 
-// Type for the raw response from the Morpho API userPositionForMarketQuery
-type MorphoUserMarketPositionApiResponse = {
-  data?: {
-    marketPosition?: MarketPosition;
-  };
-  errors?: { message: string }[];
-};
-
-type MorphoUserPositionMarketsApiResponse = {
-  data?: {
-    marketPositions?: {
-      items?: (RawPositionMarketItem | null)[];
-      pageInfo?: {
-        countTotal: number;
-      };
-    };
-  };
-  errors?: { message: string }[];
-};
-
-// Type for a valid position with required fields
-type ValidMarketPosition = MarketPosition & {
-  market: {
-    uniqueKey: string;
-    morphoBlue: { chain: { id: number } };
-  };
-};
-
-type ValidPositionMarketItem = {
-  market: {
-    uniqueKey: string;
-    morphoBlue: { chain: { id: number } };
-  };
-  state?: {
-    supplyShares?: string | number | null;
-    borrowShares?: string | number | null;
-    collateral?: string | number | null;
-  } | null;
-};
-
-type RawPositionMarketItem = {
-  market?: {
-    uniqueKey?: string;
-    morphoBlue?: {
-      chain?: {
-        id?: number;
-      };
-    };
-  } | null;
-  state?: {
-    supplyShares?: string | number | null;
-    borrowShares?: string | number | null;
-    collateral?: string | number | null;
-  } | null;
-};
-
-const MORPHO_POSITION_MARKETS_PAGE_SIZE = 500;
-
-const hasNonZeroPositionState = (state: ValidPositionMarketItem['state']): boolean => {
-  if (!state) {
-    return false;
-  }
-
-  return [state.supplyShares, state.borrowShares, state.collateral].some((value) => {
-    if (value === null || value === undefined) {
-      return false;
-    }
-
-    return value.toString() !== '0';
-  });
-};
-
-const appendPositionMarkets = (
-  items: (RawPositionMarketItem | null)[],
-  positionMarkets: Map<string, { marketUniqueKey: string; chainId: number }>,
-): void => {
+// A zero balance is still a discovery candidate. Supply events determine
+// whether an exited position belongs in earnings and history.
+async function fetchBluePositions(user: string, networks: number[], marketId?: string, signal?: AbortSignal) {
+  const chains = new Set(networks.filter(supportsMorphoApiChainId));
+  if (!chains.size) return [];
+  const items = await fetchMorphoList(
+    `/v0/blue/users/${user.toLowerCase()}/positions`,
+    {
+      chain_ids: Array.from(chains).join(','),
+      ...(marketId ? { market_ids: marketId.toLowerCase() } : {}),
+      active_only: 'false',
+      limit: '100',
+    },
+    signal,
+  );
+  // Discovery needs only the identity. Live share and debt balances come
+  // from RPC, so a missing REST amount must not hide a known market.
+  const positions = new Map<string, z.infer<typeof identity>>();
   for (const item of items) {
-    if (!item) continue;
-    const market = item.market;
-    if (!market?.uniqueKey || market.morphoBlue?.chain?.id === undefined) {
-      continue;
-    }
-
-    if (!hasNonZeroPositionState(item.state)) {
-      continue;
-    }
-
-    const positionMarket = {
-      marketUniqueKey: market.uniqueKey,
-      chainId: market.morphoBlue.chain.id,
-    };
-    positionMarkets.set(`${positionMarket.marketUniqueKey.toLowerCase()}-${positionMarket.chainId}`, positionMarket);
+    const parsed = identity.safeParse(item);
+    if (!parsed.success || !chains.has(parsed.data.chain_id)) continue;
+    const row = parsed.data;
+    if (marketId && row.market_id.toLowerCase() !== marketId.toLowerCase()) continue;
+    positions.set(getMarketIdentityKey(row.chain_id, row.market_id), row);
   }
-};
+  if (items.length && !positions.size) throw new Error('Morpho positions unavailable');
+  return Array.from(positions.values());
+}
 
-/**
- * Fetches the unique keys of markets where a user has a position from the Morpho API.
- */
-export const fetchMorphoUserPositionMarkets = async (
-  userAddress: string,
-  network: SupportedNetworks,
-): Promise<{ marketUniqueKey: string; chainId: number }[]> => {
-  if (!supportsMorphoApi(network)) {
-    return [];
-  }
+export async function fetchMorphoUserPositionMarketsForNetworks(user: string, networks: number[], signal?: AbortSignal) {
+  return (await fetchBluePositions(user, networks, undefined, signal)).map((row) => ({
+    marketUniqueKey: row.market_id.toLowerCase(),
+    chainId: row.chain_id,
+  }));
+}
 
-  try {
-    const result = await morphoGraphqlFetcher<MorphoUserPositionsApiResponse>(userPositionsQuery, {
-      address: userAddress.toLowerCase(),
-      chainId: network,
-    });
-
-    // Handle NOT_FOUND - return empty array
-    if (!result) {
-      return [];
-    }
-
-    const marketPositions = result.data?.userByAddress?.marketPositions ?? [];
-
-    // Filter for valid positions and extract market key and chain ID
-    const positionMarkets = marketPositions
-      .filter(
-        (position): position is ValidMarketPosition =>
-          position.market?.uniqueKey !== undefined && position.market?.morphoBlue?.chain?.id !== undefined,
-      )
-      .map((position) => ({
-        marketUniqueKey: position.market.uniqueKey,
-        chainId: position.market.morphoBlue.chain.id,
-      }));
-
-    return positionMarkets;
-  } catch (error) {
-    console.error(`Failed to fetch position markets from Morpho API for ${userAddress} on ${network}:`, error);
-    throw error; // Re-throw to allow caller to handle fallback
-  }
-};
-
-/**
- * Fetches the unique keys of markets where a user has a position across multiple networks from the Morpho API.
- */
-export const fetchMorphoUserPositionMarketsForNetworks = async (
-  userAddress: string,
-  networks: SupportedNetworks[],
+export async function fetchMorphoUserPositionState(
+  user: string,
+  market: Market,
   signal?: AbortSignal,
-): Promise<{ marketUniqueKey: string; chainId: number }[]> => {
-  const morphoApiNetworks = networks.filter((network) => supportsMorphoApi(network));
-  if (morphoApiNetworks.length === 0) {
-    return [];
-  }
-
-  const positionMarkets = new Map<string, { marketUniqueKey: string; chainId: number }>();
-  let skip = 0;
-  for (;;) {
-    const result = await morphoGraphqlFetcher<MorphoUserPositionMarketsApiResponse>(
-      userPositionMarketsQuery,
-      {
-        address: userAddress.toLowerCase(),
-        chainIds: morphoApiNetworks,
-        first: MORPHO_POSITION_MARKETS_PAGE_SIZE,
-        skip,
-      },
-      { signal },
-    );
-    if (result === null && skip === 0) return [];
-    const { items, pageInfo } = result?.data?.marketPositions ?? {};
-    if (!Array.isArray(items) || !pageInfo || !Number.isInteger(pageInfo.countTotal) || (!items.length && skip < pageInfo.countTotal)) {
-      throw new Error('Incomplete Morpho position markets page');
-    }
-    appendPositionMarkets(items, positionMarkets);
-    skip += items.length;
-    if (skip >= pageInfo.countTotal) return Array.from(positionMarkets.values());
-  }
-};
-
-/**
- * Fetches a user's position for a specific market directly from the Morpho API.
- */
-export const fetchMorphoUserPositionForMarket = async (
-  marketUniqueKey: string,
-  userAddress: string,
-  network: SupportedNetworks,
-): Promise<MarketPosition | null> => {
-  if (!supportsMorphoApi(network)) {
-    return null;
-  }
-
-  try {
-    const result = await morphoGraphqlFetcher<MorphoUserMarketPositionApiResponse>(userPositionForMarketQuery, {
-      address: userAddress.toLowerCase(),
-      chainId: network,
-      marketKey: marketUniqueKey,
-    });
-
-    // Handle NOT_FOUND - return null
-    if (!result) {
-      return null;
-    }
-
-    const marketPosition = result.data?.marketPosition;
-
-    // Check if the position state has zero balances - API might return structure even with no actual position
-    if (
-      marketPosition &&
-      marketPosition.state.supplyAssets === '0' &&
-      marketPosition.state.borrowAssets === '0' &&
-      marketPosition.state.collateral === '0'
-    ) {
-      return null; // Treat zero balance position as null
-    }
-
-    return marketPosition ?? null;
-  } catch (error) {
-    console.error(`Failed to fetch position for market ${marketUniqueKey} from Morpho API for ${userAddress} on ${network}:`, error);
-    return null; // Return null on error
-  }
-};
+): Promise<Pick<MarketPosition['state'], 'supplyShares' | 'borrowShares' | 'collateral'> | null> {
+  const [position] = await fetchBluePositions(user, [market.morphoBlue.chain.id], market.uniqueKey, signal);
+  if (!position) return null;
+  const parsed = positionSchema.safeParse(position);
+  if (!parsed.success) throw new Error('Morpho position balance unavailable');
+  const row = parsed.data;
+  if (row.supply_shares === '0' && row.borrow_shares === '0' && row.collateral_assets === '0') return null;
+  return { supplyShares: row.supply_shares, borrowShares: row.borrow_shares, collateral: row.collateral_assets };
+}

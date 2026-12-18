@@ -1,7 +1,11 @@
 import { CheckIcon } from '@radix-ui/react-icons';
 import { Button } from '@/components/ui/button';
+import { Tooltip } from '@/components/ui/tooltip';
 import { Modal, ModalBody, ModalFooter, ModalHeader } from '@/components/common/Modal';
 import { useDisclosure } from '@/hooks/useDisclosure';
+import { getPeriodTimestamp, type EarningsTimeRange } from '@/hooks/usePositionsWithEarnings';
+import { useAppSettings } from '@/stores/useAppSettings';
+import { formatCompactTimeRange } from '@/utils/timezone';
 import type { EarningsPeriod } from '@/stores/usePositionsFilters';
 import { cn } from '@/utils/components';
 
@@ -12,6 +16,7 @@ type PeriodOption = {
 };
 
 export const POSITIONS_PERIOD_OPTIONS: readonly PeriodOption[] = [
+  { value: 'yesterday', label: 'Yesterday (UTC)', shortLabel: 'Yday' },
   { value: 'day', label: '24 hours', shortLabel: '24H' },
   { value: 'week', label: '7 days', shortLabel: '7D' },
   { value: 'month', label: '30 days', shortLabel: '30D' },
@@ -26,6 +31,18 @@ export const getPositionsPeriodLabel = (period: EarningsPeriod): string =>
 export const getPositionsPeriodShortLabel = (period: EarningsPeriod): string =>
   POSITIONS_PERIOD_OPTIONS.find((option) => option.value === period)?.shortLabel ?? period;
 
+export function EarningsPeriodRange({ startTimestamp, endTimestamp }: EarningsTimeRange) {
+  const timeZone = useAppSettings((state) => state.timeZone);
+  const period = formatCompactTimeRange(new Date(startTimestamp * 1000), new Date(endTimestamp * 1000), timeZone);
+  if (!period) return '—';
+  return (
+    <>
+      {period.range}
+      {period.zone && <span className="text-xs text-secondary"> {period.zone}</span>}
+    </>
+  );
+}
+
 type PositionsPeriodSettingsButtonProps = {
   period: EarningsPeriod;
   onPeriodChange: (period: EarningsPeriod) => void;
@@ -35,19 +52,38 @@ type PositionsPeriodSettingsButtonProps = {
 export function PositionsPeriodSettingsButton({ period, onPeriodChange, className }: PositionsPeriodSettingsButtonProps) {
   const { isOpen, onOpen, onOpenChange } = useDisclosure();
   const selectedLabel = getPositionsPeriodLabel(period);
-  const selectedShortLabel = getPositionsPeriodShortLabel(period);
+  const buttonLabel = period === 'yesterday' ? selectedLabel : getPositionsPeriodShortLabel(period);
+
+  const start = getPeriodTimestamp('yesterday');
+  const button = (
+    <Button
+      variant="surface"
+      size="xs"
+      className={cn('h-5 min-w-0 px-1.5 text-[11px] font-normal leading-none text-secondary shadow-none focus-visible:ring-2', className)}
+      onClick={onOpen}
+      aria-label={`Analytics period settings, currently ${selectedLabel}`}
+    >
+      {buttonLabel}
+    </Button>
+  );
 
   return (
     <>
-      <Button
-        variant="surface"
-        size="xs"
-        className={cn('h-5 min-w-0 px-1.5 text-[11px] font-normal leading-none text-secondary shadow-none', className)}
-        onClick={onOpen}
-        aria-label={`Analytics period settings, currently ${selectedLabel}`}
-      >
-        {selectedShortLabel}
-      </Button>
+      {period === 'yesterday' ? (
+        <Tooltip
+          className="px-3 py-2"
+          content={
+            <EarningsPeriodRange
+              startTimestamp={start}
+              endTimestamp={start + 86_400}
+            />
+          }
+        >
+          <span className="inline-flex">{button}</span>
+        </Tooltip>
+      ) : (
+        button
+      )}
       <Modal
         isOpen={isOpen}
         onOpenChange={onOpenChange}

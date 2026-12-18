@@ -27,12 +27,37 @@ function monarchReadSignal(signal?: AbortSignal, timeoutMs = DEFAULT_READ_TIMEOU
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 
-// The data API has a separate quota from the indexer. Stale queries can all
-// resume together, so admit each page separately and check Retry-After on dispatch.
+// Each service has its own quota. Check after queuing so a 429 also
+// stops already queued reads and fallbacks from other tabs.
+function createMonarchFetch(retryKey: string) {
+  let retryAt = 0;
+  return async (url: string, init: RequestInit) => {
+    try {
+      const stored = Number(storage.getItem(retryKey));
+      if (Number.isFinite(stored)) retryAt = Math.max(retryAt, stored);
+    } catch {
+      // Use the in-memory deadline when storage is unavailable.
+    }
+    if (Date.now() < retryAt) throw new Error('Monarch rate limit cooldown (429)');
+    const response = await fetch(url, init);
+    if (response.status === 429) {
+      const header = response.headers.get('Retry-After');
+      const seconds = Number(header);
+      const until = Number.isFinite(seconds) ? Date.now() + seconds * 1000 : Date.parse(header ?? '');
+      retryAt = Math.max(retryAt, until > Date.now() ? until : Date.now() + 60_000);
+      try {
+        storage.setItem(retryKey, String(retryAt));
+      } catch {
+        // The tab-local cooldown still applies.
+      }
+    }
+    return response;
+  };
+}
+
 const dataRead = createReadQueue(2, 200);
-const DATA_RETRY_KEY = 'monarch_data_api_retry_at';
-const DATA_RETRY_MS = 60_000;
-let retryAt = 0;
+const fetchData = createMonarchFetch('monarch_data_api_retry_at');
+const fetchIndexer = createMonarchFetch('monarch_indexer_retry_at');
 
 /** Return the JSON payload on success. Callers validate resource-specific
  * fields and distinguish empty lists from errors. HTTP and decode failures reject. */
@@ -42,29 +67,11 @@ export function fetchMonarchData<T = unknown>(
 ): Promise<T> {
   return dataRead(async () => {
     if (!DATA_API_BASE_URL) throw new Error('NEXT_PUBLIC_DATA_API_BASE_URL is required.');
-    try {
-      const stored = Number(storage.getItem(DATA_RETRY_KEY));
-      if (Number.isFinite(stored)) retryAt = Math.max(retryAt, stored);
-    } catch {
-      // Use the in-memory deadline when storage is unavailable.
-    }
-    if (Date.now() < retryAt) throw new Error('Monarch data API rate limit cooldown (429)');
-    const response = await fetch(`${DATA_API_BASE_URL}${path}`, {
+    const response = await fetchData(`${DATA_API_BASE_URL}${path}`, {
       signal: monarchReadSignal(signal, timeoutMs),
       headers: { ...getMonarchApiAuthHeaders(), ...(body && { 'Content-Type': 'application/json' }) },
       ...(body && { method: 'POST', body: JSON.stringify(body) }),
     });
-    if (response.status === 429) {
-      const header = response.headers.get('Retry-After');
-      const seconds = Number(header);
-      const until = Number.isFinite(seconds) ? Date.now() + seconds * 1000 : Date.parse(header ?? '');
-      retryAt = Math.max(retryAt, until > Date.now() ? until : Date.now() + DATA_RETRY_MS);
-      try {
-        storage.setItem(DATA_RETRY_KEY, String(retryAt));
-      } catch {
-        // The tab-local cooldown still applies.
-      }
-    }
     if (!response.ok) throw new Error(`Monarch data API request failed for ${path}: ${response.status}`);
     return response.json();
   }, signal);
@@ -94,7 +101,7 @@ export const monarchGraphqlFetcher = async <T extends Record<string, unknown>>(
   };
 
   return monarchRead(async () => {
-    const response = await fetch(MONARCH_GRAPHQL_API_ENDPOINT, {
+    const response = await fetchIndexer(MONARCH_GRAPHQL_API_ENDPOINT, {
       method: 'POST',
       headers,
       body: JSON.stringify({

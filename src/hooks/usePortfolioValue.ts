@@ -10,12 +10,22 @@ import {
   calculateDebtBreakdown,
   calculatePortfolioAnalytics,
   calculatePortfolioValue,
-  EMPTY_PORTFOLIO_ANALYTICS,
-  extractTokensFromPositions,
-  extractTokensFromVaults,
   groupAssetBreakdown,
 } from '@/utils/portfolio';
-import { useTokenPrices } from './useTokenPrices';
+import { supportsMorphoApiChainId } from '@/config/dataSources';
+import { usePriceCatalog } from './useTokenPrices';
+
+const EMPTY_PRICES = new Map<string, number>();
+
+// One catalog for both the portfolio and row-level earnings. A missing quote
+// stays unpriced and never starts another request for a different set of rows.
+export function usePortfolioPrices(positions: MarketPositionWithEarnings[], vaults?: UserVaultV2[]) {
+  const enabled =
+    positions.some((p) => supportsMorphoApiChainId(p.market.morphoBlue.chain.id)) ||
+    Boolean(vaults?.some((vault) => supportsMorphoApiChainId(vault.networkId)));
+  const { data, isLoading, error } = usePriceCatalog(enabled);
+  return { prices: data?.prices ?? EMPTY_PRICES, isLoading: enabled && isLoading, error: enabled ? (error ?? data?.error ?? null) : null };
+}
 
 type UsePortfolioValueReturn = {
   totalUsd: number;
@@ -42,49 +52,17 @@ export const usePortfolioValue = (
 ): UsePortfolioValueReturn => {
   const { findToken } = useTokensQuery();
 
-  // Extract unique tokens from all sources
-  const tokens = useMemo(() => {
-    const positionTokens = extractTokensFromPositions(positions);
-    const vaultTokens = vaults ? extractTokensFromVaults(vaults) : [];
-    return [...positionTokens, ...vaultTokens];
-  }, [positions, vaults]);
+  const { prices, isLoading, error } = usePortfolioPrices(positions, vaults);
 
-  // Fetch prices for all tokens
-  const { prices, isLoading, error } = useTokenPrices(tokens);
-
-  // Calculate portfolio value and breakdown (memoized)
-  const { portfolioValue, assetBreakdown, debtBreakdown, portfolioAnalytics } = useMemo(() => {
-    if (isLoading) {
-      return {
-        portfolioValue: {
-          total: 0,
-          breakdown: { nativeSupplies: 0, nativeBorrows: 0, vaults: 0 },
-        },
-        assetBreakdown: [],
-        debtBreakdown: [],
-        portfolioAnalytics: EMPTY_PORTFOLIO_ANALYTICS,
-      };
-    }
-
-    if (prices.size === 0) {
-      return {
-        portfolioValue: {
-          total: 0,
-          breakdown: { nativeSupplies: 0, nativeBorrows: 0, vaults: 0 },
-        },
-        assetBreakdown: [],
-        debtBreakdown: [],
-        portfolioAnalytics: calculatePortfolioAnalytics(positions, vaults, prices, findToken, earningsRangesByChain),
-      };
-    }
-
-    return {
+  const { portfolioValue, assetBreakdown, debtBreakdown, portfolioAnalytics } = useMemo(
+    () => ({
       portfolioValue: calculatePortfolioValue(positions, vaults, prices, findToken),
       assetBreakdown: groupAssetBreakdown(calculateAssetBreakdown(positions, vaults, prices, findToken), findToken),
       debtBreakdown: groupAssetBreakdown(calculateDebtBreakdown(positions, prices), findToken),
       portfolioAnalytics: calculatePortfolioAnalytics(positions, vaults, prices, findToken, earningsRangesByChain),
-    };
-  }, [positions, vaults, prices, isLoading, findToken, earningsRangesByChain]);
+    }),
+    [positions, vaults, prices, findToken, earningsRangesByChain],
+  );
 
   return {
     totalUsd: portfolioValue.total,
