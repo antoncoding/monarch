@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { SupplyChange } from '@/utils/position-earnings-history';
-import { calculateEarningsFromSnapshot, calculateLifetimeEarningsFromHistory } from '@/utils/interest';
+import { calculateEarningsFromSnapshot, calculateLifetimeEarningsFromHistory, getSnapshotBounds } from '@/utils/interest';
 import type { MarketPosition, UserTransaction, MarketPositionWithEarnings } from '@/utils/types';
 import { hasActiveSupplyPosition, initializePositionWithEmptyEarnings, type PositionSnapshot } from '@/utils/positions';
 import { isSupplyPositionTransaction } from '@/utils/transactionGrouping';
@@ -108,7 +108,7 @@ export const usePositionsWithEarnings = (
               options.changesByMarket?.get(`${chainId}:${marketIdLower}`) ?? marketTxs,
               startTimestamp,
               endTimestamp,
-              chainData.block === 0 && options.requiresEndSnapshots ? 'utc' : 'block',
+              getSnapshotBounds(chainData.block, options.requiresEndSnapshots),
             );
 
       return {

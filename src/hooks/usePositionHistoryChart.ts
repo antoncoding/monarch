@@ -1,4 +1,5 @@
 import { scaleReportingAmount } from '@/utils/markets';
+import { filterTransactionsInPeriod } from '@/utils/interest';
 import { useMemo } from 'react';
 import type { UserTransaction } from '@/utils/types';
 import type { PositionSnapshot } from '@/utils/positions';
@@ -55,6 +56,7 @@ type UsePositionHistoryChartOptions = {
   // Time range
   startTimestamp: number;
   endTimestamp: number;
+  bounds?: 'block' | 'utc';
 
   // Data inputs
   transactions: UserTransaction[];
@@ -76,6 +78,7 @@ export function usePositionHistoryChart({
   chainId,
   startTimestamp,
   endTimestamp,
+  bounds,
   transactions,
   snapshots,
   debug = false,
@@ -96,7 +99,6 @@ export function usePositionHistoryChart({
     // Debug counters
     let filteredByMarket = 0;
     let filteredByType = 0;
-    let filteredByTime = 0;
 
     // Filter transactions step by step for debugging
     const txsWithMarket = transactions.filter((tx) => {
@@ -112,11 +114,8 @@ export function usePositionHistoryChart({
       return isSupplyOrWithdraw;
     });
 
-    const txsInTimeRange = txsWithCorrectType.filter((tx) => {
-      const inRange = Number(tx.timestamp) >= startTimestamp && Number(tx.timestamp) <= endTimestamp;
-      if (!inRange) filteredByTime++;
-      return inRange;
-    });
+    const txsInTimeRange = filterTransactionsInPeriod(txsWithCorrectType, startTimestamp, endTimestamp, bounds);
+    const filteredByTime = txsWithCorrectType.length - txsInTimeRange.length;
 
     const relevantTxs = txsInTimeRange.sort((a, b) => Number(a.timestamp) - Number(b.timestamp));
 
@@ -306,5 +305,5 @@ export function usePositionHistoryChart({
     }
 
     return { dataPoints, markets: marketInfoList, debugInfo };
-  }, [markets, loanAssetDecimals, chainId, startTimestamp, endTimestamp, transactions, snapshots, debug]);
+  }, [markets, loanAssetDecimals, chainId, startTimestamp, endTimestamp, bounds, transactions, snapshots, debug]);
 }

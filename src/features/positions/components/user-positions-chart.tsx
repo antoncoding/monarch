@@ -1,6 +1,7 @@
 'use client';
 
 import { getGroupReportingDecimals, getPositionLoanDecimals } from '@/utils/markets';
+import { getSnapshotBounds } from '@/utils/interest';
 import { useState, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import type { Address } from 'viem';
@@ -428,6 +429,7 @@ function useChartParams(props: UserPositionsChartProps) {
         chainId: chainId as SupportedNetworks,
         startTimestamp,
         endTimestamp,
+        bounds: getSnapshotBounds(blockData.block, props.requiresEndSnapshots),
         transactions,
         snapshots: chainSnapshots,
       };
@@ -459,6 +461,7 @@ export function UserPositionsChart(props: UserPositionsChartProps) {
     chainId: chartParams?.chainId ?? (1 as SupportedNetworks),
     startTimestamp: chartParams?.startTimestamp ?? 0,
     endTimestamp: chartParams?.endTimestamp ?? 0,
+    bounds: chartParams?.bounds,
     transactions: chartParams?.transactions ?? [],
     snapshots: chartParams?.snapshots,
     debug,

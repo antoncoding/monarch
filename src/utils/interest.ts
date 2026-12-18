@@ -20,6 +20,11 @@ const calculateApy = (earned: bigint, averageSuppliedAssets: bigint, effectiveTi
   return (Number(earned) / Number(averageSuppliedAssets) + 1) ** (ONE_YEAR / effectiveTime) - 1;
 };
 
+// An indexed full day has two midnight valuations and no opening RPC block.
+// The other block-zero case is lifetime history, which has no end snapshot.
+export const getSnapshotBounds = (block: number, requiresEndSnapshots?: boolean): 'block' | 'utc' =>
+  block === 0 && requiresEndSnapshots ? 'utc' : 'block';
+
 export function calculateEarningsFromSnapshot(
   endingBalance: bigint,
   startingBalance: bigint,
@@ -28,11 +33,7 @@ export function calculateEarningsFromSnapshot(
   end: number = Math.floor(Date.now() / 1000),
   bounds: 'block' | 'utc' = 'block',
 ): EarningsCalculation {
-  const txsWithinPeriod = (
-    bounds === 'utc'
-      ? transactions.filter((tx) => tx.timestamp >= start && tx.timestamp < end)
-      : filterTransactionsInPeriod(transactions, start, end)
-  ).sort((a, b) => a.timestamp - b.timestamp);
+  const txsWithinPeriod = filterTransactionsInPeriod(transactions, start, end, bounds).sort((a, b) => a.timestamp - b.timestamp);
 
   const depositsAfter = txsWithinPeriod
     .filter((tx) => tx.type === UserTxTypes.MarketSupply)
@@ -191,12 +192,14 @@ export function calculateLifetimeEarningsFromHistory(
   };
 }
 
-// Snapshots include all changes in their block. A boundary event belongs
-// to the interval ending at that block, never to the following one.
+// UTC buckets begin at midnight. Block snapshots already include every
+// transaction in the opening block, including events at its timestamp.
 export function filterTransactionsInPeriod<T extends { timestamp: number }>(
   transactions: T[],
   start: number,
   end: number = Math.floor(Date.now() / 1000),
+  bounds: 'block' | 'utc' = 'block',
 ): T[] {
+  if (bounds === 'utc') return transactions.filter((tx) => tx.timestamp >= start && tx.timestamp < end);
   return transactions.filter((tx) => tx.timestamp > start && tx.timestamp <= end);
 }

@@ -1629,6 +1629,31 @@ test('idle and newly supplied positions use one batched read each without any hi
   assert.equal(fresh.earningsError, null);
 });
 
+test('the expanded history chart uses the same boundary events as the earnings table', (t) => {
+  const { usePositionHistoryChart } = require('../src/hooks/usePositionHistoryChart');
+  const end = yesterday + 86400;
+  const supply = (timestamp) => ({ chainId: 1, timestamp, type: 'MarketSupply', data: { market: { uniqueKey: id }, assets: '10' } });
+  let bounds = 'utc';
+  const { render } = observe(t, () =>
+    usePositionHistoryChart({
+      chainId: 1,
+      loanAssetDecimals: 6,
+      markets: [{ uniqueKey: id, currentSupplyAssets: '10' }],
+      startTimestamp: yesterday,
+      endTimestamp: end,
+      bounds,
+      transactions: [supply(yesterday), supply(end)],
+    }),
+  );
+  const events = () =>
+    render()
+      .dataPoints.filter((p) => p.eventType)
+      .map((p) => p.timestamp);
+  assert.deepEqual(events(), [yesterday]);
+  bounds = 'block';
+  assert.deepEqual(events(), [end]);
+});
+
 test('full days count the opening midnight once and carry only verified supply shares across idle days', () => {
   const { calculateEarningsFromSnapshot } = require('../src/utils/interest');
   const { buildYesterdaySupplyBoundaries } = require('../src/utils/position-boundary-snapshots');
