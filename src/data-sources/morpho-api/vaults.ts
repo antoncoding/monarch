@@ -353,8 +353,8 @@ export const fetchUserVaultV2PositionReferences = async (
 const curatorSchema = z.object({
   name: z.string().min(1),
   image_url: z.string().url().startsWith('https://').nullable(),
-  addresses: z.array(z.unknown()),
 });
+const curatorClaims = z.object({ addresses: z.array(z.unknown()) });
 const curatorAddress = z.object({ chain_id: z.number().int(), curator_address: z.string().regex(/^0x[0-9a-f]{40}$/i) });
 
 // Holdings already contain the onchain curator, including on unlisted vaults.
@@ -363,10 +363,12 @@ export async function fetchCurators(signal?: AbortSignal) {
   const rows = await fetchMorphoList('/v0/curators', { limit: '1000' }, signal);
   const curators = new Map<string, MorphoVaultCurator | null>();
   for (const item of rows) {
+    // Even an unusable profile can make another curator's claim ambiguous.
+    const claims = curatorClaims.safeParse(item);
+    if (!claims.success) continue;
     const profile = curatorSchema.safeParse(item);
-    if (!profile.success) continue;
-    const curator = { name: profile.data.name, image: profile.data.image_url ?? undefined };
-    for (const address of profile.data.addresses) {
+    const curator = profile.success ? { name: profile.data.name, image: profile.data.image_url ?? undefined } : null;
+    for (const address of claims.data.addresses) {
       const entry = curatorAddress.safeParse(address);
       if (!entry.success || !supportsMorphoApiChainId(entry.data.chain_id)) continue;
       const key = getVaultKey(entry.data.curator_address, entry.data.chain_id);

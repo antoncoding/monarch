@@ -303,12 +303,12 @@ Split: allMarkets vs whitelistedMarkets
 **Position Data Flow:**
 ```
 1. Discover current and exited market keys plus lifetime supply aggregates via Monarch batched `Position` reads; fall back to Morpho API and transaction discovery
-2. Fetch on-chain snapshots per market (`usePositionSnapshots`)
+2. Batch live balances and oracle prices by chain in `useUserPositions`.
 3. Combine live balances with market hints and fresh cached details. `fetchMarketShells` batches missing chain and market pairs through Monarch, then Morpho.
 4. Group by loan asset
 5. Calculate all-time earnings from lifetime aggregates plus events strictly after the indexed block/log cursor.
-6. Default to yesterday UTC unless a saved period exists. Use the actual blocks at both boundaries for completed periods and live balances for rolling periods.
-7. Use gross daily deposits and withdrawals for earnings. Fetch exact events for days that cross a cutoff or have multiple activity times for APY. Keep raw history for receipt reconciliation, chains without historical reads and incomplete daily coverage.
+6. Default to the previous UTC day unless a saved period exists. For direct supplies, fetch daily flows and market states together. Accrue the market independently to each midnight with the Blue SDK. Use the existing block snapshots on chains where the indexed balances cannot be verified. Rolling periods still end at the live balance.
+7. Subtract deposits and add withdrawals to the change in balance. Fetch exact events when a cutoff splits activity or several timestamps affect personal APY. Receipts, incomplete coverage and custom ranges still use transaction history.
 8. Build all-time charts from completed sparse `PositionDailyFlow` buckets, with current balances as the live endpoint
 ```
 

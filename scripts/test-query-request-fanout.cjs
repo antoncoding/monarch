@@ -835,6 +835,22 @@ test('REST curators are unambiguous and scoped by chain', async (t) => {
   assert.equal(curators.get(`8453:${userAddress}`), null);
 });
 
+test('a malformed curator profile cannot hide a conflicting claim on the same chain', async (t) => {
+  const claim = { chain_id: 1, curator_address: userAddress };
+  const valid = { name: 'One', image_url: null, addresses: [claim, { ...claim, chain_id: 8453 }] };
+  const broken = { name: 'Two', image_url: 'broken', addresses: [null, claim] };
+  let data;
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ data, cursor: null }));
+  for (data of [
+    [valid, broken],
+    [broken, valid],
+  ]) {
+    const curators = await fetchCurators();
+    assert.equal(curators.get(`1:${userAddress}`), null);
+    assert.equal(curators.get(`8453:${userAddress}`).name, 'One');
+  }
+});
+
 test('REST vault charts use the requested window, raw asset decimals, RAY and the real APY averaging period', async (t) => {
   t.mock.method(globalThis, 'fetch', async (input) => {
     const url = new URL(input);
