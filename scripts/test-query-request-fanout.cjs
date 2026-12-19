@@ -2053,3 +2053,43 @@ test('manual Markets refresh still requests one fresh registry when an optional 
   assert.equal(registryReads, 1);
   assert.equal(listingReads, 2);
 });
+
+test('detail refresh reloads only the active realized window and retains it during a provider failure', async (t) => {
+  const { fetchRollingMarketWindowRates, marketWindowRatesKey, refreshMarketWindowRates } = require('../src/utils/market-rate-enrichment');
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY } } });
+  const key = marketWindowRatesKey(8453, id);
+  const week = 7 * 86400;
+  const active = [...key, week, null];
+  const inactive = [...key, 86400, null];
+  const other = [...marketWindowRatesKey(1, id), week, null];
+  const original = { supplyApy: 0.0625, borrowApy: 0.073 };
+  for (const queryKey of [active, inactive, other]) client.setQueryData(queryKey, original);
+  const market = { uniqueKey: id, morphoBlue: { chain: { id: 8453 } } };
+  let failed = false;
+  const fetch = t.mock.method(globalThis, 'fetch', async (_, init) => {
+    assert.deepEqual(JSON.parse(init.body).variables.where.selector_in, [{ chainId: 8453, marketId: id }]);
+    if (failed) return new Response(null, { status: 503 });
+    return Response.json({
+      data: {
+        markets: { items: [{ uniqueKey: id, state: { weeklySupplyApy: 0.0925, weeklyBorrowApy: 0.073 } }], pageInfo: { countTotal: 1 } },
+      },
+    });
+  });
+  const unsubscribe = new QueryObserver(client, {
+    queryKey: active,
+    queryFn: ({ signal }) => fetchRollingMarketWindowRates(market, week, {}, signal),
+  }).subscribe(() => {});
+  t.after(() => {
+    unsubscribe();
+    client.clear();
+  });
+  await refreshMarketWindowRates(client, 8453, id.toUpperCase());
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(client.getQueryData(active).supplyApy, 0.0925);
+  assert.equal(client.getQueryState(inactive).isInvalidated, true);
+  assert.equal(client.getQueryState(other).isInvalidated, false);
+  failed = true;
+  await assert.rejects(refreshMarketWindowRates(client, 8453, id), /Historical rates unavailable/);
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(client.getQueryData(active).supplyApy, 0.0925);
+});

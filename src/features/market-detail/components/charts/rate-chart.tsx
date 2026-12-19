@@ -13,10 +13,10 @@ import { formatChartTime } from '@/utils/chart';
 import { useMarketHistoricalData } from '@/hooks/useMarketHistoricalData';
 import { TIMEFRAME_CONFIG, useMarketDetailChartState } from '@/stores/useMarketDetailChartState';
 import {
-  fetchMarketRateEnrichment,
+  fetchRollingMarketWindowRates,
   fetchRealizedMarketWindowRates,
   getMarketRateEnrichmentKey,
-  getWindowRatesFromEnrichment,
+  marketWindowRatesKey,
   ROLLING_RATE_WINDOW_SECONDS,
   type WindowRealizedRates,
 } from '@/utils/market-rate-enrichment';
@@ -60,13 +60,10 @@ function RateChart({ marketId, chainId, market }: RateChartProps) {
     isFetching,
   } = useMarketHistoricalData(marketId, chainId, selectedTimeRange, market, selectedTimeframe);
   const { data: realizedRates, isLoading: isRealizedRatesLoading } = useQuery<WindowRealizedRates>({
-    queryKey: ['market-realized-window-rates', chainId, market.uniqueKey, realizedWindowSeconds, customRpcUrl ?? null],
-    queryFn: async () => {
+    queryKey: [...marketWindowRatesKey(chainId, market.uniqueKey), realizedWindowSeconds, customRpcUrl ?? null],
+    queryFn: async ({ signal }) => {
       if (ROLLING_RATE_WINDOW_SECONDS.includes(realizedWindowSeconds)) {
-        const enrichments = await fetchMarketRateEnrichment([market], {
-          ...(customRpcUrl ? { [rateChainId]: customRpcUrl } : {}),
-        });
-        return getWindowRatesFromEnrichment(enrichments.get(getMarketRateEnrichmentKey(market.uniqueKey, chainId)), realizedWindowSeconds);
+        return fetchRollingMarketWindowRates(market, realizedWindowSeconds, customRpcUrl ? { [rateChainId]: customRpcUrl } : {}, signal);
       }
 
       const ratesByMarket = await fetchRealizedMarketWindowRates([market], [realizedWindowSeconds], {
@@ -82,6 +79,7 @@ function RateChart({ marketId, chainId, market }: RateChartProps) {
     enabled: Boolean(market.uniqueKey && chainId && realizedWindowSeconds > 0),
     staleTime: 15 * 60 * 1000,
     gcTime: 30 * 60 * 1000,
+    retry: false,
     refetchOnWindowFocus: false,
   });
 

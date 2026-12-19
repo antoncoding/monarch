@@ -2,6 +2,7 @@ import { supportsMorphoApi } from '@/config/dataSources';
 import { fetchMorphoMarketRateEnrichments, getMorphoMarketRateFieldsKey } from '@/data-sources/morpho-api/market-rate-fields';
 import { AdaptiveCurveIrmLib, MarketUtils, MathLib, SharesMath } from '@morpho-org/blue-sdk';
 import type { Address } from 'viem';
+import type { QueryClient } from '@tanstack/react-query';
 import { morphoIrmAbi } from '@/abis/morpho-irm';
 import type { CustomRpcUrls } from '@/stores/useCustomRpc';
 import { fetchBlocksWithTimestamps } from '@/utils/blockEstimation';
@@ -686,9 +687,25 @@ export async function fetchMarketRateEnrichmentWithStatus(
   };
 }
 
-export async function fetchMarketRateEnrichment(
-  markets: RateEnrichmentMarketInput[],
-  customRpcUrls: CustomRpcUrls = {},
-): Promise<MarketRateEnrichmentMap> {
-  return (await fetchMarketRateEnrichmentWithStatus(markets, customRpcUrls)).enrichments;
+export const marketWindowRatesKey = (chainId: number, marketId: string) =>
+  ['market-realized-window-rates', chainId, marketId.toLowerCase()] as const;
+
+export function refreshMarketWindowRates(client: QueryClient, chainId: number, marketId: string) {
+  return client.invalidateQueries(
+    { queryKey: marketWindowRatesKey(chainId, marketId), refetchType: 'active' },
+    { cancelRefetch: false, throwOnError: true },
+  );
+}
+
+export async function fetchRollingMarketWindowRates(
+  market: RateEnrichmentMarketInput,
+  windowSeconds: number,
+  customRpcUrls: CustomRpcUrls,
+  signal?: AbortSignal,
+): Promise<WindowRealizedRates> {
+  const chainId = market.morphoBlue.chain.id as SupportedNetworks;
+  const { enrichments, morphoRateFailedChainIds } = await fetchMarketRateEnrichmentWithStatus([market], customRpcUrls, signal);
+  const entry = enrichments.get(getMarketRateEnrichmentKey(market.uniqueKey, chainId));
+  if (!entry && morphoRateFailedChainIds.has(chainId)) throw new Error('Historical rates unavailable');
+  return getWindowRatesFromEnrichment(entry, windowSeconds);
 }

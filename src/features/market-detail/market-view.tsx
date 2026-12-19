@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useCallback, useMemo } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { refreshMarketWindowRates } from '@/utils/market-rate-enrichment';
 import { useParams } from 'next/navigation';
 import { RiSparklingFill } from 'react-icons/ri';
 import { parseUnits, formatUnits, type Address, encodeFunctionData } from 'viem';
@@ -100,15 +102,26 @@ function MarketContent() {
   const showRewards = useAppSettings((state) => state.showFullRewardAPY);
   const { refetch: refetchRewards } = useMerklCampaignsQuery(false);
   const toast = useStyledToast();
+  const queryClient = useQueryClient();
   const [isRefreshingRates, setIsRefreshingRates] = useState(false);
   const refreshMarketRates = async () => {
     setIsRefreshingRates(true);
     try {
       const join = { cancelRefetch: false };
-      const [quote, rewards] = await Promise.all([refetchMarket(join), showRewards ? refetchRewards(join) : undefined]);
+      const [quote, rewards, historyRefreshed] = await Promise.all([
+        refetchMarket(join),
+        showRewards ? refetchRewards(join) : undefined,
+        marketKey
+          ? refreshMarketWindowRates(queryClient, network, marketKey).then(
+              () => true,
+              () => false,
+            )
+          : true,
+      ]);
       if (!quote.isSuccess || !quote.data) toast.error('Market rates could not be refreshed');
       else if (rewards && (!rewards.isSuccess || rewards.data.incomplete)) toast.error('Some rewards could not be refreshed');
-      else toast.success('Market rates refreshed');
+      else if (historyRefreshed) toast.success('Market rates refreshed');
+      else toast.error('Historical rates could not be refreshed');
     } finally {
       setIsRefreshingRates(false);
     }
