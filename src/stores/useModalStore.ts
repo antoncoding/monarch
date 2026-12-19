@@ -4,7 +4,6 @@ import type { DetailView, SettingsCategory } from '@/modals/settings/monarch-set
 import type { Market, MarketPosition, GroupedPosition } from '@/utils/types';
 import type { SwapToken } from '@/features/swap/types';
 import type { SupportedNetworks } from '@/utils/networks';
-import type { LiquiditySourcingResult } from '@/hooks/useMarketLiquiditySourcing';
 
 /**
  * Registry of Zustand-managed modals (Pattern 2).
@@ -32,7 +31,7 @@ export type ModalProps = {
     defaultMode?: 'borrow' | 'repay';
     toggleBorrowRepay?: boolean;
     refetch?: () => void;
-    liquiditySourcing?: LiquiditySourcingResult;
+    isMarketPage?: boolean;
   };
 
   // Leverage
@@ -50,7 +49,6 @@ export type ModalProps = {
     defaultMode?: 'supply' | 'withdraw';
     isMarketPage?: boolean;
     refetch?: () => void;
-    liquiditySourcing?: LiquiditySourcingResult;
   };
 
   // Rebalance

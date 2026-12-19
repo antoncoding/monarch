@@ -17,6 +17,7 @@ import {
   fetchRealizedMarketWindowRates,
   getMarketRateEnrichmentKey,
   marketWindowRatesKey,
+  tableWindowSeed,
   ROLLING_RATE_WINDOW_SECONDS,
   type WindowRealizedRates,
 } from '@/utils/market-rate-enrichment';
@@ -60,7 +61,13 @@ function RateChart({ marketId, chainId, market }: RateChartProps) {
     isLoading,
     isFetching,
   } = useMarketHistoricalData(marketId, chainId, selectedTimeRange, market, selectedTimeframe);
+  const seed = useMemo(
+    () => tableWindowSeed(queryClient, chainId, market.uniqueKey, realizedWindowSeconds, customRpcUrl),
+    [queryClient, chainId, market.uniqueKey, realizedWindowSeconds, customRpcUrl],
+  );
   const { data: realizedRates, isLoading: isRealizedRatesLoading } = useQuery<WindowRealizedRates>({
+    initialData: seed?.data,
+    initialDataUpdatedAt: seed?.updatedAt,
     queryKey: [...marketWindowRatesKey(chainId, market.uniqueKey), realizedWindowSeconds, customRpcUrl ?? null],
     queryFn: async ({ signal }) => {
       if (ROLLING_RATE_WINDOW_SECONDS.includes(realizedWindowSeconds)) {

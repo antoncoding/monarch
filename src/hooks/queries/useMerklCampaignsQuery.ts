@@ -1,3 +1,4 @@
+import { useMarketPageRefresh } from './useMarketPageRefresh';
 import { useQuery } from '@tanstack/react-query';
 import { useDeferredQueryEnable } from '@/hooks/useDeferredQueryEnable';
 import { expandMultiLendBorrowCampaign, fetchActiveCampaigns, simplifyMerklCampaign } from '@/utils/merklApi';
@@ -43,6 +44,7 @@ export const useMerklCampaignsQuery = (autoFetch = true) => {
     staleTime: 5 * 60 * 1000,
     refetchInterval: 5 * 60 * 1000,
     refetchOnWindowFocus: true,
+    ...useMarketPageRefresh(),
     enabled,
   });
 

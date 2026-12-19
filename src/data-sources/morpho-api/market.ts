@@ -1,9 +1,10 @@
-import { Market as BlueMarket, MarketParams as BlueMarketParams } from '@morpho-org/blue-sdk';
+import { MarketUtils } from '@morpho-org/blue-sdk';
 import { supportsMorphoApi, supportsMorphoApiChainId } from '@/config/dataSources';
-import { marketDetailQuery, marketsQuery, MORPHO_MARKET_SELECTOR_LIMIT } from '@/graphql/morpho-api-queries';
+import { marketMetadataQuery, marketsQuery, MORPHO_MARKET_SELECTOR_LIMIT } from '@/graphql/morpho-api-queries';
 import { isMarketRegistryEntryAllowed } from '@/utils/markets';
 import type { SupportedNetworks } from '@/utils/networks';
 import type { Market } from '@/utils/types';
+import { z } from 'zod';
 import { morphoGraphqlFetcher } from './fetchers';
 import { type Address, zeroAddress } from 'viem';
 
@@ -23,13 +24,6 @@ type MorphoApiMarket = Omit<Market, 'oracleAddress' | 'whitelisted' | 'state' | 
   oracle: { address: string } | null;
   state: MorphoApiMarketState | null;
   supplyingVaults?: { address: string }[];
-};
-
-type MarketGraphQLResponse = {
-  data?: {
-    marketByUniqueKey?: MorphoApiMarket | null;
-  };
-  errors?: { message: string }[];
 };
 
 type MarketsGraphQLResponse = {
@@ -52,41 +46,6 @@ type MorphoMarketsPage = {
 
 const MORPHO_MARKETS_PAGE_SIZE = 500;
 const MORPHO_MARKETS_TIMEOUT_MS = 20_000;
-
-const computeApyAtTarget = (market: MorphoApiMarket, state: MorphoApiMarketState): number => {
-  if (state.apyAtTarget != null) {
-    return state.apyAtTarget;
-  }
-
-  if (state.rateAtTarget == null) {
-    return 0;
-  }
-
-  try {
-    const params = new BlueMarketParams({
-      loanToken: market.loanAsset.address as Address,
-      collateralToken: market.collateralAsset.address as Address,
-      oracle: (market.oracle?.address ?? zeroAddress) as Address,
-      irm: market.irmAddress as Address,
-      lltv: BigInt(market.lltv),
-    });
-    const blueMarket = new BlueMarket({
-      params,
-      totalSupplyAssets: BigInt(state.supplyAssets),
-      totalBorrowAssets: BigInt(state.borrowAssets),
-      totalSupplyShares: BigInt(state.supplyShares),
-      totalBorrowShares: BigInt(state.borrowShares),
-      lastUpdate: BigInt(state.timestamp),
-      fee: BigInt(Math.floor(state.fee * 1e18)),
-      rateAtTarget: BigInt(state.rateAtTarget),
-    });
-
-    return blueMarket.apyAtTarget ?? 0;
-  } catch (error) {
-    console.warn(`Failed to derive target APY for Morpho market ${market.uniqueKey}.`, error);
-    return 0;
-  }
-};
 
 // Transform API response to internal Market type
 const processMarketData = (market: MorphoApiMarket | null): Market | null => {
@@ -115,7 +74,7 @@ const processMarketData = (market: MorphoApiMarket | null): Market | null => {
       weeklyBorrowApy: state.weeklyBorrowApy ?? null,
       monthlySupplyApy: state.monthlySupplyApy ?? null,
       monthlyBorrowApy: state.monthlyBorrowApy ?? null,
-      apyAtTarget: computeApyAtTarget(market, state),
+      apyAtTarget: state.apyAtTarget ?? (/^\d+$/.test(String(state.rateAtTarget)) ? MarketUtils.rateToApy(BigInt(state.rateAtTarget)) : 0),
     },
   };
 };
@@ -129,27 +88,34 @@ const filterRegistryMarkets = (markets: Market[]): Market[] =>
     }),
   );
 
-// Fetcher for market details from Morpho API
-export const fetchMorphoMarket = async (uniqueKey: string, network: SupportedNetworks, signal?: AbortSignal): Promise<Market | null> => {
-  if (!supportsMorphoApi(network)) {
-    return null;
+const address = z.custom<Address>((value) => typeof value === 'string' && /^0x[0-9a-f]{40}$/i.test(value));
+const assetMetadata = z.object({
+  id: z.string(),
+  address,
+  name: z.string(),
+  symbol: z.string(),
+  decimals: z.number().int().min(0).max(255),
+  price: z.object({ usd: z.number() }).nullable(),
+});
+const metadataSchema = z.object({
+  marketId: z.string(),
+  morphoBlue: z.object({ chain: z.object({ id: z.number() }) }),
+  warnings: z.array(z.object({ type: z.string(), level: z.string(), __typename: z.string() })),
+  supplyingVaults: z.array(z.object({ address })),
+  loanAsset: assetMetadata,
+  collateralAsset: assetMetadata,
+});
+
+export async function fetchMorphoMarketMetadata(uniqueKey: string, chainId: SupportedNetworks, signal?: AbortSignal) {
+  if (!supportsMorphoApi(chainId)) return null;
+  const response = await morphoGraphqlFetcher<{ data: { marketById: unknown } }>(marketMetadataQuery, { uniqueKey, chainId }, { signal });
+  if (response === null || response.data.marketById === null) return null;
+  const metadata = metadataSchema.parse(response.data.marketById);
+  if (metadata.morphoBlue.chain.id !== chainId || metadata.marketId.toLowerCase() !== uniqueKey.toLowerCase()) {
+    throw new Error('Unexpected Morpho market metadata identity');
   }
-
-  const response = await morphoGraphqlFetcher<MarketGraphQLResponse>(
-    marketDetailQuery,
-    {
-      uniqueKey,
-      chainId: network,
-    },
-    { signal },
-  );
-  if (response === null || response.data?.marketByUniqueKey === null) return null;
-  if (!response.data?.marketByUniqueKey?.state) throw new Error('Market state unavailable in Morpho API response');
-  const market = processMarketData(response.data.marketByUniqueKey);
-  if (!market) return null;
-
-  return filterRegistryMarkets([market])[0] ?? null;
-};
+  return metadata;
+}
 
 const fetchMorphoMarketsPage = async (
   network: SupportedNetworks,

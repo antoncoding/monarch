@@ -1,5 +1,12 @@
 export const morphoIrmAbi = [
   {
+    inputs: [{ name: 'id', type: 'bytes32' }],
+    name: 'rateAtTarget',
+    outputs: [{ name: '', type: 'int256' }],
+    stateMutability: 'view',
+    type: 'function',
+  },
+  {
     inputs: [
       {
         components: [

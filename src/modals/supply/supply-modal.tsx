@@ -1,9 +1,12 @@
+import { useConnection } from 'wagmi';
+import useUserPosition from '@/hooks/useUserPosition';
+import { MarketQuoteNotice } from '@/components/shared/market-quote-notice';
 import { useEffect, useMemo, useState } from 'react';
 import { Modal, ModalBody, ModalHeader } from '@/components/common/Modal';
 import { ModalIntentSwitcher } from '@/components/common/Modal/ModalIntentSwitcher';
-import { useFreshMarketsState } from '@/hooks/useFreshMarketsState';
+import { useLiveModalMarket } from '@/hooks/useMarketData';
 import type { Market, MarketPosition } from '@/utils/types';
-import type { LiquiditySourcingResult } from '@/hooks/useMarketLiquiditySourcing';
+import { useMarketLiquiditySourcing } from '@/hooks/useMarketLiquiditySourcing';
 import { MarketDetailsBlock } from '@/features/markets/components/market-details-block';
 import { SupplyModalContent } from './supply-modal-content';
 import { TokenIcon } from '@/components/shared/token-icon';
@@ -15,17 +18,15 @@ type SupplyModalV2Props = {
   refetch?: () => void;
   isMarketPage?: boolean;
   defaultMode?: 'supply' | 'withdraw';
-  liquiditySourcing?: LiquiditySourcingResult;
 };
 
 export function SupplyModalV2({
   market,
-  position,
+  position: initialPosition,
   onOpenChange,
   refetch,
   isMarketPage,
   defaultMode = 'supply',
-  liquiditySourcing,
 }: SupplyModalV2Props): JSX.Element {
   const [mode, setMode] = useState<'supply' | 'withdraw'>(defaultMode);
   const [supplyPreviewAmount, setSupplyPreviewAmount] = useState<bigint | undefined>();
@@ -38,12 +39,16 @@ export function SupplyModalV2({
     setWithdrawPreviewAmount(undefined);
   }, [defaultMode]);
 
-  // Fetch fresh market state from RPC to avoid stale liquidity/supply data
-  const { markets: freshMarkets } = useFreshMarketsState([market]);
-  const activeMarket = freshMarkets?.[0] ?? market;
-
+  const { market: activeMarket, retryQuote } = useLiveModalMarket(market);
+  const { address } = useConnection();
+  const { position: livePosition } = useUserPosition(isMarketPage ? address : undefined, activeMarket);
+  const position = isMarketPage ? livePosition : initialPosition;
   const hasPosition = position && BigInt(position.state.supplyAssets) > 0n;
   const effectiveMode = mode === 'withdraw' && !hasPosition ? 'supply' : mode;
+  const liquiditySourcing = useMarketLiquiditySourcing(
+    isMarketPage && effectiveMode === 'withdraw' ? activeMarket : undefined,
+    activeMarket.morphoBlue.chain.id,
+  );
   const modeOptions = useMemo(
     () =>
       hasPosition
@@ -109,6 +114,7 @@ export function SupplyModalV2({
         onClose={() => onOpenChange(false)}
       />
       <ModalBody className="gap-6">
+        <MarketQuoteNotice retry={retryQuote} />
         <MarketDetailsBlock
           market={activeMarket}
           showDetailsLink={!isMarketPage}
@@ -133,7 +139,7 @@ export function SupplyModalV2({
             onClose={() => onOpenChange(false)}
             refetch={refetch ?? (() => {})}
             onAmountChange={setWithdrawPreviewAmount}
-            liquiditySourcing={liquiditySourcing}
+            liquiditySourcing={isMarketPage ? liquiditySourcing : undefined}
           />
         )}
       </ModalBody>

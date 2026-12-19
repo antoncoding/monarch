@@ -1,3 +1,4 @@
+import { useMarketPageRefresh } from './useMarketPageRefresh';
 import { fetchMonarchData } from '@/data-sources/monarch-api/fetchers';
 import { paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { useMemo } from 'react';
@@ -51,6 +52,7 @@ export const useMarketDiscoveryFlagsQuery = (params: MarketDiscoveryFlagsParams 
     staleTime: MARKET_DISCOVERY_FLAGS_REFRESH_MS,
     refetchInterval: MARKET_DISCOVERY_FLAGS_REFRESH_MS,
     refetchOnWindowFocus: false,
+    ...useMarketPageRefresh(),
     enabled: queryEnabled,
   });
 };

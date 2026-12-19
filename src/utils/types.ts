@@ -234,7 +234,7 @@ export type Market = {
     supplyShares: string;
     liquidityAssets: string;
     liquidityAssetsUsd: number;
-    collateralAssets: string;
+    collateralAssets?: string;
     collateralAssetsUsd: number | null;
     utilization: number;
     supplyApy: number;
@@ -256,9 +256,8 @@ export type Market = {
     monthlySupplyApy: number | null;
     monthlyBorrowApy: number | null;
   };
-  realizedBadDebt: {
-    underlying: string;
-  };
+  // Raw loan units. Morpho-only markets omit the amount. Null means an invalid indexer value.
+  accruedBadDebtAssets?: string | null;
   supplyingVaults?: {
     address: string;
   }[];

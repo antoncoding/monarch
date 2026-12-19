@@ -1,3 +1,4 @@
+import { useMarketPageRefresh } from './useMarketPageRefresh';
 import { fetchMonarchData } from '@/data-sources/monarch-api/fetchers';
 import { paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { useMemo } from 'react';
@@ -164,6 +165,7 @@ export const useMarketMetricsQuery = (params: MarketMetricsParams = {}) => {
     staleTime: MARKET_METRICS_REFRESH_MS,
     refetchInterval: MARKET_METRICS_REFRESH_MS,
     refetchOnWindowFocus: false, // Don't refetch on focus since data is slow-changing
+    ...useMarketPageRefresh(),
     enabled: queryEnabled,
   });
 };

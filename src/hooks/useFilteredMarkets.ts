@@ -339,7 +339,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
         robinhoodTokensFailed ? refetchRobinhoodTokens(join) : undefined,
         refetchRates(),
         showVaultNotice ? refetchVaults(join) : undefined,
-        priceError ? refetchPrices() : true,
+        refetchPrices(true),
         listingsFailed ? refetchListings(join) : undefined,
         showFullRewardAPY ? refetchRewards(join) : undefined,
       ]);
@@ -365,7 +365,6 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     refetchRates,
     showVaultNotice,
     refetchVaults,
-    priceError,
     refetchPrices,
     listingsFailed,
     refetchListings,

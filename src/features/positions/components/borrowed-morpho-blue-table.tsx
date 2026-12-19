@@ -6,7 +6,7 @@ import { AnimatePresence } from 'framer-motion';
 import { useConnection } from 'wagmi';
 import { Button } from '@/components/ui/button';
 import { RefetchIcon } from '@/components/ui/refetch-icon';
-import { RateFormatted } from '@/components/shared/rate-formatted';
+import { APYCell } from '@/features/markets/components/apy-breakdown-tooltip';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { TableContainerWithHeader } from '@/components/common/table-container-with-header';
 import { NetworkIcon } from '@/components/shared/network-icon';
@@ -227,9 +227,9 @@ export function BorrowedMorphoBlueTable({
                         {row.market.state.borrowApy == null ? (
                           <span className="font-medium text-secondary">-</span>
                         ) : (
-                          <RateFormatted
-                            value={row.market.state.borrowApy}
-                            className="font-medium"
+                          <APYCell
+                            market={row.market}
+                            mode="borrow"
                           />
                         )}
                       </div>

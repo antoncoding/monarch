@@ -45,20 +45,7 @@ export type LiquiditySourcingResult = {
   refetch: () => void;
 };
 
-/**
- * Pre-fetches Public Allocator vault data for a market at the page level.
- *
- * This hook is the "brain" of liquidity sourcing. It eagerly loads PA-enabled
- * vaults and pre-computes max pullable amounts so that modal UI calculations
- * are instant — no lazy loading when user opens a modal.
- *
- * Used by both borrow and withdraw flows:
- * - **Borrow**: prepend `reallocateTo` calldata to bundler multicall (single tx)
- * - **Withdraw**: execute reallocateTo as step 1, then withdraw as step 2
- *
- * @param market - The current market
- * @param network - The network to query
- */
+// Verify fees, roles and caps only while a transaction can use them.
 export function useMarketLiquiditySourcing(market: Market | undefined, network: SupportedNetworks): LiquiditySourcingResult {
   const supplyingVaults = market?.supplyingVaults ?? [];
   const supplyingVaultAddresses = useMemo(() => supplyingVaults.map((v) => v.address), [supplyingVaults]);
