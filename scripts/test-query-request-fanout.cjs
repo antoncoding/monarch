@@ -1910,3 +1910,146 @@ test('vault returns for yesterday use closing shares and closing price in the sa
     ['0x100000c', 'convertToAssets'],
   ]);
 });
+
+test('a direct market link scopes the listing read to its exact chain and ID and reuses a fresh directory', async (t) => {
+  const { fetchMarketListing } = require('../src/data-sources/morpho-api/market-whitelist-status');
+  const { useMarketListing, MORPHO_MARKET_METADATA_QUERY_KEY } = require('../src/hooks/queries/useMorphoWhitelistStatusQuery');
+  let rows = [null, { chain_id: 1, market_id: id }];
+  const read = t.mock.method(globalThis, 'fetch', async (url) => {
+    const { searchParams } = new URL(url);
+    assert.equal(searchParams.get('chain_id'), '1');
+    assert.equal(searchParams.get('market_id'), id);
+    assert.equal(searchParams.get('listed'), 'true');
+    return Response.json({ data: rows, cursor: null });
+  });
+  assert.equal(await fetchMarketListing(1, id), true);
+  rows = [];
+  assert.equal(await fetchMarketListing(1, id), false);
+  rows = [{ chain_id: 8453, market_id: id }];
+  await assert.rejects(fetchMarketListing(1, id), /Unexpected/);
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  client.setQueryData(MORPHO_MARKET_METADATA_QUERY_KEY, [{ network: 1, statuses: [{ chainId: 1, uniqueKey: id, listed: true }] }]);
+  function Probe() {
+    const result = useMarketListing(1, id, true);
+    assert.equal(result.data, true);
+    assert.equal(result.isStale, false);
+    return null;
+  }
+  renderToString(React.createElement(QueryClientProvider, { client }, React.createElement(Probe)));
+  assert.equal(read.mock.callCount(), 3);
+});
+
+test('a browser reload makes only the saved quote for the reloaded market route stale', (t) => {
+  const { marketQuoteStaleTime } = require('../src/utils/market-spot-rates');
+  const path = '/market/8453/0xabc';
+  const navigation = { type: 'reload', name: 'https://example.com/market/8453/0xABC/?a=b' };
+  const page = { location: { pathname: path }, performance: { timeOrigin: 1000, getEntriesByType: () => [navigation] } };
+  const original = global.window;
+  global.window = page;
+  t.after(() => {
+    if (original === undefined) Reflect.deleteProperty(global, 'window');
+    else global.window = original;
+  });
+  assert.equal(marketQuoteStaleTime(path, 900, 30000), 0);
+  assert.equal(marketQuoteStaleTime(path, 1010, 30000), 30000);
+  assert.equal(marketQuoteStaleTime('/markets', 900, 300000), 300000);
+  page.location.pathname = '/markets';
+  assert.equal(marketQuoteStaleTime(path, 900, 30000), 30000);
+  navigation.name = 'https://example.com/markets';
+  assert.equal(marketQuoteStaleTime('/markets', 900, 300000), 0);
+  for (const type of ['navigate', 'back_forward']) {
+    navigation.type = type;
+    assert.equal(marketQuoteStaleTime('/markets', 900, 300000), 300000);
+  }
+});
+
+test('a reward refresh inside the cache lifetime preserves a failed campaign type and accepts a verified removal', async (t) => {
+  const { useMerklCampaignsQuery } = require('../src/hooks/queries/useMerklCampaignsQuery');
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  t.mock.method(console, 'warn', () => {});
+  let refresh;
+  function Probe() {
+    refresh = useMerklCampaignsQuery(false).refetch;
+    return null;
+  }
+  renderToString(React.createElement(QueryClientProvider, { client }, React.createElement(Probe)));
+  const campaign = {
+    computeChainId: 8453,
+    campaignId: 'supply',
+    startTimestamp: 1,
+    endTimestamp: Math.floor(Date.now() / 1000) + 3600,
+    apr: 2,
+    params: { market: id },
+    rewardToken: { symbol: 'USDC', address: userAddress },
+  };
+  let supply = [campaign];
+  const read = t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(init.cache, 'no-store');
+    return Response.json(new URL(url, 'https://example.com').searchParams.get('type') === 'MORPHOSUPPLY' ? supply : []);
+  });
+  const first = await refresh({ cancelRefetch: false });
+  assert.equal(first.data.campaigns[0].apr, 2);
+  supply = {};
+  const failed = await refresh({ cancelRefetch: false });
+  assert.ok(failed.data.incomplete);
+  assert.deepEqual(failed.data.campaigns, first.data.campaigns);
+  supply = [];
+  const removed = await refresh({ cancelRefetch: false });
+  assert.deepEqual(removed.data, { campaigns: [], incomplete: false });
+  assert.equal(read.mock.callCount(), 12);
+});
+
+test('a multi-source market detail refresh distinguishes Morpho absence from an unavailable market state', async (t) => {
+  const { fetchMorphoMarket } = require('../src/data-sources/morpho-api/market');
+  let mainnet = { data: { marketByUniqueKey: null } };
+  t.mock.method(globalThis, 'fetch', async (_, init) =>
+    Response.json(JSON.parse(init.body).variables.chainId === 1 ? mainnet : { data: {} }),
+  );
+  assert.equal(await fetchMorphoMarket(id, 1), null);
+  await assert.rejects(fetchMorphoMarket(id, 8453), /state unavailable/);
+  mainnet = { errors: [{ status: 'NOT_FOUND' }] };
+  assert.equal(await fetchMorphoMarket(id, 1), null);
+  mainnet.errors.push({ status: 'INTERNAL_SERVER_ERROR' });
+  await assert.rejects(fetchMorphoMarket(id, 1), /INTERNAL_SERVER_ERROR/);
+});
+
+test('manual Markets refresh still requests one fresh registry when an optional listing previously failed', async (t) => {
+  const { useFilteredMarkets } = require('../src/hooks/useFilteredMarkets');
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  t.after(() => client.clear());
+  let refresh;
+  function Probe() {
+    refresh = useFilteredMarkets().refetch;
+    return null;
+  }
+  const render = () =>
+    renderToString(
+      React.createElement(QueryClientProvider, { client }, React.createElement(CustomRpcProvider, null, React.createElement(Probe))),
+    );
+  render();
+  let listingDown = true;
+  let registryReads = 0;
+  let listingReads = 0;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (String(url).includes('/v0/blue/markets?')) {
+      listingReads++;
+      return listingDown ? new Response(null, { status: 503 }) : Response.json({ data: [], cursor: null });
+    }
+    if (String(url).includes('/v4/campaigns')) return Response.json([]);
+    const query = JSON.parse(init.body).query;
+    if (query.includes('EnvioMarketsPage')) {
+      registryReads++;
+      return Response.json({ data: { Market: [] } });
+    }
+    return Response.json({ data: { markets: { items: [], pageInfo: { countTotal: 0 } } } });
+  });
+  const listings = client.getQueryCache().find({ queryKey: ['morpho-market-metadata'], exact: false });
+  await assert.rejects(listings.fetch());
+  render();
+  listingDown = false;
+  await refresh();
+  assert.equal(registryReads, 1);
+  assert.equal(listingReads, 2);
+});

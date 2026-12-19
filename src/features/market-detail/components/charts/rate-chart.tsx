@@ -169,11 +169,11 @@ function RateChart({ marketId, chainId, market }: RateChartProps) {
         {/* Live Stats */}
         <div className="flex flex-wrap items-center gap-6 sm:gap-8">
           <div>
-            <p className="text-xs uppercase tracking-wider text-secondary">Supply {rateLabel}</p>
+            <p className="text-xs uppercase tracking-wider text-secondary">Base Supply {rateLabel}</p>
             <p className="tabular-nums text-lg">{formatPercentage(currentSupplyRate)}</p>
           </div>
           <div>
-            <p className="text-xs uppercase tracking-wider text-secondary">Borrow {rateLabel}</p>
+            <p className="text-xs uppercase tracking-wider text-secondary">Base Borrow {rateLabel}</p>
             <p className="tabular-nums text-lg">{formatPercentage(currentBorrowRate)}</p>
           </div>
           <div>

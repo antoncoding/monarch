@@ -125,9 +125,14 @@ export const useMarketRateEnrichmentQuery = (markets: Market[], enabled = true) 
 
   return {
     data,
-    refetchFailed: async () => {
-      const failed = enrichmentQueries.filter((_, index) => morphoRateFailedChainIds.has(marketsByChain[index][0]));
-      const results = await Promise.all(failed.map((q) => q.refetch({ cancelRefetch: false })));
+    refetch: async () => {
+      if (!enabled) return true;
+      // Retry only affected chains during a partial outage. On a healthy table,
+      // refresh the same market batches already requested for the current view.
+      const targets = morphoRateFailedChainIds.size
+        ? enrichmentQueries.filter((_, index) => morphoRateFailedChainIds.has(marketsByChain[index][0]))
+        : enrichmentQueries;
+      const results = await Promise.all(targets.map((query) => query.refetch({ cancelRefetch: false })));
       return results.every((r) => r.isSuccess && !r.data.morphoRateFailedChainIds.size);
     },
     pendingChainIds,

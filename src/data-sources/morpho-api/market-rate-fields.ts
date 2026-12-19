@@ -1,27 +1,15 @@
 import { supportsMorphoApi } from '@/config/dataSources';
 import { marketsRateFieldsQuery, MORPHO_MARKET_SELECTOR_LIMIT } from '@/graphql/morpho-api-queries';
 import type { SupportedNetworks } from '@/utils/networks';
-import type { Market } from '@/utils/types';
+import type { MarketRateEnrichment } from '@/utils/market-rate-enrichment';
 import { morphoGraphqlFetcher } from './fetchers';
-
-type MorphoRateFields = Pick<
-  Market['state'],
-  | 'apyAtTarget'
-  | 'rateAtTarget'
-  | 'dailySupplyApy'
-  | 'dailyBorrowApy'
-  | 'weeklySupplyApy'
-  | 'weeklyBorrowApy'
-  | 'monthlySupplyApy'
-  | 'monthlyBorrowApy'
->;
 
 type MarketsRateFieldsGraphQLResponse = {
   data?: {
     markets?: {
       items?: ({
         uniqueKey?: string;
-        state?: MorphoRateFields;
+        state?: MarketRateEnrichment;
       } | null)[];
       pageInfo?: {
         countTotal: number;
@@ -35,9 +23,7 @@ const MORPHO_RATE_FIELDS_TIMEOUT_MS = 20_000;
 
 const getMorphoRateFieldsKey = (network: SupportedNetworks, uniqueKey: string): string => `${network}:${uniqueKey.toLowerCase()}`;
 
-const toMorphoRateFields = (state: Partial<MorphoRateFields> | undefined): MorphoRateFields => ({
-  apyAtTarget: state?.apyAtTarget ?? 0,
-  rateAtTarget: state?.rateAtTarget ?? '0',
+const toMorphoRateFields = (state: Partial<MarketRateEnrichment> | undefined): MarketRateEnrichment => ({
   dailySupplyApy: state?.dailySupplyApy ?? null,
   dailyBorrowApy: state?.dailyBorrowApy ?? null,
   weeklySupplyApy: state?.weeklySupplyApy ?? null,
@@ -52,8 +38,8 @@ export const fetchMorphoMarketRateEnrichments = async (
   network: SupportedNetworks,
   ids: string[],
   signal?: AbortSignal,
-): Promise<Map<string, MorphoRateFields>> => {
-  const enrichments = new Map<string, MorphoRateFields>();
+): Promise<Map<string, MarketRateEnrichment>> => {
+  const enrichments = new Map<string, MarketRateEnrichment>();
   if (!supportsMorphoApi(network)) {
     return enrichments;
   }

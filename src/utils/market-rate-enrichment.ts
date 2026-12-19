@@ -48,8 +48,6 @@ export type RateEnrichmentMarketInput = Pick<Market, 'uniqueKey' | 'lltv' | 'irm
       | 'supplyAssetsUsd'
       | 'borrowAssetsUsd'
       | 'liquidityAssetsUsd'
-      | 'apyAtTarget'
-      | 'rateAtTarget'
     >
   >;
   morphoBlue: {
@@ -78,14 +76,7 @@ export type MarketWindowRatesMap = Map<string, MarketWindowRates>;
 
 export type MarketRateEnrichment = Pick<
   Market['state'],
-  | 'apyAtTarget'
-  | 'rateAtTarget'
-  | 'dailySupplyApy'
-  | 'dailyBorrowApy'
-  | 'weeklySupplyApy'
-  | 'weeklyBorrowApy'
-  | 'monthlySupplyApy'
-  | 'monthlyBorrowApy'
+  'dailySupplyApy' | 'dailyBorrowApy' | 'weeklySupplyApy' | 'weeklyBorrowApy' | 'monthlySupplyApy' | 'monthlyBorrowApy'
 >;
 
 export type MarketRateEnrichmentMap = Map<string, MarketRateEnrichment>;
@@ -109,20 +100,12 @@ export type HistoricalMarketBoundaryState = {
 };
 
 const buildEmptyEnrichment = (): MarketRateEnrichment => ({
-  apyAtTarget: 0,
-  rateAtTarget: '0',
   dailySupplyApy: null,
   dailyBorrowApy: null,
   weeklySupplyApy: null,
   weeklyBorrowApy: null,
   monthlySupplyApy: null,
   monthlyBorrowApy: null,
-});
-
-const buildBaseEnrichment = (market: RateEnrichmentMarketInput): MarketRateEnrichment => ({
-  ...buildEmptyEnrichment(),
-  apyAtTarget: market.state?.apyAtTarget ?? 0,
-  rateAtTarget: market.state?.rateAtTarget ?? '0',
 });
 
 const buildEmptyWindowRates = (windowSeconds: number[]): MarketWindowRates =>
@@ -648,7 +631,7 @@ export async function fetchMarketRateEnrichmentWithStatus(
     } else {
       chainMarkets.forEach((market) => {
         const key = getMarketRateEnrichmentKey(market.uniqueKey, chainId);
-        const morphoEnrichment = morphoEnrichmentsByKey.get(key) ?? buildBaseEnrichment(market);
+        const morphoEnrichment = morphoEnrichmentsByKey.get(key) ?? buildEmptyEnrichment();
         enrichments.set(key, morphoEnrichment);
       });
     }
@@ -687,7 +670,7 @@ export async function fetchMarketRateEnrichmentWithStatus(
           acc[window.supplyField] = windowRatesEntry?.supplyApy ?? null;
           acc[window.borrowField] = windowRatesEntry?.borrowApy ?? null;
           return acc;
-        }, buildBaseEnrichment(market));
+        }, buildEmptyEnrichment());
 
         enrichments.set(key, {
           ...enrichments.get(key),

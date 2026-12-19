@@ -20,25 +20,25 @@ const toSimplifiedCampaigns = (type: MarketRewardType, campaigns: Awaited<Return
     return simplified ? [simplified] : [];
   });
 
-export const useMerklCampaignsQuery = () => {
-  const enabled = useDeferredQueryEnable(true, true, 2000);
+type CampaignSnapshot = { campaigns: SimplifiedCampaign[]; incomplete: boolean };
+
+export const useMerklCampaignsQuery = (autoFetch = true) => {
+  const enabled = useDeferredQueryEnable(autoFetch, true, 2000);
   const query = useQuery({
     queryKey: ['merkl-campaigns'],
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ signal, client, queryKey }): Promise<CampaignSnapshot> => {
       const settledResults = await Promise.allSettled(CAMPAIGN_TYPES_TO_FETCH.map((type) => fetchActiveCampaigns({ type }, signal)));
 
       signal.throwIfAborted();
-      return settledResults.flatMap((result, index) => {
+      const previous = client.getQueryData<CampaignSnapshot>(queryKey);
+      const now = Math.floor(Date.now() / 1000);
+      const campaigns = settledResults.flatMap((result, index) => {
         const type = CAMPAIGN_TYPES_TO_FETCH[index];
-        if (!type) return [];
-
-        if (result.status === 'fulfilled') {
-          return toSimplifiedCampaigns(type, result.value);
-        }
-
+        if (result.status === 'fulfilled') return toSimplifiedCampaigns(type, result.value);
         console.warn(`Failed to fetch ${type} campaigns:`, result.reason);
-        return [];
+        return previous?.campaigns.filter((campaign) => campaign.type === type && campaign.endTimestamp > now) ?? [];
       });
+      return { campaigns, incomplete: settledResults.some((result) => result.status === 'rejected') };
     },
     staleTime: 5 * 60 * 1000,
     refetchInterval: 5 * 60 * 1000,
@@ -47,9 +47,9 @@ export const useMerklCampaignsQuery = () => {
   });
 
   return {
-    campaigns: query.data ?? [],
+    campaigns: query.data?.campaigns ?? [],
     loading: !enabled || query.isLoading,
-    error: query.error?.message ?? null,
+    error: query.error?.message ?? (query.data?.incomplete ? 'Some reward campaigns are unavailable.' : null),
     refetch: query.refetch,
   };
 };

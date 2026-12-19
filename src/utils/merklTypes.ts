@@ -70,6 +70,7 @@ export type MerklCampaignParams = {
   market?: string;
   duration?: number;
   blacklist?: string[];
+  hooks?: unknown[];
   loanToken?: string;
   whitelist?: string[];
   forwarders?: string[];
@@ -175,4 +176,5 @@ export type SimplifiedCampaign = {
   name?: string;
   opportunityIdentifier?: string;
   opportunityAction?: string;
+  hasEligibilityConditions?: boolean;
 };

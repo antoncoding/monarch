@@ -244,6 +244,9 @@ export type Market = {
 
     apyAtTarget: number;
     rateAtTarget: string;
+    // Current IRM target used for display. Simulations pair the stored target with timestamp.
+    projectedRateAtTarget?: string;
+    ratesAsOf?: number;
 
     // Daily, weekly and monthly APY averages (may be null for new markets)
     dailySupplyApy: number | null;

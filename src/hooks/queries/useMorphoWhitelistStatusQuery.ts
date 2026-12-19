@@ -1,8 +1,13 @@
 import { canRefreshPages, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
+import type { SupportedNetworks } from '@/utils/networks';
 import { MORPHO_API_SUPPORTED_NETWORKS } from '@/config/dataSources';
 import { useEffect, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { fetchListedMarkets, type MorphoWhitelistStatusRefresh } from '@/data-sources/morpho-api/market-whitelist-status';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  fetchListedMarkets,
+  fetchMarketListing,
+  type MorphoWhitelistStatusRefresh,
+} from '@/data-sources/morpho-api/market-whitelist-status';
 import { useAllMorphoVaultsQuery } from './useAllMorphoVaultsQuery';
 import { usePersistedApiResponse } from '@/hooks/usePersistedApiResponse';
 import { getMarketIdentityKey } from '@/utils/market-identity';
@@ -13,6 +18,27 @@ const EMPTY_LOOKUP = new Map<string, boolean>();
 const MORPHO_MARKET_METADATA_STALE_TIME = 5 * 60 * 1000;
 const MORPHO_MARKET_METADATA_CACHE_KEY = createPersistedApiResponseKey('morpho-market-listings:v2', []);
 export const MORPHO_MARKET_METADATA_QUERY_KEY = ['morpho-market-metadata'] as const;
+
+// A direct link to one market should never start a full directory refresh.
+export function useMarketListing(network: SupportedNetworks | undefined, marketId: string | undefined, enabled: boolean) {
+  const directory = useQueryClient().getQueryState<MorphoWhitelistStatusRefresh[]>(MORPHO_MARKET_METADATA_QUERY_KEY);
+  const id = marketId?.toLowerCase();
+  const savedListing = useMarketWhitelistFlags((state) => {
+    const flags = network && state.flagsByNetwork[String(network)];
+    return flags && id ? flags[getMarketIdentityKey(network, id)] === true : undefined;
+  });
+  return useQuery({
+    ...paginatedQueryOptions,
+    queryKey: ['market-listing', network, id],
+    queryFn: ({ signal }) => (network && id ? fetchMarketListing(network, id, signal) : null),
+    enabled: enabled && !!network && !!id,
+    staleTime: MORPHO_MARKET_METADATA_STALE_TIME,
+    initialData: () =>
+      directory?.data?.find((row) => row.network === network)?.statuses.some((row) => row.uniqueKey.toLowerCase() === id && row.listed),
+    initialDataUpdatedAt: directory?.dataUpdatedAt,
+    placeholderData: savedListing,
+  });
+}
 
 type UseMorphoWhitelistStatusQueryOptions = {
   enabled?: boolean;

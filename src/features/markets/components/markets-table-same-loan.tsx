@@ -32,6 +32,7 @@ import { convertApyToApr } from '@/utils/rateMath';
 import { type ERC20Token, type UnknownERC20Token, infoToKey } from '@/utils/tokens';
 import type { Market } from '@/utils/types';
 import { getTrustedVaultsForMarket } from '@/utils/vaults';
+import { APYCell } from './apy-breakdown-tooltip';
 import { MarketIdBadge } from './market-id-badge';
 import { MarketIdentity, MarketIdentityMode, MarketIdentityFocus } from './market-identity';
 import { MarketIndicators } from './market-indicators';
@@ -225,14 +226,7 @@ function MarketRow({
           className="z-50 py-1 text-center"
           style={{ minWidth: '100px' }}
         >
-          <div className="flex items-center justify-center">
-            <p className="text-sm">
-              {market.state.supplyApy
-                ? `${((isAprDisplay ? convertApyToApr(market.state.supplyApy) : market.state.supplyApy) * 100).toFixed(2)}`
-                : '—'}
-            </p>
-            {market.state.supplyApy && <span className="text-xs ml-0.5"> % </span>}
-          </div>
+          <APYCell market={market} />
         </td>
       )}
       {columnVisibility.borrowAPY && (
@@ -241,11 +235,10 @@ function MarketRow({
           className="z-50 py-1 text-center"
           style={{ minWidth: '100px' }}
         >
-          <p className="text-sm">
-            {market.state.borrowApy
-              ? `${((isAprDisplay ? convertApyToApr(market.state.borrowApy) : market.state.borrowApy) * 100).toFixed(2)}%`
-              : '—'}
-          </p>
+          <APYCell
+            market={market}
+            mode="borrow"
+          />
         </td>
       )}
       {columnVisibility.rateAtTarget && (

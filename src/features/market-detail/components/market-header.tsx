@@ -23,10 +23,11 @@ import { useBlacklistedMarkets } from '@/stores/useBlacklistedMarkets';
 import { BlacklistConfirmationModal } from '@/features/markets/components/blacklist-confirmation-modal';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { TokenIcon } from '@/components/shared/token-icon';
+import { RefetchIcon } from '@/components/ui/refetch-icon';
 import { Tooltip } from '@/components/ui/tooltip';
 import { TooltipContent } from '@/components/shared/tooltip-content';
 import { AddressIdentity } from '@/components/shared/address-identity';
-import { CampaignBadge } from '@/features/market-detail/components/campaign-badge';
+import { APYCell } from '@/features/markets/components/apy-breakdown-tooltip';
 import { OracleTypeInfo } from '@/features/markets/components/oracle/MarketOracle/OracleTypeInfo';
 import { useRateLabel } from '@/hooks/useRateLabel';
 import { useStyledToast } from '@/hooks/useStyledToast';
@@ -38,7 +39,6 @@ import {
   type MarketDiscoveryCategory,
 } from '@/features/markets/market-discovery';
 import { useMarketDiscoveryFlagsMap, type MarketDiscoveryFlag } from '@/hooks/queries/useMarketDiscoveryFlagsQuery';
-import { convertApyToApr } from '@/utils/rateMath';
 import { formatReadable } from '@/utils/balance';
 import { getIRMTitle } from '@/utils/morpho';
 import { getNetworkImg, getNetworkName, type SupportedNetworks } from '@/utils/networks';
@@ -405,6 +405,8 @@ type MarketHeaderProps = {
   onBorrowClick?: () => void;
   onRepayClick?: () => void;
   accrueInterest?: () => void;
+  onRefresh?: () => void;
+  isRefreshing?: boolean;
   isLoading?: boolean;
 };
 
@@ -499,13 +501,15 @@ export function MarketHeader({
   onBorrowClick = () => {},
   onRepayClick = () => {},
   accrueInterest = () => {},
+  onRefresh,
+  isRefreshing = false,
   isLoading = false,
 }: MarketHeaderProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [isBlacklistModalOpen, setIsBlacklistModalOpen] = useState(false);
   const { open: openModal } = useModal();
   const { short: rateLabel } = useRateLabel();
-  const { isAprDisplay, showDeveloperOptions } = useAppSettings();
+  const { showDeveloperOptions } = useAppSettings();
   const { starredMarkets, starMarket, unstarMarket } = useMarketPreferences();
   const { isCustomBlacklisted, addBlacklistedMarket } = useBlacklistedMarkets();
   const toast = useStyledToast();
@@ -567,19 +571,7 @@ export function MarketHeader({
     }
   };
 
-  const formatRate = (rate: number) => {
-    const displayRate = isAprDisplay ? convertApyToApr(rate) : rate;
-    return `${(displayRate * 100).toFixed(2)}%`;
-  };
-
   const formattedLltv = `${formatUnits(BigInt(market.lltv), 16)}%`;
-
-  const campaignBadgeProps = {
-    marketId: resolvedMarketId,
-    loanTokenAddress: market.loanAsset.address,
-    chainId: market.morphoBlue.chain.id,
-    whitelisted: market.whitelisted,
-  };
 
   // Filter warnings by category
   const assetWarnings = allWarnings.filter((w) => w.category === WarningCategory.asset);
@@ -709,21 +701,21 @@ export function MarketHeader({
             <div className="hidden lg:flex items-center gap-6 border-r border-border pr-6">
               <div>
                 <p className="text-xs uppercase tracking-wider text-secondary">Supply {rateLabel}</p>
-                <div className="flex items-center gap-2">
-                  <p className="tabular-nums text-lg">{formatRate(market.state.supplyApy)}</p>
-                  <CampaignBadge
-                    {...campaignBadgeProps}
-                    filterType="supply"
+                <div className="tabular-nums text-lg">
+                  <APYCell
+                    showCampaignDetails
+                    market={market}
+                    mode="supply"
                   />
                 </div>
               </div>
               <div>
                 <p className="text-xs uppercase tracking-wider text-secondary">Borrow {rateLabel}</p>
-                <div className="flex items-center gap-2">
-                  <p className="tabular-nums text-lg">{formatRate(market.state.borrowApy)}</p>
-                  <CampaignBadge
-                    {...campaignBadgeProps}
-                    filterType="borrow"
+                <div className="tabular-nums text-lg">
+                  <APYCell
+                    showCampaignDetails
+                    market={market}
+                    mode="borrow"
                   />
                 </div>
               </div>
@@ -755,6 +747,19 @@ export function MarketHeader({
                 onRepayClick={onRepayClick}
                 onLeverageClick={handleOpenLeverage}
               />
+
+              <Tooltip content="Refresh market rates">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8"
+                  aria-label="Refresh market"
+                  onClick={onRefresh}
+                  disabled={isRefreshing}
+                >
+                  <RefetchIcon isLoading={isRefreshing} />
+                </Button>
+              </Tooltip>
 
               {/* Advanced Options Dropdown */}
               <DropdownMenu>
@@ -807,21 +812,21 @@ export function MarketHeader({
         <div className="mt-4 grid grid-cols-3 gap-4 border-t border-border pt-4 lg:hidden">
           <div>
             <p className="text-xs text-secondary">Supply {rateLabel}</p>
-            <div className="flex items-center gap-1">
-              <p className="tabular-nums">{formatRate(market.state.supplyApy)}</p>
-              <CampaignBadge
-                {...campaignBadgeProps}
-                filterType="supply"
+            <div className="tabular-nums">
+              <APYCell
+                showCampaignDetails
+                market={market}
+                mode="supply"
               />
             </div>
           </div>
           <div>
             <p className="text-xs text-secondary">Borrow {rateLabel}</p>
-            <div className="flex items-center gap-1">
-              <p className="tabular-nums">{formatRate(market.state.borrowApy)}</p>
-              <CampaignBadge
-                {...campaignBadgeProps}
-                filterType="borrow"
+            <div className="tabular-nums">
+              <APYCell
+                showCampaignDetails
+                market={market}
+                mode="borrow"
               />
             </div>
           </div>

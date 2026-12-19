@@ -81,7 +81,10 @@ function CampaignRow({ campaign }: { campaign: SimplifiedCampaign }) {
             {rewardSign}
             {campaign.apr.toFixed(2)}% APR
           </span>
-          <span className="block text-[11px] text-secondary">{rateLabel}</span>
+          <span className="block text-[11px] text-secondary">
+            {rateLabel}
+            {campaign.hasEligibilityConditions ? ' · Eligibility rules apply' : ''}
+          </span>
         </div>
       </div>
 
@@ -131,7 +134,7 @@ export function CampaignModal({ isOpen, onClose, campaigns }: CampaignModalProps
     >
       <ModalHeader
         title={isBorrowOnly ? 'Active Borrow Incentives' : 'Active Reward Campaigns'}
-        description={isBorrowOnly ? 'Borrower incentives reduce the displayed borrow cost.' : 'Live Merkl incentives for this market.'}
+        description={isBorrowOnly ? 'Eligible borrowers can earn these incentives.' : 'Live Merkl incentives for this market.'}
         mainIcon={<ExternalLinkIcon className="h-5 w-5" />}
         onClose={onClose}
       />

@@ -41,26 +41,6 @@ const projectAdaptiveRates = ({ utilization, rateAtTarget, elapsedSeconds }: Pro
 
 export const projectBorrowApy = (input: ProjectionState & { elapsedSeconds: number }): number => projectAdaptiveRates(input).borrowApy;
 
-export function getCurrentAdaptiveRates({
-  utilization,
-  storedRateAtTarget,
-  lastUpdateTimestamp,
-  currentTimestamp,
-}: {
-  utilization: number;
-  storedRateAtTarget: bigint;
-  lastUpdateTimestamp: number;
-  currentTimestamp: number;
-}): { borrowApy: number; rateAtTarget: bigint; rateAtTargetApy: number } {
-  const elapsedSeconds = Math.max(0, currentTimestamp - lastUpdateTimestamp);
-  const projected = AdaptiveCurveIrmLib.getBorrowRate(toUtilizationWad(utilization), storedRateAtTarget, BigInt(elapsedSeconds));
-  return {
-    borrowApy: MarketUtils.rateToApy(projected.endBorrowRate),
-    rateAtTarget: projected.endRateAtTarget,
-    rateAtTargetApy: MarketUtils.rateToApy(projected.endRateAtTarget),
-  };
-}
-
 export function buildBorrowRateProjection({
   utilization,
   rateAtTarget,
