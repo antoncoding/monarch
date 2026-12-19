@@ -170,14 +170,10 @@ export function APYCell({ market, mode = 'supply', showCampaignDetails = false }
   const fullRate = getFullRate(baseRate, extraRewards, mode);
   const showRewardsInline = showFullRewardAPY && hasModeRewards;
   const displayRate = showRewardsInline ? fullRate : baseRate;
-  const conditional = showRewardsInline && relevantCampaigns.some((campaign) => campaign.hasEligibilityConditions);
 
   const rateDisplay = (
     <span className="inline-flex items-center gap-1">
-      <span>
-        {conditional && (mode === 'borrow' ? 'As low as ' : 'Up to ')}
-        {displayRate.toFixed(2)}%
-      </span>
+      <span>{displayRate.toFixed(2)}%</span>
       {hasModeRewards && (
         <RiSparklingFill
           className="h-3 w-3"
