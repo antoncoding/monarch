@@ -17,7 +17,7 @@ import {
   type TokenAddressInput,
   type TokenMetadataResolution,
 } from '@/utils/tokenMetadata';
-import type { Market, MarketWarning } from '@/utils/types';
+import type { Market, MarketWarning, TokenInfo } from '@/utils/types';
 import { UNRECOGNIZED_COLLATERAL, UNRECOGNIZED_LOAN } from '@/utils/warnings';
 import { checkMarketPage, monarchGraphqlFetcher } from './fetchers';
 
@@ -33,7 +33,8 @@ export type MonarchMarketRow = {
   totalBorrowAssets: string;
   totalSupplyShares: string;
   totalBorrowShares: string;
-  collateralAssets: string;
+  collateralAssets?: string;
+  accruedBadDebtAssets?: string;
   lastUpdate: string;
   fee: string;
   rateAtTarget: string;
@@ -51,6 +52,7 @@ type MapMonarchMarketRowsOptions = {
   recoverMissingTokens?: boolean;
   trustedTokens?: ERC20Token[];
   previousMarkets?: readonly Market[];
+  fallbackTokens?: () => Promise<TokenInfo[]>;
 };
 
 type MonarchMarketsResult = {
@@ -215,9 +217,12 @@ const mapMonarchMarketToMarket = (
     loanAsset: loanAsset.token,
     collateralAsset: collateralAsset.token,
     state: toMarketState(market),
-    realizedBadDebt: {
-      underlying: '0',
-    },
+    accruedBadDebtAssets:
+      market.accruedBadDebtAssets === undefined
+        ? undefined
+        : typeof market.accruedBadDebtAssets === 'string' && /^\d+$/.test(market.accruedBadDebtAssets)
+          ? market.accruedBadDebtAssets
+          : null,
     supplyingVaults: [],
     hasUSDPrice: false,
     warnings: toMarketWarnings(loanAsset.isRecognized, collateralAsset.isRecognized),
@@ -254,6 +259,18 @@ const mapMonarchMarketRows = async (
     trustedTokens: options.trustedTokens,
     signal: options.signal,
   });
+  // Only consult the page's metadata if Monarch could not identify a token.
+  if (
+    rows.length === 1 &&
+    options.fallbackTokens &&
+    tokens.some(({ address, chainId }) => !resolution.tokenInfos.has(infoToKey(address, chainId)))
+  ) {
+    for (const token of await options.fallbackTokens()) {
+      const key = infoToKey(token.address, rows[0].chainId);
+      if (!resolution.tokenInfos.has(key)) resolution.tokenInfos.set(key, { token, isRecognized: false });
+      resolution.unavailableTokenKeys.delete(key);
+    }
+  }
   // Only recover metadata for requested holdings/caps. Doing this for a whole
   // market directory would schedule reads for thousands of unknown assets.
   if (options.recoverMissingTokens) {
@@ -375,12 +392,11 @@ export const fetchMonarchMarkets = async (
   return { ...result, robinhoodRows: allRows.filter(({ chainId }) => chainId === SupportedNetworks.Robinhood) };
 };
 
-export const fetchMonarchMarket = async (
+export const fetchMonarchMarketRow = async (
   uniqueKey: string,
   network: SupportedNetworks,
-  customRpcUrls: CustomRpcUrls = {},
   signal?: AbortSignal,
-): Promise<Market | null> => {
+): Promise<MonarchMarketRow | null> => {
   const rows = await fetchMonarchMarketsPage(
     envioMarketByIdQuery,
     {
@@ -391,13 +407,21 @@ export const fetchMonarchMarket = async (
     signal,
   );
 
-  const {
-    markets: [market],
-  } = await mapMonarchMarketRows(rows, customRpcUrls, {
-    resolveUnknownTokens: true,
-    signal,
-  });
-  return market ?? null;
+  if (!rows.length) return null;
+  const [row] = rows;
+  if (rows.length !== 1 || row.chainId !== network || normalizeAddress(row.marketId) !== normalizeAddress(uniqueKey)) {
+    throw new Error('Unexpected Monarch market identity');
+  }
+  return row;
+};
+
+export const resolveMarketRow = async (
+  row: MonarchMarketRow,
+  customRpcUrls: CustomRpcUrls = {},
+  options: Pick<MapMonarchMarketRowsOptions, 'signal' | 'fallbackTokens'> = {},
+): Promise<Market | null> => {
+  const { markets } = await mapMonarchMarketRows([row], customRpcUrls, options);
+  return markets[0] ?? null;
 };
 
 /** Target only discovered position markets, sharing token metadata across the batch. */

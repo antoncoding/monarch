@@ -124,6 +124,7 @@ export function applyMarketUsdEnrichment({
     }
 
     if (
+      nextState.collateralAssets !== undefined &&
       collateralPrice !== undefined &&
       Number.isFinite(collateralPrice) &&
       shouldResolveUsdValue(nextState.collateralAssetsUsd ?? null, nextState.collateralAssets, shouldReplaceEstimatedCollateralUsd)

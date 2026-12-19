@@ -172,6 +172,7 @@ const envioMarketSelection = `
   totalBorrowAssets
   totalSupplyShares
   totalBorrowShares
+  accruedBadDebtAssets
   collateralAssets
   lastUpdate
   fee

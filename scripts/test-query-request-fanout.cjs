@@ -232,11 +232,12 @@ test('rolling rates target only distinct requested markets in batches of at most
   const ids = Array.from({ length: 101 }, (_, i) => `0x${i.toString(16).padStart(64, '0')}`);
   const requests = [];
   t.mock.method(globalThis, 'fetch', async (_, init) => {
-    const { variables } = JSON.parse(init.body);
+    const { variables, query } = JSON.parse(init.body);
+    assert.doesNotMatch(query, /apyAtTarget|rateAtTarget/);
     requests.push(variables);
     const items = variables.where.selector_in.map(({ marketId }) => ({
       uniqueKey: marketId,
-      state: { dailySupplyApy: 0.04, weeklyBorrowApy: 0.05, monthlySupplyApy: 0 },
+      state: { dailySupplyApy: 0.04, weeklyBorrowApy: 0.05, monthlySupplyApy: 0, apyAtTarget: 0, rateAtTarget: '0' },
     }));
     return Response.json({ data: { markets: { items, pageInfo: { countTotal: items.length } } } });
   });
@@ -251,6 +252,8 @@ test('rolling rates target only distinct requested markets in batches of at most
   );
   assert.equal(result.size, ids.length);
   assert.equal(result.get(`1:${ids[0]}`).monthlySupplyApy, 0);
+  assert.equal('apyAtTarget' in result.get(`1:${ids[0]}`), false);
+  assert.equal('rateAtTarget' in result.get(`1:${ids[0]}`), false);
   assert.equal((await fetchMorphoMarketRateEnrichments(1, [])).size, 0);
   assert.equal((await fetchMorphoMarketRateEnrichments(42793, ids)).size, 0);
   assert.equal(requests.length, 2);
@@ -1132,6 +1135,28 @@ const marketHints = [1, 8453].map((chainId) => ({
   },
 }));
 
+test('a cached portfolio uses a newer list quote for the same chain without reading balances again', (t) => {
+  const { client, render, query } = observe(t, () =>
+    useUserPositions(userAddress, false, undefined, { marketHints, sourceMarketKeysProvided: true }),
+  );
+  render();
+  const positions = marketHints.map(({ market }) => ({
+    market: { ...market, state: { borrowApy: 0.04, ratesAsOf: 100 } },
+    state: { borrowAssets: '12' },
+  }));
+  client.setQueryData(query('enhanced-positions').queryKey, { positions, incomplete: false });
+  const baseMarket = positions[1].market;
+  client.setQueryData(['markets', 'cached'], { markets: [{ ...baseMarket, state: { borrowApy: 0.08, ratesAsOf: 110 } }] });
+  const request = t.mock.method(globalThis, 'fetch', () => assert.fail('cached rate lookup started a request'));
+  const result = render().data;
+  assert.deepEqual(
+    result.map((position) => position.market.state.borrowApy),
+    [0.04, 0.08],
+  );
+  assert.equal(result[1].state.borrowAssets, '12');
+  assert.equal(request.mock.callCount(), 0);
+});
+
 test('a partial refresh retains the previous multi-chain portfolio while a confirmed exit removes the row', async (t) => {
   const { render, query } = observe(t, () =>
     useUserPositions(userAddress, false, undefined, { marketHints, sourceMarketKeysProvided: true }),
@@ -2001,18 +2026,18 @@ test('a reward refresh inside the cache lifetime preserves a failed campaign typ
   assert.equal(read.mock.callCount(), 12);
 });
 
-test('a multi-source market detail refresh distinguishes Morpho absence from an unavailable market state', async (t) => {
-  const { fetchMorphoMarket } = require('../src/data-sources/morpho-api/market');
-  let mainnet = { data: { marketByUniqueKey: null } };
+test('a multi-source market detail refresh distinguishes Morpho absence from unavailable market metadata', async (t) => {
+  const { fetchMorphoMarketMetadata } = require('../src/data-sources/morpho-api/market');
+  let mainnet = { data: { marketById: null } };
   t.mock.method(globalThis, 'fetch', async (_, init) =>
     Response.json(JSON.parse(init.body).variables.chainId === 1 ? mainnet : { data: {} }),
   );
-  assert.equal(await fetchMorphoMarket(id, 1), null);
-  await assert.rejects(fetchMorphoMarket(id, 8453), /state unavailable/);
+  assert.equal(await fetchMorphoMarketMetadata(id, 1), null);
+  await assert.rejects(fetchMorphoMarketMetadata(id, 8453), { name: 'ZodError' });
   mainnet = { errors: [{ status: 'NOT_FOUND' }] };
-  assert.equal(await fetchMorphoMarket(id, 1), null);
+  assert.equal(await fetchMorphoMarketMetadata(id, 1), null);
   mainnet.errors.push({ status: 'INTERNAL_SERVER_ERROR' });
-  await assert.rejects(fetchMorphoMarket(id, 1), /INTERNAL_SERVER_ERROR/);
+  await assert.rejects(fetchMorphoMarketMetadata(id, 1), /INTERNAL_SERVER_ERROR/);
 });
 
 test('manual Markets refresh still requests one fresh registry when an optional listing previously failed', async (t) => {

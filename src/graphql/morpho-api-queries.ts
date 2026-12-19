@@ -1,87 +1,3 @@
-const commonMarketFields = `
-lltv
-uniqueKey: marketId
-irmAddress
-oracle {
-  address
-}
-morphoBlue {
-  address
-  chain {
-    id
-  }
-}
-loanAsset {
-  id
-  address
-  symbol
-  name
-  decimals
-}
-collateralAsset {
-  id
-  address
-  symbol
-  name
-  decimals
-}
-state {
-  borrowAssets
-  supplyAssets
-  borrowAssetsUsd
-  supplyAssetsUsd
-  borrowShares
-  supplyShares
-  liquidityAssets
-  liquidityAssetsUsd
-  collateralAssets
-  collateralAssetsUsd
-  utilization
-  supplyApy
-  borrowApy
-  fee
-  timestamp
-  apyAtTarget
-  rateAtTarget
-  dailySupplyApy
-  dailyBorrowApy
-  weeklySupplyApy
-  weeklyBorrowApy
-  monthlySupplyApy
-  monthlyBorrowApy
-}
-warnings {
-  type
-  level
-  __typename
-}
-
-realizedBadDebt {
-  underlying
-  usd
-}
-badDebt {
-  underlying
-  usd
-}
-
-supplyingVaults {
-  address
-}
-`;
-
-export const marketFragment = `
-  fragment MarketFields on Market {
-    ${commonMarketFields}
-  }
-`;
-
-export const marketsFragment = `
-  fragment MarketFields on Market {
-    ${commonMarketFields}
-  }
-`;
-
 // Morpho caps selector_in separately from unfiltered pagination.
 export const MORPHO_MARKET_SELECTOR_LIMIT = 100;
 
@@ -122,9 +38,6 @@ export const marketsQuery = `
       symbol
       name
       decimals
-    }
-    realizedBadDebt {
-      underlying
     }
     supplyingVaults {
       address
@@ -182,13 +95,18 @@ export const marketsRateFieldsQuery = `
   }
 `;
 
-export const marketDetailQuery = `
-  query getMarketDetail($uniqueKey: String!, $chainId: Int!) {
-    marketByUniqueKey: marketById(marketId: $uniqueKey, chainId: $chainId) {
-      ...MarketFields
+// Keep optional metadata off the 30-second market state refresh.
+export const marketMetadataQuery = `
+  query getMarketMetadata($uniqueKey: String!, $chainId: Int!) {
+    marketById(marketId: $uniqueKey, chainId: $chainId) {
+      marketId
+      morphoBlue { chain { id } }
+      loanAsset { id address name symbol decimals price(maxLag: 24) { usd } }
+      collateralAsset { id address name symbol decimals price(maxLag: 24) { usd } }
+      warnings { type level __typename }
+      supplyingVaults { address }
     }
   }
-  ${marketFragment}
 `;
 
 export const marketHistoricalDataQuery = `

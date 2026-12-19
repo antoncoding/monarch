@@ -13,10 +13,11 @@ function formatUsd(value: number, maximumFractionDigits: number): string {
 }
 
 export function deriveAssetPriceUsd(
-  totalAssets: bigint | string,
+  totalAssets: bigint | string | undefined,
   totalAssetsUsd: number | null | undefined,
   assetDecimals: number,
 ): number | null {
+  if (totalAssets === undefined) return null;
   let parsedTotalAssets: bigint;
   try {
     parsedTotalAssets = BigInt(totalAssets);

@@ -97,6 +97,8 @@ function MarketContent() {
     isFetching: isFetchingMarket,
     error: marketError,
     refetch: refetchMarket,
+    checkingRisk,
+    retryRisk,
   } = useMarketData(marketKey, network);
 
   const showRewards = useAppSettings((state) => state.showFullRewardAPY);
@@ -455,6 +457,8 @@ function MarketContent() {
           userPosition={userPosition}
           oraclePrice={formattedOraclePrice}
           allWarnings={allWarnings}
+          checkingRisk={checkingRisk}
+          retryRisk={retryRisk}
           onSupplyClick={handleSupplyClick}
           onWithdrawClick={handleWithdrawClick}
           onBorrowClick={handleBorrowClick}
