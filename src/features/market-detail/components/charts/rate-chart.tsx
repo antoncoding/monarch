@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Card } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
@@ -42,6 +42,7 @@ type RateChartProps = {
 };
 
 function RateChart({ marketId, chainId, market }: RateChartProps) {
+  const queryClient = useQueryClient();
   const selectedTimeframe = useMarketDetailChartState((s) => s.selectedTimeframe);
   const selectedTimeRange = useMarketDetailChartState((s) => s.selectedTimeRange);
   const setTimeframe = useMarketDetailChartState((s) => s.setTimeframe);
@@ -63,7 +64,13 @@ function RateChart({ marketId, chainId, market }: RateChartProps) {
     queryKey: [...marketWindowRatesKey(chainId, market.uniqueKey), realizedWindowSeconds, customRpcUrl ?? null],
     queryFn: async ({ signal }) => {
       if (ROLLING_RATE_WINDOW_SECONDS.includes(realizedWindowSeconds)) {
-        return fetchRollingMarketWindowRates(market, realizedWindowSeconds, customRpcUrl ? { [rateChainId]: customRpcUrl } : {}, signal);
+        return fetchRollingMarketWindowRates(
+          queryClient,
+          market,
+          realizedWindowSeconds,
+          customRpcUrl ? { [rateChainId]: customRpcUrl } : {},
+          signal,
+        );
       }
 
       const ratesByMarket = await fetchRealizedMarketWindowRates([market], [realizedWindowSeconds], {

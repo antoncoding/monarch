@@ -2055,10 +2055,30 @@ test('manual Markets refresh still requests one fresh registry when an optional 
 });
 
 test('detail refresh reloads only the active realized window and retains it during a provider failure', async (t) => {
-  const { fetchRollingMarketWindowRates, marketWindowRatesKey, refreshMarketWindowRates } = require('../src/utils/market-rate-enrichment');
+  const {
+    fetchRollingMarketWindowRates,
+    marketWindowRatesKey,
+    refreshMarketWindowRates,
+    updateCachedMarketWindows,
+  } = require('../src/utils/market-rate-enrichment');
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY } } });
   const key = marketWindowRatesKey(8453, id);
   const week = 7 * 86400;
+  const marketKey = `8453-${id}`;
+  const otherKey = '8453-other';
+  const batch = ['market-rate-enrichment', 8453, [marketKey, otherKey], null];
+  const oldRates = { weeklySupplyApy: 0.0625, weeklyBorrowApy: 0.073 };
+  client.setQueryData(
+    batch,
+    {
+      enrichments: new Map([
+        [marketKey, oldRates],
+        [otherKey, oldRates],
+      ]),
+      morphoRateFailedChainIds: new Set(),
+    },
+    { updatedAt: 1000 },
+  );
   const active = [...key, week, null];
   const inactive = [...key, 86400, null];
   const other = [...marketWindowRatesKey(1, id), week, null];
@@ -2077,7 +2097,7 @@ test('detail refresh reloads only the active realized window and retains it duri
   });
   const unsubscribe = new QueryObserver(client, {
     queryKey: active,
-    queryFn: ({ signal }) => fetchRollingMarketWindowRates(market, week, {}, signal),
+    queryFn: ({ signal }) => fetchRollingMarketWindowRates(client, market, week, {}, signal),
   }).subscribe(() => {});
   t.after(() => {
     unsubscribe();
@@ -2088,8 +2108,14 @@ test('detail refresh reloads only the active realized window and retains it duri
   assert.equal(client.getQueryData(active).supplyApy, 0.0925);
   assert.equal(client.getQueryState(inactive).isInvalidated, true);
   assert.equal(client.getQueryState(other).isInvalidated, false);
+  assert.equal(client.getQueryData(batch).enrichments.get(marketKey).weeklySupplyApy, 0.0925);
+  assert.equal(client.getQueryData(batch).enrichments.get(otherKey), oldRates);
+  assert.equal(client.getQueryState(batch).dataUpdatedAt, 1000);
   failed = true;
   await assert.rejects(refreshMarketWindowRates(client, 8453, id), /Historical rates unavailable/);
   assert.equal(fetch.mock.callCount(), 2);
   assert.equal(client.getQueryData(active).supplyApy, 0.0925);
+  updateCachedMarketWindows(client, 8453, undefined, new Map([[marketKey, oldRates]]));
+  assert.equal(client.getQueryData(active).supplyApy, 0.0625);
+  assert.equal(fetch.mock.callCount(), 2);
 });

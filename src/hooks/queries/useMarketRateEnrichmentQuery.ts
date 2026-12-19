@@ -1,10 +1,11 @@
 import { canRefreshPages, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { useMemo } from 'react';
-import { useQueries } from '@tanstack/react-query';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useCustomRpcContext } from '@/components/providers/CustomRpcProvider';
 import {
   fetchMarketRateEnrichmentWithStatus,
   getMarketRateEnrichmentKey,
+  updateCachedMarketWindows,
   type MarketRateEnrichmentMap,
 } from '@/utils/market-rate-enrichment';
 import type { SupportedNetworks } from '@/utils/networks';
@@ -16,6 +17,7 @@ const EMPTY_FAILED_CHAIN_IDS = new Set<number>();
 const EMPTY_MARKETS_BY_CHAIN: [SupportedNetworks, Market[]][] = [];
 
 export const useMarketRateEnrichmentQuery = (markets: Market[], enabled = true) => {
+  const queryClient = useQueryClient();
   const { customRpcUrls } = useCustomRpcContext();
   const marketsByChain = useMemo(() => {
     if (markets.length === 0) {
@@ -46,6 +48,8 @@ export const useMarketRateEnrichmentQuery = (markets: Market[], enabled = true) 
           if (result.morphoRateFailedChainIds.has(chainId) && !result.enrichments.size) {
             throw new Error(`Rolling rates unavailable for chain ${chainId}`);
           }
+          signal.throwIfAborted();
+          updateCachedMarketWindows(queryClient, chainId, customRpcUrl, result.enrichments);
           return result;
         },
         ...paginatedQueryOptions,

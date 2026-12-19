@@ -697,7 +697,30 @@ export function refreshMarketWindowRates(client: QueryClient, chainId: number, m
   );
 }
 
+// A table request already contains all three rolling windows. Update any existing
+// detail observations for those markets without issuing a second provider read.
+export function updateCachedMarketWindows(
+  client: QueryClient,
+  chainId: number,
+  customRpcUrl: string | undefined,
+  entries: MarketRateEnrichmentMap,
+) {
+  for (const query of client.getQueryCache().findAll({ queryKey: ['market-realized-window-rates', chainId] })) {
+    const [, , marketId, window, rpc] = query.queryKey;
+    if (
+      typeof marketId !== 'string' ||
+      typeof window !== 'number' ||
+      !ROLLING_RATE_WINDOW_SECONDS.includes(window) ||
+      rpc !== (customRpcUrl ?? null)
+    )
+      continue;
+    const entry = entries.get(getMarketRateEnrichmentKey(marketId, chainId));
+    if (entry && query.state.data !== undefined) client.setQueryData(query.queryKey, getWindowRatesFromEnrichment(entry, window));
+  }
+}
+
 export async function fetchRollingMarketWindowRates(
+  client: QueryClient,
   market: RateEnrichmentMarketInput,
   windowSeconds: number,
   customRpcUrls: CustomRpcUrls,
@@ -705,7 +728,22 @@ export async function fetchRollingMarketWindowRates(
 ): Promise<WindowRealizedRates> {
   const chainId = market.morphoBlue.chain.id as SupportedNetworks;
   const { enrichments, morphoRateFailedChainIds } = await fetchMarketRateEnrichmentWithStatus([market], customRpcUrls, signal);
+  signal?.throwIfAborted();
   const entry = enrichments.get(getMarketRateEnrichmentKey(market.uniqueKey, chainId));
   if (!entry && morphoRateFailedChainIds.has(chainId)) throw new Error('Historical rates unavailable');
+  if (entry) {
+    const key = getMarketRateEnrichmentKey(market.uniqueKey, chainId);
+    // Patch only this row. Other markets in the cached batch keep their original expiry.
+    for (const query of client.getQueryCache().findAll({ queryKey: ['market-rate-enrichment', chainId] })) {
+      if (query.queryKey[3] !== (customRpcUrls[chainId] ?? null) || query.state.status !== 'success' || query.state.isInvalidated) continue;
+      const cached = query.state.data as MarketRateEnrichmentResult;
+      if (!cached.enrichments.has(key)) continue;
+      client.setQueryData(
+        query.queryKey,
+        { ...cached, enrichments: new Map(cached.enrichments).set(key, entry) },
+        { updatedAt: query.state.dataUpdatedAt },
+      );
+    }
+  }
   return getWindowRatesFromEnrichment(entry, windowSeconds);
 }
