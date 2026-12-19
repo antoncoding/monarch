@@ -1,5 +1,6 @@
-import type React from 'react';
+import { useState, type ReactNode } from 'react';
 import { RiSparklingFill } from 'react-icons/ri';
+import { CampaignModal } from '@/features/market-detail/components/campaign-modal';
 import { Tooltip } from '@/components/ui/tooltip';
 import { TokenIcon } from '@/components/shared/token-icon';
 import { useMarketCampaigns } from '@/hooks/useMarketCampaigns';
@@ -15,11 +16,12 @@ type RateMode = 'supply' | 'borrow';
 type APYBreakdownTooltipProps = {
   baseAPY: number;
   activeCampaigns: SimplifiedCampaign[];
-  children: React.ReactNode;
+  children: ReactNode;
   mode?: RateMode;
 };
 
 type APYCellProps = {
+  showCampaignDetails?: boolean;
   market: Market;
   mode?: RateMode;
 };
@@ -121,6 +123,7 @@ export function APYBreakdownTooltip({ baseAPY, activeCampaigns, children, mode =
           <div className="flex items-center justify-between text-xs">
             <span>
               Net {modeLabel} {rateLabel}
+              {activeCampaigns.some((campaign) => campaign.hasEligibilityConditions) ? ' if eligible' : ''}
             </span>
             <span className="ml-6">{totalRate.toFixed(2)}%</span>
           </div>
@@ -139,7 +142,8 @@ export function APYBreakdownTooltip({ baseAPY, activeCampaigns, children, mode =
   );
 }
 
-export function APYCell({ market, mode = 'supply' }: APYCellProps) {
+export function APYCell({ market, mode = 'supply', showCampaignDetails = false }: APYCellProps) {
+  const [campaignsOpen, setCampaignsOpen] = useState(false);
   const { showFullRewardAPY, isAprDisplay } = useAppSettings();
   const { activeCampaigns } = useMarketCampaigns({
     marketId: market.uniqueKey,
@@ -149,6 +153,7 @@ export function APYCell({ market, mode = 'supply' }: APYCellProps) {
   });
 
   const baseApyDecimal = mode === 'borrow' ? market.state.borrowApy : market.state.supplyApy;
+  if (baseApyDecimal == null) return '—';
   const baseAPY = baseApyDecimal * 100;
   const relevantCampaigns = filterCampaignsByMode(activeCampaigns, mode);
   const hasModeRewards = relevantCampaigns.length > 0;
@@ -169,7 +174,7 @@ export function APYCell({ market, mode = 'supply' }: APYCellProps) {
   const rateDisplay = (
     <span className="inline-flex items-center gap-1">
       <span>{displayRate.toFixed(2)}%</span>
-      {showRewardsInline && (
+      {hasModeRewards && (
         <RiSparklingFill
           className="h-3 w-3"
           color={MONARCH_PRIMARY}
@@ -181,19 +186,29 @@ export function APYCell({ market, mode = 'supply' }: APYCellProps) {
   if (hasModeRewards) {
     const modeLabel = mode === 'borrow' ? 'borrow' : 'supply';
     return (
-      <APYBreakdownTooltip
-        baseAPY={baseAPY}
-        activeCampaigns={relevantCampaigns}
-        mode={mode}
-      >
-        <button
-          type="button"
-          className="inline-flex cursor-help items-center rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70"
-          aria-label={`Show ${modeLabel} rate breakdown`}
+      <>
+        <APYBreakdownTooltip
+          baseAPY={baseAPY}
+          activeCampaigns={relevantCampaigns}
+          mode={mode}
         >
-          {rateDisplay}
-        </button>
-      </APYBreakdownTooltip>
+          <button
+            type="button"
+            onClick={showCampaignDetails ? () => setCampaignsOpen(true) : undefined}
+            className="inline-flex cursor-pointer items-center rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70"
+            aria-label={showCampaignDetails ? `View ${modeLabel} reward campaigns` : `Show ${modeLabel} rate breakdown`}
+          >
+            {rateDisplay}
+          </button>
+        </APYBreakdownTooltip>
+        {campaignsOpen && (
+          <CampaignModal
+            isOpen
+            onClose={() => setCampaignsOpen(false)}
+            campaigns={relevantCampaigns}
+          />
+        )}
+      </>
     );
   }
 

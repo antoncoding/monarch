@@ -16,6 +16,18 @@ export type MorphoWhitelistStatusRefresh = {
 
 const listing = z.object({ chain_id: z.number().int(), market_id: z.string().regex(/^0x[0-9a-f]{64}$/i) });
 
+export async function fetchMarketListing(chainId: SupportedNetworks, marketId: string, signal?: AbortSignal) {
+  if (!supportsMorphoApiChainId(chainId)) throw new Error('Unsupported listing network');
+  const id = marketId.toLowerCase();
+  const rows = await fetchMorphoList('/v0/blue/markets', { listed: 'true', chain_id: String(chainId), market_id: id }, signal);
+  if (!rows.length) return false;
+  for (const item of rows) {
+    const row = listing.safeParse(item).data;
+    if (row?.chain_id === chainId && row.market_id.toLowerCase() === id) return true;
+  }
+  throw new Error('Unexpected Morpho market listing');
+}
+
 // Only a complete directory can establish that a market is absent. If a
 // supported chain has malformed rows, preserve its previous flags instead.
 export async function fetchListedMarkets(): Promise<MorphoWhitelistStatusRefresh[]> {

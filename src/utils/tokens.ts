@@ -672,12 +672,13 @@ const supportedTokens = [
     peg: TokenPeg.BTC,
   },
   {
-    symbol: 'lBTC',
+    symbol: 'LBTC',
     img: require('../imgs/tokens/lbtc.webp') as string,
     decimals: 8,
     networks: [
       { chain: mainnet, address: '0x8236a87084f8B84306f72007F36F2618A5634494' },
       { chain: base, address: '0xecAc9C5F704e954931349Da37F60E39f515c11c1' },
+      { chain: katana, address: '0xecAc9C5F704e954931349Da37F60E39f515c11c1' },
     ],
     peg: TokenPeg.BTC,
   },
@@ -1388,18 +1389,6 @@ const supportedTokens = [
       name: 'Agora',
     },
     peg: TokenPeg.USD,
-  },
-  {
-    symbol: 'LBTC',
-    img: require('../imgs/tokens/lbtc.webp') as string,
-    decimals: 8,
-    networks: [
-      {
-        address: '0xecAc9C5F704e954931349Da37F60E39f515c11c1',
-        chain: katana,
-      },
-    ],
-    peg: TokenPeg.BTC,
   },
   {
     symbol: 'KAT',

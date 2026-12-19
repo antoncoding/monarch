@@ -5,6 +5,9 @@ import { useMarketsQuery } from '@/hooks/queries/useMarketsQuery';
 import { useUsdEnrichedMarkets } from '@/hooks/useUsdEnrichedMarkets';
 import { getAssetBlacklistKey, getBlacklistedAssetKeys, useBlacklistedAssets } from '@/stores/useBlacklistedAssets';
 import { getBlacklistedMarketKeys, useBlacklistedMarkets } from '@/stores/useBlacklistedMarkets';
+import { useApiResponseCache } from '@/stores/useApiResponseCache';
+import { getMarketDetailCacheKey } from '@/utils/marketDetailCacheKey';
+import { applyNewerMarketRates } from '@/utils/market-spot-rates';
 import { useAppSettings } from '@/stores/useAppSettings';
 import { getMarketIdentityKey } from '@/utils/market-identity';
 import {
@@ -118,6 +121,7 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
   );
 
   // Process markets: blacklist filter + force-unwhitelisted overrides
+  const marketDetails = useApiResponseCache((state) => state.marketDetailsByKey);
   const processedData = useMemo(() => {
     if (!rawMarketsFromQuery) {
       return {
@@ -126,7 +130,8 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
       };
     }
 
-    const withMergedMorphoMetadata = rawMarketsFromQuery.map((market) => {
+    const withMergedMorphoMetadata = rawMarketsFromQuery.map((row) => {
+      const market = applyNewerMarketRates(row, marketDetails[getMarketDetailCacheKey(row.morphoBlue.chain.id, row.uniqueKey)]?.data);
       const marketIdentityKey = getMarketIdentityKey(market.morphoBlue.chain.id, market.uniqueKey);
       const cachedWhitelisted = whitelistLookup.get(marketIdentityKey);
       const nextWhitelisted = availableWhitelistChainIds.has(market.morphoBlue.chain.id) ? cachedWhitelisted === true : market.whitelisted;
@@ -187,6 +192,7 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
     };
   }, [
     rawMarketsFromQuery,
+    marketDetails,
     allBlacklistedMarketKeys,
     allBlacklistedAssetKeys,
     whitelistLookup,

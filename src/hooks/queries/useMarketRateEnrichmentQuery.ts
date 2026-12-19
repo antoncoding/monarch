@@ -1,10 +1,11 @@
 import { canRefreshPages, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { useMemo } from 'react';
-import { useQueries } from '@tanstack/react-query';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useCustomRpcContext } from '@/components/providers/CustomRpcProvider';
 import {
   fetchMarketRateEnrichmentWithStatus,
   getMarketRateEnrichmentKey,
+  updateCachedMarketWindows,
   type MarketRateEnrichmentMap,
 } from '@/utils/market-rate-enrichment';
 import type { SupportedNetworks } from '@/utils/networks';
@@ -16,6 +17,7 @@ const EMPTY_FAILED_CHAIN_IDS = new Set<number>();
 const EMPTY_MARKETS_BY_CHAIN: [SupportedNetworks, Market[]][] = [];
 
 export const useMarketRateEnrichmentQuery = (markets: Market[], enabled = true) => {
+  const queryClient = useQueryClient();
   const { customRpcUrls } = useCustomRpcContext();
   const marketsByChain = useMemo(() => {
     if (markets.length === 0) {
@@ -46,6 +48,8 @@ export const useMarketRateEnrichmentQuery = (markets: Market[], enabled = true) 
           if (result.morphoRateFailedChainIds.has(chainId) && !result.enrichments.size) {
             throw new Error(`Rolling rates unavailable for chain ${chainId}`);
           }
+          signal.throwIfAborted();
+          updateCachedMarketWindows(queryClient, chainId, customRpcUrl, result.enrichments);
           return result;
         },
         ...paginatedQueryOptions,
@@ -125,9 +129,14 @@ export const useMarketRateEnrichmentQuery = (markets: Market[], enabled = true) 
 
   return {
     data,
-    refetchFailed: async () => {
-      const failed = enrichmentQueries.filter((_, index) => morphoRateFailedChainIds.has(marketsByChain[index][0]));
-      const results = await Promise.all(failed.map((q) => q.refetch({ cancelRefetch: false })));
+    refetch: async () => {
+      if (!enabled) return true;
+      // Retry only affected chains during a partial outage. On a healthy table,
+      // refresh the same market batches already requested for the current view.
+      const targets = morphoRateFailedChainIds.size
+        ? enrichmentQueries.filter((_, index) => morphoRateFailedChainIds.has(marketsByChain[index][0]))
+        : enrichmentQueries;
+      const results = await Promise.all(targets.map((query) => query.refetch({ cancelRefetch: false })));
       return results.every((r) => r.isSuccess && !r.data.morphoRateFailedChainIds.size);
     },
     pendingChainIds,

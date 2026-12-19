@@ -2,6 +2,7 @@ import { supportsMorphoApi } from '@/config/dataSources';
 import { fetchMorphoMarketRateEnrichments, getMorphoMarketRateFieldsKey } from '@/data-sources/morpho-api/market-rate-fields';
 import { AdaptiveCurveIrmLib, MarketUtils, MathLib, SharesMath } from '@morpho-org/blue-sdk';
 import type { Address } from 'viem';
+import type { QueryClient } from '@tanstack/react-query';
 import { morphoIrmAbi } from '@/abis/morpho-irm';
 import type { CustomRpcUrls } from '@/stores/useCustomRpc';
 import { fetchBlocksWithTimestamps } from '@/utils/blockEstimation';
@@ -48,8 +49,6 @@ export type RateEnrichmentMarketInput = Pick<Market, 'uniqueKey' | 'lltv' | 'irm
       | 'supplyAssetsUsd'
       | 'borrowAssetsUsd'
       | 'liquidityAssetsUsd'
-      | 'apyAtTarget'
-      | 'rateAtTarget'
     >
   >;
   morphoBlue: {
@@ -78,14 +77,7 @@ export type MarketWindowRatesMap = Map<string, MarketWindowRates>;
 
 export type MarketRateEnrichment = Pick<
   Market['state'],
-  | 'apyAtTarget'
-  | 'rateAtTarget'
-  | 'dailySupplyApy'
-  | 'dailyBorrowApy'
-  | 'weeklySupplyApy'
-  | 'weeklyBorrowApy'
-  | 'monthlySupplyApy'
-  | 'monthlyBorrowApy'
+  'dailySupplyApy' | 'dailyBorrowApy' | 'weeklySupplyApy' | 'weeklyBorrowApy' | 'monthlySupplyApy' | 'monthlyBorrowApy'
 >;
 
 export type MarketRateEnrichmentMap = Map<string, MarketRateEnrichment>;
@@ -109,20 +101,12 @@ export type HistoricalMarketBoundaryState = {
 };
 
 const buildEmptyEnrichment = (): MarketRateEnrichment => ({
-  apyAtTarget: 0,
-  rateAtTarget: '0',
   dailySupplyApy: null,
   dailyBorrowApy: null,
   weeklySupplyApy: null,
   weeklyBorrowApy: null,
   monthlySupplyApy: null,
   monthlyBorrowApy: null,
-});
-
-const buildBaseEnrichment = (market: RateEnrichmentMarketInput): MarketRateEnrichment => ({
-  ...buildEmptyEnrichment(),
-  apyAtTarget: market.state?.apyAtTarget ?? 0,
-  rateAtTarget: market.state?.rateAtTarget ?? '0',
 });
 
 const buildEmptyWindowRates = (windowSeconds: number[]): MarketWindowRates =>
@@ -648,7 +632,7 @@ export async function fetchMarketRateEnrichmentWithStatus(
     } else {
       chainMarkets.forEach((market) => {
         const key = getMarketRateEnrichmentKey(market.uniqueKey, chainId);
-        const morphoEnrichment = morphoEnrichmentsByKey.get(key) ?? buildBaseEnrichment(market);
+        const morphoEnrichment = morphoEnrichmentsByKey.get(key) ?? buildEmptyEnrichment();
         enrichments.set(key, morphoEnrichment);
       });
     }
@@ -687,7 +671,7 @@ export async function fetchMarketRateEnrichmentWithStatus(
           acc[window.supplyField] = windowRatesEntry?.supplyApy ?? null;
           acc[window.borrowField] = windowRatesEntry?.borrowApy ?? null;
           return acc;
-        }, buildBaseEnrichment(market));
+        }, buildEmptyEnrichment());
 
         enrichments.set(key, {
           ...enrichments.get(key),
@@ -703,9 +687,63 @@ export async function fetchMarketRateEnrichmentWithStatus(
   };
 }
 
-export async function fetchMarketRateEnrichment(
-  markets: RateEnrichmentMarketInput[],
-  customRpcUrls: CustomRpcUrls = {},
-): Promise<MarketRateEnrichmentMap> {
-  return (await fetchMarketRateEnrichmentWithStatus(markets, customRpcUrls)).enrichments;
+export const marketWindowRatesKey = (chainId: number, marketId: string) =>
+  ['market-realized-window-rates', chainId, marketId.toLowerCase()] as const;
+
+export function refreshMarketWindowRates(client: QueryClient, chainId: number, marketId: string) {
+  return client.invalidateQueries(
+    { queryKey: marketWindowRatesKey(chainId, marketId), refetchType: 'active' },
+    { cancelRefetch: false, throwOnError: true },
+  );
+}
+
+// A table request already contains all three rolling windows. Update any existing
+// detail observations for those markets without issuing a second provider read.
+export function updateCachedMarketWindows(
+  client: QueryClient,
+  chainId: number,
+  customRpcUrl: string | undefined,
+  entries: MarketRateEnrichmentMap,
+) {
+  for (const query of client.getQueryCache().findAll({ queryKey: ['market-realized-window-rates', chainId] })) {
+    const [, , marketId, window, rpc] = query.queryKey;
+    if (
+      typeof marketId !== 'string' ||
+      typeof window !== 'number' ||
+      !ROLLING_RATE_WINDOW_SECONDS.includes(window) ||
+      rpc !== (customRpcUrl ?? null)
+    )
+      continue;
+    const entry = entries.get(getMarketRateEnrichmentKey(marketId, chainId));
+    if (entry && query.state.data !== undefined) client.setQueryData(query.queryKey, getWindowRatesFromEnrichment(entry, window));
+  }
+}
+
+export async function fetchRollingMarketWindowRates(
+  client: QueryClient,
+  market: RateEnrichmentMarketInput,
+  windowSeconds: number,
+  customRpcUrls: CustomRpcUrls,
+  signal?: AbortSignal,
+): Promise<WindowRealizedRates> {
+  const chainId = market.morphoBlue.chain.id as SupportedNetworks;
+  const { enrichments, morphoRateFailedChainIds } = await fetchMarketRateEnrichmentWithStatus([market], customRpcUrls, signal);
+  signal?.throwIfAborted();
+  const entry = enrichments.get(getMarketRateEnrichmentKey(market.uniqueKey, chainId));
+  if (!entry && morphoRateFailedChainIds.has(chainId)) throw new Error('Historical rates unavailable');
+  if (entry) {
+    const key = getMarketRateEnrichmentKey(market.uniqueKey, chainId);
+    // Patch only this row. Other markets in the cached batch keep their original expiry.
+    for (const query of client.getQueryCache().findAll({ queryKey: ['market-rate-enrichment', chainId] })) {
+      if (query.queryKey[3] !== (customRpcUrls[chainId] ?? null) || query.state.status !== 'success' || query.state.isInvalidated) continue;
+      const cached = query.state.data as MarketRateEnrichmentResult;
+      if (!cached.enrichments.has(key)) continue;
+      client.setQueryData(
+        query.queryKey,
+        { ...cached, enrichments: new Map(cached.enrichments).set(key, entry) },
+        { updatedAt: query.state.dataUpdatedAt },
+      );
+    }
+  }
+  return getWindowRatesFromEnrichment(entry, windowSeconds);
 }

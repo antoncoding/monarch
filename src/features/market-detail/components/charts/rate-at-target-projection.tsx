@@ -17,7 +17,6 @@ import { formatUnits } from 'viem';
 import {
   buildBorrowRateProjection,
   estimateTimeToBorrowRate,
-  getCurrentAdaptiveRates,
   getTargetUtilizationDeltas,
   RATE_AT_TARGET_UTILIZATION,
   type TargetRateEstimate,
@@ -51,27 +50,17 @@ export function RateAtTargetProjection({ market }: RateAtTargetProjectionProps) 
   const [isEditingTarget, setIsEditingTarget] = useState(false);
   const [targetDraft, setTargetDraft] = useState('');
 
-  const storedRateAtTarget = useMemo(() => {
+  const currentRateAtTarget = useMemo(() => {
     try {
-      return BigInt(market.state.rateAtTarget);
+      return BigInt(market.state.projectedRateAtTarget ?? market.state.rateAtTarget);
     } catch {
       return 0n;
     }
-  }, [market.state.rateAtTarget]);
+  }, [market.state.projectedRateAtTarget, market.state.rateAtTarget]);
 
-  const currentRates = useMemo(
-    () =>
-      getCurrentAdaptiveRates({
-        utilization: market.state.utilization,
-        storedRateAtTarget,
-        lastUpdateTimestamp: market.state.timestamp,
-        currentTimestamp: projectionTimestamp,
-      }),
-    [market.state.timestamp, market.state.utilization, projectionTimestamp, storedRateAtTarget],
-  );
   const direction =
     market.state.utilization > RATE_AT_TARGET_UTILIZATION ? 1 : market.state.utilization < RATE_AT_TARGET_UTILIZATION ? -1 : 0;
-  const currentDisplayRate = toDisplayRateFromApy(currentRates.borrowApy, isAprDisplay);
+  const currentDisplayRate = toDisplayRateFromApy(market.state.borrowApy, isAprDisplay);
   const [desiredApy, setDesiredApy] = useState<number | null>(() =>
     toApyFromDisplayRate(Math.max(0, currentDisplayRate + direction * 0.01), isAprDisplay),
   );
@@ -80,7 +69,7 @@ export function RateAtTargetProjection({ market }: RateAtTargetProjectionProps) 
     () =>
       buildBorrowRateProjection({
         utilization: market.state.utilization,
-        rateAtTarget: currentRates.rateAtTarget,
+        rateAtTarget: currentRateAtTarget,
         startTimestamp: projectionTimestamp,
         horizonDays,
       }).map((point) => ({
@@ -88,7 +77,7 @@ export function RateAtTargetProjection({ market }: RateAtTargetProjectionProps) 
         projectedRate: toDisplayRateFromApy(point.borrowApy, isAprDisplay),
         projectedRateAt90: toDisplayRateFromApy(point.rateAtTargetApy, isAprDisplay),
       })),
-    [currentRates.rateAtTarget, horizonDays, isAprDisplay, market.state.utilization, projectionTimestamp],
+    [currentRateAtTarget, horizonDays, isAprDisplay, market.state.utilization, projectionTimestamp],
   );
   const projectedRate = projection.at(-1)?.projectedRate ?? 0;
   const desiredDisplayRate = desiredApy == null ? null : toDisplayRateFromApy(desiredApy, isAprDisplay);
@@ -98,10 +87,10 @@ export function RateAtTargetProjection({ market }: RateAtTargetProjectionProps) 
         ? ({ status: 'invalid' } as const)
         : estimateTimeToBorrowRate({
             utilization: market.state.utilization,
-            rateAtTarget: currentRates.rateAtTarget,
+            rateAtTarget: currentRateAtTarget,
             desiredApy,
           }),
-    [currentRates.rateAtTarget, desiredApy, market.state.utilization],
+    [currentRateAtTarget, desiredApy, market.state.utilization],
   );
   const projectionSeconds = horizonDays * SECONDS_PER_DAY;
   const chartData = useMemo(
@@ -142,14 +131,14 @@ export function RateAtTargetProjection({ market }: RateAtTargetProjectionProps) 
     closeTargetEditor();
   };
 
-  if (getIRMTitle(market.irmAddress) !== 'Adaptive Curve' || storedRateAtTarget <= 0n) return null;
+  if (getIRMTitle(market.irmAddress) !== 'Adaptive Curve' || currentRateAtTarget <= 0n) return null;
 
   return (
     <Card className="mt-6 overflow-hidden border border-border bg-surface shadow-sm">
       <div className="flex flex-col gap-4 border-b border-border/40 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-start gap-6 sm:gap-8">
           <div>
-            <p className="text-xs uppercase tracking-wider text-secondary">Current Borrow {rateLabel}</p>
+            <p className="text-xs uppercase tracking-wider text-secondary">Current Base Borrow {rateLabel}</p>
             <p className="mt-1 tabular-nums text-lg">{formatPercentage(currentDisplayRate)}</p>
           </div>
           <div>
@@ -350,7 +339,7 @@ export function RateAtTargetProjection({ market }: RateAtTargetProjectionProps) 
       <div className="grid gap-px border-t border-border/40 bg-border/40 sm:grid-cols-3">
         <div className="bg-surface px-6 py-3">
           <p className="text-xs uppercase tracking-wider text-secondary">Rate @ 90%</p>
-          <p className="mt-1 tabular-nums text-sm">{formatPercentage(toDisplayRateFromApy(currentRates.rateAtTargetApy, isAprDisplay))}</p>
+          <p className="mt-1 tabular-nums text-sm">{formatPercentage(toDisplayRateFromApy(market.state.apyAtTarget, isAprDisplay))}</p>
         </div>
         <div className="bg-surface px-6 py-3">
           <UiTooltip

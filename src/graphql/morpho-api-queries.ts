@@ -167,8 +167,6 @@ export const marketsRateFieldsQuery = `
       items {
         uniqueKey: marketId
         state {
-          apyAtTarget
-          rateAtTarget
           dailySupplyApy
           dailyBorrowApy
           weeklySupplyApy

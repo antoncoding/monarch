@@ -9,6 +9,7 @@ type ApiResponseCacheState = {
 
 type ApiResponseCacheActions = {
   clearCache: () => void;
+  removeMarketDetail: (key: string) => void;
   setMarketDetail: (key: string, data: Market) => void;
 };
 
@@ -35,6 +36,12 @@ export const useApiResponseCache = create<ApiResponseCacheStore>()(
         set(DEFAULT_STATE);
         void clearPersistedApiResponses();
       },
+      removeMarketDetail: (key) =>
+        set((state) => {
+          const marketDetailsByKey = { ...state.marketDetailsByKey };
+          delete marketDetailsByKey[key];
+          return { marketDetailsByKey };
+        }),
       setMarketDetail: (key, data) =>
         set((state) => ({
           marketDetailsByKey: trimCacheEntries(

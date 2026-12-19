@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Card } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
@@ -13,10 +13,10 @@ import { formatChartTime } from '@/utils/chart';
 import { useMarketHistoricalData } from '@/hooks/useMarketHistoricalData';
 import { TIMEFRAME_CONFIG, useMarketDetailChartState } from '@/stores/useMarketDetailChartState';
 import {
-  fetchMarketRateEnrichment,
+  fetchRollingMarketWindowRates,
   fetchRealizedMarketWindowRates,
   getMarketRateEnrichmentKey,
-  getWindowRatesFromEnrichment,
+  marketWindowRatesKey,
   ROLLING_RATE_WINDOW_SECONDS,
   type WindowRealizedRates,
 } from '@/utils/market-rate-enrichment';
@@ -42,6 +42,7 @@ type RateChartProps = {
 };
 
 function RateChart({ marketId, chainId, market }: RateChartProps) {
+  const queryClient = useQueryClient();
   const selectedTimeframe = useMarketDetailChartState((s) => s.selectedTimeframe);
   const selectedTimeRange = useMarketDetailChartState((s) => s.selectedTimeRange);
   const setTimeframe = useMarketDetailChartState((s) => s.setTimeframe);
@@ -60,13 +61,16 @@ function RateChart({ marketId, chainId, market }: RateChartProps) {
     isFetching,
   } = useMarketHistoricalData(marketId, chainId, selectedTimeRange, market, selectedTimeframe);
   const { data: realizedRates, isLoading: isRealizedRatesLoading } = useQuery<WindowRealizedRates>({
-    queryKey: ['market-realized-window-rates', chainId, market.uniqueKey, realizedWindowSeconds, customRpcUrl ?? null],
-    queryFn: async () => {
+    queryKey: [...marketWindowRatesKey(chainId, market.uniqueKey), realizedWindowSeconds, customRpcUrl ?? null],
+    queryFn: async ({ signal }) => {
       if (ROLLING_RATE_WINDOW_SECONDS.includes(realizedWindowSeconds)) {
-        const enrichments = await fetchMarketRateEnrichment([market], {
-          ...(customRpcUrl ? { [rateChainId]: customRpcUrl } : {}),
-        });
-        return getWindowRatesFromEnrichment(enrichments.get(getMarketRateEnrichmentKey(market.uniqueKey, chainId)), realizedWindowSeconds);
+        return fetchRollingMarketWindowRates(
+          queryClient,
+          market,
+          realizedWindowSeconds,
+          customRpcUrl ? { [rateChainId]: customRpcUrl } : {},
+          signal,
+        );
       }
 
       const ratesByMarket = await fetchRealizedMarketWindowRates([market], [realizedWindowSeconds], {
@@ -82,6 +86,7 @@ function RateChart({ marketId, chainId, market }: RateChartProps) {
     enabled: Boolean(market.uniqueKey && chainId && realizedWindowSeconds > 0),
     staleTime: 15 * 60 * 1000,
     gcTime: 30 * 60 * 1000,
+    retry: false,
     refetchOnWindowFocus: false,
   });
 
@@ -169,11 +174,11 @@ function RateChart({ marketId, chainId, market }: RateChartProps) {
         {/* Live Stats */}
         <div className="flex flex-wrap items-center gap-6 sm:gap-8">
           <div>
-            <p className="text-xs uppercase tracking-wider text-secondary">Supply {rateLabel}</p>
+            <p className="text-xs uppercase tracking-wider text-secondary">Base Supply {rateLabel}</p>
             <p className="tabular-nums text-lg">{formatPercentage(currentSupplyRate)}</p>
           </div>
           <div>
-            <p className="text-xs uppercase tracking-wider text-secondary">Borrow {rateLabel}</p>
+            <p className="text-xs uppercase tracking-wider text-secondary">Base Borrow {rateLabel}</p>
             <p className="tabular-nums text-lg">{formatPercentage(currentBorrowRate)}</p>
           </div>
           <div>

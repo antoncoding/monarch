@@ -99,6 +99,10 @@ const toMarketState = (market: MonarchMarketRow) => {
   });
   const effectiveTimestamp = BigInt(Math.max(Number(market.lastUpdate), Math.floor(Date.now() / 1000)));
 
+  // Interest accrues to both sides. The instantaneous rate uses the resulting
+  // utilization, even when no transaction has updated the stored balances.
+  const accrued = blueMarket.accrueInterest(effectiveTimestamp);
+
   return {
     borrowAssets: market.totalBorrowAssets,
     supplyAssets: market.totalSupplyAssets,
@@ -110,12 +114,14 @@ const toMarketState = (market: MonarchMarketRow) => {
     liquidityAssetsUsd: 0,
     collateralAssets: market.collateralAssets,
     collateralAssetsUsd: null,
-    utilization: Number(blueMarket.utilization) / 1e18,
-    supplyApy: blueMarket.getSupplyApy(effectiveTimestamp),
-    borrowApy: blueMarket.getBorrowApy(effectiveTimestamp),
+    utilization: Number(formatUnits(accrued.utilization, 18)),
+    supplyApy: accrued.getSupplyApy(effectiveTimestamp),
+    borrowApy: accrued.getBorrowApy(effectiveTimestamp),
     fee: Number(formatUnits(fee, 18)),
     timestamp: Number(market.lastUpdate),
-    apyAtTarget: blueMarket.apyAtTarget ?? 0,
+    apyAtTarget: accrued.apyAtTarget ?? 0,
+    ratesAsOf: Number(effectiveTimestamp),
+    projectedRateAtTarget: accrued.rateAtTarget?.toString(),
     rateAtTarget: market.rateAtTarget,
     dailySupplyApy: null,
     dailyBorrowApy: null,

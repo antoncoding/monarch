@@ -108,6 +108,7 @@ const processMarketData = (market: MorphoApiMarket | null): Market | null => {
     supplyingVaults: supplyingVaults ?? [],
     state: {
       ...state,
+      ratesAsOf: Number(state.timestamp),
       dailySupplyApy: state.dailySupplyApy ?? null,
       dailyBorrowApy: state.dailyBorrowApy ?? null,
       weeklySupplyApy: state.weeklySupplyApy ?? null,
@@ -142,14 +143,10 @@ export const fetchMorphoMarket = async (uniqueKey: string, network: SupportedNet
     },
     { signal },
   );
-  if (!response || !response.data || !response.data.marketByUniqueKey) {
-    throw new Error('Market data not found in Morpho API response');
-  }
-
+  if (response === null || response.data?.marketByUniqueKey === null) return null;
+  if (!response.data?.marketByUniqueKey?.state) throw new Error('Market state unavailable in Morpho API response');
   const market = processMarketData(response.data.marketByUniqueKey);
-  if (!market) {
-    return null;
-  }
+  if (!market) return null;
 
   return filterRegistryMarkets([market])[0] ?? null;
 };

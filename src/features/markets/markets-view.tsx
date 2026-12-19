@@ -192,7 +192,9 @@ export default function Markets() {
 
   const handleRefresh = useCallback(async () => {
     if (await refetch()) {
-      toast.success('Markets refreshed', 'Markets refreshed successfully');
+      toast.success('Markets refreshed');
+    } else {
+      toast.error('Some market data could not be refreshed');
     }
   }, [refetch, toast]);
 

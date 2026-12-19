@@ -602,3 +602,85 @@ test('a sparse token API response recovers targeted markets with shared RPC read
   assert.deepEqual((await fetchMonarchMarkets()).markets, []);
   assert.equal(reads.mock.callCount(), 2);
 });
+
+test('list and detail accrue Ethereum LBTC/USDC to the Morpho spot observation while keeping transaction inputs together', async () => {
+  // Morpho API state at 1797638735, about 122 days after the last interest update.
+  mock.method(Date, 'now', () => 1797638735000);
+  const row = {
+    ...marketRow(mainnet),
+    totalSupplyAssets: '1014922',
+    totalBorrowAssets: '924341',
+    totalSupplyShares: '1001001317141',
+    totalBorrowShares: '910000000000',
+    lastUpdate: '1787111651',
+    rateAtTarget: '1618979490',
+  };
+  mockMarketRegistry([row], () => tokensResponse([mainnet]));
+  const { markets } = await fetchMonarchMarkets();
+  const detail = await fetchMonarchMarket(row.marketId, 1);
+  assert.deepEqual(markets[0].state, detail.state);
+  const state = detail.state;
+  assert.equal(state.supplyApy, 0.5204684430944329);
+  assert.equal(state.borrowApy, 0.5799728941203934);
+  assert.equal(state.utilization, 0.9160722078658504);
+  assert.equal(state.apyAtTarget, 0.3615279344699688);
+  assert.equal(state.projectedRateAtTarget, '9785881226');
+  assert.equal(state.ratesAsOf, 1797638735);
+  assert.equal(state.timestamp, Number(row.lastUpdate));
+  assert.equal(state.rateAtTarget, row.rateAtTarget);
+  assert.equal(state.supplyAssets, row.totalSupplyAssets);
+  assert.equal(state.borrowAssets, row.totalBorrowAssets);
+});
+
+test('reuses the newer same-market spot quote without moving balances, metadata, or rolling averages between views', () => {
+  const { applyNewerMarketRates } = require('../src/utils/market-spot-rates');
+  const old = {
+    uniqueKey: '0xabc',
+    morphoBlue: { chain: { id: 1 } },
+    state: {
+      supplyApy: 0,
+      borrowApy: 0,
+      apyAtTarget: 0,
+      utilization: 0,
+      rateAtTarget: '1',
+      borrowAssets: '2',
+      timestamp: 10,
+      dailySupplyApy: 0.1,
+    },
+  };
+  const newer = {
+    ...old,
+    uniqueKey: '0xABC',
+    state: {
+      supplyApy: 0.02,
+      borrowApy: 0.03,
+      apyAtTarget: 0.025,
+      utilization: 0.8,
+      rateAtTarget: '3',
+      borrowAssets: '4',
+      timestamp: 20,
+      ratesAsOf: 30,
+      dailySupplyApy: 0.2,
+    },
+  };
+  const merged = applyNewerMarketRates(old, newer);
+  assert.deepEqual(merged.state, {
+    ...old.state,
+    supplyApy: 0.02,
+    borrowApy: 0.03,
+    apyAtTarget: 0.025,
+    utilization: 0.8,
+    projectedRateAtTarget: '3',
+    ratesAsOf: 30,
+  });
+  assert.equal(merged.uniqueKey, old.uniqueKey);
+  assert.equal(old.state.supplyApy, 0);
+  assert.equal(applyNewerMarketRates(newer, old), newer);
+  assert.equal(applyNewerMarketRates(old, { ...newer, morphoBlue: { chain: { id: 8453 } } }), old);
+  assert.equal(applyNewerMarketRates(old, { ...newer, uniqueKey: '0xdef' }), old);
+  const indexed = { ...old, state: { ...old.state, projectedRateAtTarget: '1' } };
+  const lagging = { ...newer, state: { ...newer.state, timestamp: 9, projectedRateAtTarget: '3' } };
+  assert.equal(applyNewerMarketRates(indexed, lagging), indexed);
+  const morphoQuote = { ...old, state: { ...old.state, timestamp: 25, ratesAsOf: 25 } };
+  assert.equal(applyNewerMarketRates(morphoQuote, lagging).state.ratesAsOf, 30);
+});

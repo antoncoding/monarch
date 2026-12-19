@@ -1,16 +1,23 @@
 'use client';
 
 import { useState, useCallback, useMemo } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { refreshMarketWindowRates } from '@/utils/market-rate-enrichment';
 import { useParams } from 'next/navigation';
 import { RiSparklingFill } from 'react-icons/ri';
 import { parseUnits, formatUnits, type Address, encodeFunctionData } from 'viem';
 import { useConnection, useSwitchChain } from 'wagmi';
 import morphoAbi from '@/abis/morpho';
+import { DataNoticeBanner } from '@/components/shared/data-notice-banner';
+import { Button } from '@/components/ui/button';
 import ButtonGroup, { type ButtonOption } from '@/components/ui/button-group';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import Header from '@/components/layout/header/Header';
 import { Breadcrumbs } from '@/components/shared/breadcrumbs';
 import { useModal } from '@/hooks/useModal';
+import { useMerklCampaignsQuery } from '@/hooks/queries/useMerklCampaignsQuery';
+import { useAppSettings } from '@/stores/useAppSettings';
+import { useStyledToast } from '@/hooks/useStyledToast';
 import { useMarketData } from '@/hooks/useMarketData';
 import { useOraclePrice } from '@/hooks/useOraclePrice';
 import { useTransactionFilters } from '@/stores/useTransactionFilters';
@@ -84,7 +91,41 @@ function MarketContent() {
   const [minBorrowerShares, setMinBorrowerShares] = useState('');
 
   // 4. Data fetching hooks - use unified time range
-  const { data: market, isLoading: isMarketLoading, error: marketError, refetch: refetchMarket } = useMarketData(marketKey, network);
+  const {
+    data: market,
+    isLoading: isMarketLoading,
+    isFetching: isFetchingMarket,
+    error: marketError,
+    refetch: refetchMarket,
+  } = useMarketData(marketKey, network);
+
+  const showRewards = useAppSettings((state) => state.showFullRewardAPY);
+  const { refetch: refetchRewards } = useMerklCampaignsQuery(false);
+  const toast = useStyledToast();
+  const queryClient = useQueryClient();
+  const [isRefreshingRates, setIsRefreshingRates] = useState(false);
+  const refreshMarketRates = async () => {
+    setIsRefreshingRates(true);
+    try {
+      const join = { cancelRefetch: false };
+      const [quote, rewards, historyRefreshed] = await Promise.all([
+        refetchMarket(join),
+        showRewards ? refetchRewards(join) : undefined,
+        marketKey
+          ? refreshMarketWindowRates(queryClient, network, marketKey).then(
+              () => true,
+              () => false,
+            )
+          : true,
+      ]);
+      if (!quote.isSuccess || !quote.data) toast.error('Market rates could not be refreshed');
+      else if (rewards && (!rewards.isSuccess || rewards.data.incomplete)) toast.error('Some rewards could not be refreshed');
+      else if (historyRefreshed) toast.success('Market rates refreshed');
+      else toast.error('Historical rates could not be refreshed');
+    } finally {
+      setIsRefreshingRates(false);
+    }
+  };
 
   // Transaction filters with localStorage persistence (per symbol)
   const { minSupplyAmount, minBorrowAmount, setMinSupplyAmount, setMinBorrowAmount } = useTransactionFilters(
@@ -251,8 +292,20 @@ function MarketContent() {
   }, [refetchMarket, refetchUserPosition]);
 
   // 7. Early returns for loading/error states
-  if (marketError) {
-    return <div className="text-center text-red-500">Error: {(marketError as Error).message}</div>;
+  if (!market && !isMarketLoading) {
+    return (
+      <div className="flex flex-col items-center gap-3 py-8">
+        <p>{marketError ? 'Market data is unavailable.' : 'Market not found.'}</p>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={isFetchingMarket}
+          onClick={() => void refetchMarket({ cancelRefetch: false })}
+        >
+          Retry
+        </Button>
+      </div>
+    );
   }
 
   if (isMarketLoading || !market) {
@@ -384,6 +437,16 @@ function MarketContent() {
             ]}
           />
         </div>
+        {marketError && (
+          <DataNoticeBanner
+            notices={[
+              {
+                id: `market-state-${network}-${marketKey}`,
+                impact: 'Market data could not be refreshed. Showing the last available rates.',
+              },
+            ]}
+          />
+        )}
         {/* Unified Market Header */}
         <MarketHeader
           market={market}
@@ -397,6 +460,8 @@ function MarketContent() {
           onBorrowClick={handleBorrowClick}
           onRepayClick={handleRepayClick}
           accrueInterest={handleAccrueInterest}
+          onRefresh={refreshMarketRates}
+          isRefreshing={isRefreshingRates || isFetchingMarket}
         />
 
         {showTransactionFiltersModal && (

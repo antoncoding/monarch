@@ -49,7 +49,7 @@ export async function fetchMerklApi<T>(
   signal?: AbortSignal,
 ): Promise<MerklApiResult<T>> {
   const url = buildMerklUrl(path, query);
-  const response = path === '/v4/campaigns' ? await fetchMetadata(url, { signal }) : await fetch(url);
+  const response = path === '/v4/campaigns' ? await fetchMetadata(url, { cache: 'no-store', signal }) : await fetch(url);
   const body = await response.text();
 
   if (!response.ok) {
@@ -91,7 +91,8 @@ export async function fetchCampaigns(params: MerklApiParams = {}, signal?: Abort
     throw new Error(`Merkl API campaign error: ${status} ${error}`);
   }
 
-  return Array.isArray(data) ? data : [];
+  if (!Array.isArray(data)) throw new Error('Invalid Merkl campaign response');
+  return data;
 }
 
 export async function fetchActiveCampaigns(
@@ -203,6 +204,7 @@ const getBaseCampaignFields = (
   | 'name'
   | 'opportunityIdentifier'
   | 'opportunityAction'
+  | 'hasEligibilityConditions'
 > => ({
   chainId: campaign.computeChainId,
   campaignId: campaign.campaignId,
@@ -219,6 +221,9 @@ const getBaseCampaignFields = (
   name: campaign.Opportunity?.name,
   opportunityIdentifier: campaign.Opportunity?.identifier,
   opportunityAction: campaign.Opportunity?.action,
+  hasEligibilityConditions: Boolean(
+    campaign.params?.whitelist?.length || campaign.params?.blacklist?.length || campaign.params?.hooks?.length,
+  ),
 });
 
 export function simplifyMerklCampaign(campaign: MerklCampaign & { type: MarketRewardType }): SimplifiedCampaign | null {

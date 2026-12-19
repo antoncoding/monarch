@@ -7,6 +7,7 @@ import { fetchMonarchMarkets, mapNewlyRecognizedMarkets, type MonarchMarketRow }
 import { fetchMorphoMarkets } from '@/data-sources/morpho-api/market';
 import { useTokensQuery } from '@/hooks/queries/useTokensQuery';
 import { usePersistedApiResponse } from '@/hooks/usePersistedApiResponse';
+import { marketQuoteStaleTime } from '@/utils/market-spot-rates';
 import { getMarketIdentityKey } from '@/utils/market-identity';
 import { ALL_SUPPORTED_NETWORKS, isSupportedChain, type SupportedNetworks } from '@/utils/networks';
 import { createPersistedApiResponseKey } from '@/utils/persistedApiResponseCache';
@@ -171,7 +172,7 @@ export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
 
       return { markets: filtered, robinhoodRows, tokenMetadataUnavailable };
     },
-    staleTime: 5 * 60 * 1000, // Data is fresh for 5 minutes
+    staleTime: ({ state }) => marketQuoteStaleTime('/markets', state.dataUpdatedAt, 5 * 60_000),
     refetchInterval: options?.refetchInterval ?? 5 * 60 * 1000, // Auto-refetch every 5 minutes while visible by default
     ...paginatedQueryOptions,
     retryOnMount: false,
@@ -183,7 +184,7 @@ export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
     // Old snapshots can paint immediately while the regular refresh saves the Robinhood rows.
     initialDataUpdatedAt:
       enabled && isPersistedCacheReady
-        ? legacySnapshot || cachedData?.listedRevision !== listedRevision
+        ? legacySnapshot || !cachedData?.markets[0]?.state?.ratesAsOf || cachedData.listedRevision !== listedRevision
           ? 0
           : cachedMarkets?.updatedAt
         : undefined,

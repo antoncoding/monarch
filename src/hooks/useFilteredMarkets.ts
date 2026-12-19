@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRobinhoodTokensQuery } from '@/hooks/queries/useRobinhoodTokensQuery';
+import { useMerklCampaignsQuery } from '@/hooks/queries/useMerklCampaignsQuery';
 import { useMarketRateEnrichmentQuery } from '@/hooks/queries/useMarketRateEnrichmentQuery';
 import { useProcessedMarkets } from '@/hooks/useProcessedMarkets';
 import { useMarketFilterPreferences } from '@/stores/useMarketFilterPreferences';
@@ -19,7 +20,6 @@ import type { Market } from '@/utils/types';
 
 type UseFilteredMarketsOptions = {
   currentPage?: number;
-  enableRateEnrichment?: boolean;
 };
 
 type UseFilteredMarketsResult = {
@@ -135,12 +135,11 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
   const sortColumn = preferences.sortColumn === SortColumn.TrustedBy ? SortColumn.Supply : preferences.sortColumn;
   const persistedFilters = useMarketFilterPreferences();
   const filters = useMarketsFilters();
-  const { showUnwhitelistedMarkets } = useAppSettings();
+  const { showUnwhitelistedMarkets, showFullRewardAPY } = useAppSettings();
+  const { refetch: refetchRewards } = useMerklCampaignsQuery(false);
   const isHistoricalRateSort = HISTORICAL_RATE_SORT_COLUMNS.has(sortColumn);
-  const isRateAtTargetSort = sortColumn === SortColumn.RateAtTarget;
   const isUsdSensitiveSort = sortColumn === SortColumn.Supply || sortColumn === SortColumn.Borrow || sortColumn === SortColumn.Liquidity;
   const hasActiveUsdFilter = preferences.minSupplyEnabled || preferences.minBorrowEnabled || preferences.minLiquidityEnabled;
-  const requiresGlobalRateSort = isHistoricalRateSort || isRateAtTargetSort;
   const historicalRateColumnsVisible =
     preferences.columnVisibility.dailySupplyAPY ||
     preferences.columnVisibility.dailyBorrowAPY ||
@@ -148,15 +147,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     preferences.columnVisibility.weeklyBorrowAPY ||
     preferences.columnVisibility.monthlySupplyAPY ||
     preferences.columnVisibility.monthlyBorrowAPY;
-  const rateDataColumnsVisible = preferences.columnVisibility.rateAtTarget || historicalRateColumnsVisible;
-  const shouldEnableRateEnrichment =
-    options?.enableRateEnrichment ?? (isHistoricalRateSort || isRateAtTargetSort || rateDataColumnsVisible);
-  const rateNoticeSubject =
-    (preferences.columnVisibility.rateAtTarget || isRateAtTargetSort) && (historicalRateColumnsVisible || isHistoricalRateSort)
-      ? 'Target Rate and 24h/7d/30d APY columns'
-      : preferences.columnVisibility.rateAtTarget || isRateAtTargetSort
-        ? 'Target Rate'
-        : '24h/7d/30d APY columns';
+  const shouldEnableRateEnrichment = isHistoricalRateSort || historicalRateColumnsVisible;
   const {
     allMarkets,
     rawMarketsFromQuery: rawMarkets,
@@ -313,7 +304,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
       return [];
     }
 
-    if (requiresGlobalRateSort) {
+    if (isHistoricalRateSort) {
       return filteredCandidates;
     }
 
@@ -324,7 +315,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     shouldEnableRateEnrichment,
     shouldWaitForOracleMetadata,
     shouldWaitForRateTargetUsd,
-    requiresGlobalRateSort,
+    isHistoricalRateSort,
     filteredCandidates,
     discoverySortedCandidates,
     options?.currentPage,
@@ -333,7 +324,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
 
   const {
     data: marketRateEnrichments,
-    refetchFailed,
+    refetch: refetchRates,
     pendingChainIds: rateEnrichmentPendingChainIds,
     morphoRateFailedChainIds,
     isLoading: isRateEnrichmentLoading,
@@ -342,22 +333,22 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
   const refreshMarkets = useCallback(async () => {
     setIsManuallyRefreshing(true);
     try {
-      // Retry the failed dependencies without restarting a healthy registry.
-      // A regular refresh still gets fresh market state.
-      const retrying = morphoRateFailedChainIds.size > 0 || robinhoodTokensFailed || showVaultNotice || priceError || listingsFailed;
       const join = { cancelRefetch: false };
-      const [registry, robinhood, ratesReady, vaults, pricesReady, listings] = await Promise.all([
-        !retrying || registryError || tokenMetadataUnavailable ? refetch(join) : undefined,
+      const [registry, robinhood, ratesReady, vaults, pricesReady, listings, rewards] = await Promise.all([
+        refetch(join),
         robinhoodTokensFailed ? refetchRobinhoodTokens(join) : undefined,
-        refetchFailed(),
+        refetchRates(),
         showVaultNotice ? refetchVaults(join) : undefined,
         priceError ? refetchPrices() : true,
         listingsFailed ? refetchListings(join) : undefined,
+        showFullRewardAPY ? refetchRewards(join) : undefined,
       ]);
       return (
         ratesReady &&
         pricesReady &&
-        (!registry || (registry.isSuccess && !registry.data.tokenMetadataUnavailable)) &&
+        registry.isSuccess &&
+        !registry.data.tokenMetadataUnavailable &&
+        (!rewards || (rewards.isSuccess && !rewards.data.incomplete)) &&
         (!vaults || (vaults.isSuccess && vaults.data.every((vault) => vault.marketIds !== null))) &&
         (listings?.isSuccess ?? true) &&
         (robinhood?.isSuccess ?? true)
@@ -367,12 +358,11 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     }
   }, [
     refetch,
-    registryError,
-    tokenMetadataUnavailable,
+    refetchRewards,
+    showFullRewardAPY,
     refetchRobinhoodTokens,
     robinhoodTokensFailed,
-    refetchFailed,
-    morphoRateFailedChainIds,
+    refetchRates,
     showVaultNotice,
     refetchVaults,
     priceError,
@@ -420,7 +410,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
       ...notices,
       {
         id: `market-rate-enrichment-${failed.join('-')}`,
-        impact: `Morpho rate data is unavailable for ${failed.map(getNetworkLabel).join(', ')}. ${rateNoticeSubject} may be missing. Current Supply APY and Borrow APY use the latest available market data. Refresh to retry.`,
+        impact: `Morpho rate data is unavailable for ${failed.map(getNetworkLabel).join(', ')}. 24h/7d/30d APY columns may be missing. Current Supply APY and Borrow APY use the latest available market data. Refresh to retry.`,
       },
     ];
   }, [
@@ -428,7 +418,6 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     rawMarkets?.length,
     priceError,
     morphoRateFailedChainIds,
-    rateNoticeSubject,
     shouldEnableRateEnrichment,
     showRobinhoodNotice,
     showVaultNotice,
@@ -440,7 +429,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
       return discoverySortedCandidates;
     }
 
-    if (!requiresGlobalRateSort) {
+    if (!isHistoricalRateSort) {
       return mergeRateEnrichments(discoverySortedCandidates, marketRateEnrichments);
     }
 
@@ -459,7 +448,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     shouldEnableRateEnrichment,
     marketRateEnrichments,
     discoverySortedCandidates,
-    requiresGlobalRateSort,
+    isHistoricalRateSort,
     filteredCandidates,
     sortColumn,
     preferences.sortDirection,
