@@ -1,9 +1,10 @@
 'use client';
 
+import { useLiveModalMarket } from '@/hooks/useMarketData';
 import { useCallback } from 'react';
 import { useConnection } from 'wagmi';
 import type { Market } from '@/utils/types';
-import type { LiquiditySourcingResult } from '@/hooks/useMarketLiquiditySourcing';
+import { useMarketLiquiditySourcing } from '@/hooks/useMarketLiquiditySourcing';
 import { useOraclePrice } from '@/hooks/useOraclePrice';
 import useUserPosition from '@/hooks/useUserPosition';
 import { BorrowModal } from './borrow-modal';
@@ -13,7 +14,7 @@ type BorrowModalGlobalProps = {
   defaultMode?: 'borrow' | 'repay';
   toggleBorrowRepay?: boolean;
   refetch?: () => void;
-  liquiditySourcing?: LiquiditySourcingResult;
+  isMarketPage?: boolean;
   onOpenChange: (open: boolean) => void;
 };
 
@@ -22,15 +23,17 @@ type BorrowModalGlobalProps = {
  * Used by the ModalRenderer via the modal registry.
  */
 export function BorrowModalGlobal({
-  market,
+  market: initialMarket,
   defaultMode,
   toggleBorrowRepay,
   refetch: externalRefetch,
-  liquiditySourcing,
+  isMarketPage,
   onOpenChange,
 }: BorrowModalGlobalProps): JSX.Element {
+  const { market, retryQuote } = useLiveModalMarket(initialMarket);
   const { address } = useConnection();
   const chainId = market.morphoBlue.chain.id;
+  const liquiditySourcing = useMarketLiquiditySourcing(isMarketPage ? market : undefined, chainId);
 
   const { price: oraclePrice } = useOraclePrice({
     oracle: market.oracleAddress,
@@ -47,13 +50,14 @@ export function BorrowModalGlobal({
   return (
     <BorrowModal
       market={market}
+      retryQuote={retryQuote}
       onOpenChange={onOpenChange}
       oraclePrice={oraclePrice}
       refetch={handleRefetch}
       position={position}
       defaultMode={defaultMode}
       toggleBorrowRepay={toggleBorrowRepay}
-      liquiditySourcing={liquiditySourcing}
+      liquiditySourcing={isMarketPage ? liquiditySourcing : undefined}
     />
   );
 }

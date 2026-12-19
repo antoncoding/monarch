@@ -1,3 +1,4 @@
+import { useMarketPageRefresh } from './useMarketPageRefresh';
 import { canRefreshPages, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -43,8 +44,7 @@ type UseMarketsQueryOptions = {
  *
  * Cache behavior:
  * - staleTime: 5 minutes (data considered fresh)
- * - Auto-refetch: Every 5 minutes while the tab is visible
- * - Refetch on window focus: enabled
+ * - Market screens refresh the registry manually. Elsewhere it refreshes every 5 minutes and on focus.
  *
  * @example
  * ```tsx
@@ -52,6 +52,7 @@ type UseMarketsQueryOptions = {
  * ```
  */
 export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
+  const refreshPolicy = useMarketPageRefresh();
   const { customRpcUrls } = useCustomRpcContext();
   const { registryTokens, robinhoodTokens, findToken, registryReady: tokensReady, listedRevision } = useTokensQuery();
   const rpcIdentity = Object.entries(customRpcUrls).sort(([left], [right]) => Number(left) - Number(right));
@@ -172,11 +173,12 @@ export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
 
       return { markets: filtered, robinhoodRows, tokenMetadataUnavailable };
     },
-    staleTime: ({ state }) => marketQuoteStaleTime('/markets', state.dataUpdatedAt, 5 * 60_000),
+    staleTime: ({ state }) => marketQuoteStaleTime('/markets', state.dataUpdatedAt, 5 * 60_000, !!refreshPolicy),
     refetchInterval: options?.refetchInterval ?? 5 * 60 * 1000, // Auto-refetch every 5 minutes while visible by default
     ...paginatedQueryOptions,
     retryOnMount: false,
     refetchOnWindowFocus: options?.refetchOnWindowFocus === false ? false : canRefreshPages,
+    ...refreshPolicy,
     initialData:
       enabled && isPersistedCacheReady && previousMarkets
         ? { markets: previousMarkets, robinhoodRows: cachedData?.robinhoodRows ?? [], tokenMetadataUnavailable: false }

@@ -1,3 +1,4 @@
+import { useMarketPageRefresh } from './useMarketPageRefresh';
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getHardcodedMerklHoldIncentive } from '@/constants/merklHoldIncentives';
@@ -55,6 +56,7 @@ export const useMerklHoldIncentivesQuery = ({
     staleTime: 5 * 60 * 1000,
     refetchInterval: 5 * 60 * 1000,
     refetchOnWindowFocus: true,
+    ...useMarketPageRefresh(),
   });
 
   const opportunity = query.data ?? null;

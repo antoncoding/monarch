@@ -474,6 +474,32 @@ test('list, detail, portfolio and same-block RPC recovery reproduce the same Mor
   const [portfolio] = await fetchMonarchMarketsByIds([{ chainId: 1, marketUniqueKey: row.marketId }]);
   assert.equal(request.mock.callCount(), 3);
 
+  // An indexer lag must not leave the transaction preview displaying
+  // fresh liquidity next to an APY calculated with the older utilization.
+  const changedSupply = BigInt(row.totalSupplyAssets) + 100000n;
+  const head = async (offset) =>
+    fetchMarketDetail(row.marketId, 1, undefined, {
+      publicClient: {
+        multicall: async () => [
+          [row.loanToken, row.collateralToken, row.oracle, row.irm, BigInt(row.lltv)],
+          [
+            changedSupply,
+            BigInt(row.totalSupplyShares),
+            BigInt(row.totalBorrowAssets),
+            BigInt(row.totalBorrowShares),
+            BigInt(row.lastUpdate) + offset,
+            BigInt(row.fee),
+          ],
+          BigInt(row.rateAtTarget),
+        ],
+      },
+    });
+  const newerHead = await head(1n);
+  assert.equal(newerHead.state.liquidityAssets, String(changedSupply - BigInt(row.totalBorrowAssets)));
+  assert.ok(newerHead.state.borrowApy < detail.state.borrowApy);
+  assert.ok(newerHead.state.utilization < detail.state.utilization);
+  assert.deepEqual((await head(-1n)).state, detail.state);
+
   const { decodeFunctionData, encodeFunctionResult, multicall3Abi } = require('viem');
   const morphoAbi = require('../src/abis/morpho').default;
   const { morphoIrmAbi } = require('../src/abis/morpho-irm');
@@ -864,7 +890,7 @@ test('list and detail accrue Ethereum LBTC/USDC to the Morpho spot observation w
 });
 
 test('reuses the newer same-market spot quote without moving balances, metadata, or rolling averages between views', () => {
-  const { applyNewerMarketRates } = require('../src/utils/market-spot-rates');
+  const { applyNewerMarketRates, applyNewerMarketRow } = require('../src/utils/market-spot-rates');
   const old = {
     uniqueKey: '0xabc',
     morphoBlue: { chain: { id: 1 } },
@@ -912,6 +938,14 @@ test('reuses the newer same-market spot quote without moving balances, metadata,
   const indexed = { ...old, state: { ...old.state, projectedRateAtTarget: '1' } };
   const lagging = { ...newer, state: { ...newer.state, timestamp: 9, projectedRateAtTarget: '3' } };
   assert.equal(applyNewerMarketRates(indexed, lagging), indexed);
+  const current = { ...newer, state: { ...newer.state, projectedRateAtTarget: '3', liquidityAssets: '11' } };
+  const table = applyNewerMarketRow(indexed, current);
+  assert.equal(table.state.borrowAssets, '4');
+  assert.equal(table.state.liquidityAssets, '11');
+  assert.equal(table.state.borrowApy, 0.03);
+  assert.equal(table.state.dailySupplyApy, 0.1);
+  assert.equal(applyNewerMarketRow(indexed, lagging), indexed);
+  assert.equal(applyNewerMarketRow(indexed, { ...current, morphoBlue: { chain: { id: 8453 } } }), indexed);
   const morphoQuote = { ...old, state: { ...old.state, timestamp: 25, ratesAsOf: 25 } };
   assert.equal(applyNewerMarketRates(morphoQuote, lagging).state.ratesAsOf, 30);
 });

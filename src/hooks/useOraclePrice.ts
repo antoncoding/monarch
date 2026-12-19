@@ -21,6 +21,9 @@ export function useOraclePrice({ oracle, chainId = 1 }: Props) {
     chainId,
     query: {
       enabled: hasOracle,
+      staleTime: 30_000,
+      refetchInterval: 30_000,
+      refetchIntervalInBackground: false,
     },
   });
 

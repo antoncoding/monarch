@@ -1,3 +1,4 @@
+import { marketApySnapshotKey } from '@/data-sources/monarch-api/market-apy';
 import { canRefreshPages, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { useMemo } from 'react';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
@@ -40,16 +41,30 @@ export const useMarketRateEnrichmentQuery = (markets: Market[], enabled = true) 
       const marketIdentity = chainMarkets.map((market) => getMarketRateEnrichmentKey(market.uniqueKey, chainId)).sort();
       const customRpcUrl = customRpcUrls[chainId];
 
+      const queryKey = ['market-rate-enrichment', chainId, marketIdentity, customRpcUrl ?? null] as const;
       return {
-        queryKey: ['market-rate-enrichment', chainId, marketIdentity, customRpcUrl ?? null],
+        queryKey,
         queryFn: async ({ signal }) => {
-          const result = await fetchMarketRateEnrichmentWithStatus(chainMarkets, customRpcUrl ? { [chainId]: customRpcUrl } : {}, signal);
+          const result = await fetchMarketRateEnrichmentWithStatus(
+            chainMarkets,
+            customRpcUrl ? { [chainId]: customRpcUrl } : {},
+            signal,
+            queryClient,
+          );
           // Keep last-good values on refresh. A failed load must not become a fresh 15-minute empty result.
           if (result.morphoRateFailedChainIds.has(chainId) && !result.enrichments.size) {
             throw new Error(`Rolling rates unavailable for chain ${chainId}`);
           }
           signal.throwIfAborted();
           updateCachedMarketWindows(queryClient, chainId, customRpcUrl, result.enrichments);
+          // If a partial refresh recovered only the snapshot rows, retain
+          // previous values for the missing rows and show the failure notice.
+          if (result.morphoRateFailedChainIds.has(chainId)) {
+            const previous = queryClient.getQueryData<typeof result>(queryKey);
+            previous?.enrichments.forEach((value, key) => {
+              if (!result.enrichments.has(key)) result.enrichments.set(key, value);
+            });
+          }
           return result;
         },
         ...paginatedQueryOptions,
@@ -57,6 +72,7 @@ export const useMarketRateEnrichmentQuery = (markets: Market[], enabled = true) 
         staleTime: 15 * 60 * 1000,
         gcTime: 30 * 60 * 1000,
         refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
       };
     }),
   });
@@ -136,6 +152,7 @@ export const useMarketRateEnrichmentQuery = (markets: Market[], enabled = true) 
       const targets = morphoRateFailedChainIds.size
         ? enrichmentQueries.filter((_, index) => morphoRateFailedChainIds.has(marketsByChain[index][0]))
         : enrichmentQueries;
+      if (targets.length) await queryClient.invalidateQueries({ queryKey: marketApySnapshotKey, refetchType: 'none' });
       const results = await Promise.all(targets.map((query) => query.refetch({ cancelRefetch: false })));
       return results.every((r) => r.isSuccess && !r.data.morphoRateFailedChainIds.size);
     },

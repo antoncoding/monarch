@@ -1,3 +1,4 @@
+import { useMarketPageRefresh } from './useMarketPageRefresh';
 import { useQuery } from '@tanstack/react-query';
 import { canRefreshPages, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { fetchListedTokens, type ListedTokenCatalog } from '@/data-sources/monarch-api/listed-tokens';
@@ -27,5 +28,6 @@ export function useListedTokensQuery(poll: boolean) {
     },
     staleTime: refreshInterval,
     refetchInterval: poll ? refreshInterval : false,
+    ...useMarketPageRefresh(),
   });
 }

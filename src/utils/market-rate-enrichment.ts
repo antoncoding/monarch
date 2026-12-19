@@ -1,3 +1,9 @@
+import {
+  fetchSingleMarketApy,
+  fromMarketApySnapshot,
+  getMarketApySnapshot,
+  marketApySnapshotKey,
+} from '@/data-sources/monarch-api/market-apy';
 import { supportsMorphoApi } from '@/config/dataSources';
 import { fetchMorphoMarketRateEnrichments, getMorphoMarketRateFieldsKey } from '@/data-sources/morpho-api/market-rate-fields';
 import { AdaptiveCurveIrmLib, MarketUtils, MathLib, SharesMath } from '@morpho-org/blue-sdk';
@@ -601,6 +607,7 @@ export async function fetchMarketRateEnrichmentWithStatus(
   markets: RateEnrichmentMarketInput[],
   customRpcUrls: CustomRpcUrls = {},
   signal?: AbortSignal,
+  client?: QueryClient,
 ): Promise<MarketRateEnrichmentResult> {
   const enrichments = new Map<string, MarketRateEnrichment>();
   const morphoRateFailedChainIds = new Set<SupportedNetworks>();
@@ -612,8 +619,17 @@ export async function fetchMarketRateEnrichmentWithStatus(
     };
   }
 
+  signal?.throwIfAborted();
+  const snapshot = client && markets.some((m) => supportsMorphoApi(m.morphoBlue.chain.id)) ? await getMarketApySnapshot(client) : undefined;
+  signal?.throwIfAborted();
   const marketsByChain = markets.reduce((acc, market) => {
     const chainId = market.morphoBlue.chain.id as SupportedNetworks;
+    const key = getMarketRateEnrichmentKey(market.uniqueKey, chainId);
+    const cached = fromMarketApySnapshot(snapshot, key);
+    if (cached) {
+      enrichments.set(key, cached);
+      return acc;
+    }
     const chainMarkets = acc.get(chainId) ?? [];
     chainMarkets.push(market);
     acc.set(chainId, chainMarkets);
@@ -621,6 +637,17 @@ export async function fetchMarketRateEnrichmentWithStatus(
   }, new Map<SupportedNetworks, RateEnrichmentMarketInput[]>());
 
   for (const [chainId, chainMarkets] of marketsByChain.entries()) {
+    if (client && markets.length === 1 && supportsMorphoApi(chainId)) {
+      const id = chainMarkets[0].uniqueKey;
+      try {
+        const rates = await fetchSingleMarketApy(chainId, id, signal);
+        enrichments.set(getMarketRateEnrichmentKey(id, chainId), rates);
+        continue;
+      } catch {
+        signal?.throwIfAborted();
+      }
+    }
+    // Keep the batched bridge for missing rows until bulk REST is available.
     const { enrichments: morphoEnrichmentsByKey, failed: morphoRateFetchFailed } = await fetchMorphoRateMarketsByKey(
       chainMarkets,
       chainId,
@@ -690,7 +717,26 @@ export async function fetchMarketRateEnrichmentWithStatus(
 export const marketWindowRatesKey = (chainId: number, marketId: string) =>
   ['market-realized-window-rates', chainId, marketId.toLowerCase()] as const;
 
+// Seed a newly opened chart from the exact observation shown in the table.
+// Keep its original age so navigating never renews an old quote.
+export function tableWindowSeed(client: QueryClient, chainId: number, id: string, seconds: number, rpc?: string) {
+  if (!ROLLING_RATE_WINDOW_SECONDS.includes(seconds)) return;
+  const key = getMarketRateEnrichmentKey(id, chainId);
+  let seed: { data: WindowRealizedRates; updatedAt: number } | undefined;
+  for (const query of client.getQueryCache().findAll({ queryKey: ['market-rate-enrichment', chainId] })) {
+    if (query.queryKey[3] !== (rpc ?? null) || query.state.status !== 'success' || query.state.isInvalidated) continue;
+    const result = query.state.data as MarketRateEnrichmentResult;
+    const entry = result.enrichments.get(key);
+    if (!entry || result.morphoRateFailedChainIds.has(chainId)) continue;
+    if (!seed || query.state.dataUpdatedAt > seed.updatedAt) {
+      seed = { data: getWindowRatesFromEnrichment(entry, seconds), updatedAt: query.state.dataUpdatedAt };
+    }
+  }
+  return seed;
+}
+
 export function refreshMarketWindowRates(client: QueryClient, chainId: number, marketId: string) {
+  void client.invalidateQueries({ queryKey: marketApySnapshotKey, refetchType: 'none' });
   return client.invalidateQueries(
     { queryKey: marketWindowRatesKey(chainId, marketId), refetchType: 'active' },
     { cancelRefetch: false, throwOnError: true },
@@ -727,7 +773,7 @@ export async function fetchRollingMarketWindowRates(
   signal?: AbortSignal,
 ): Promise<WindowRealizedRates> {
   const chainId = market.morphoBlue.chain.id as SupportedNetworks;
-  const { enrichments, morphoRateFailedChainIds } = await fetchMarketRateEnrichmentWithStatus([market], customRpcUrls, signal);
+  const { enrichments, morphoRateFailedChainIds } = await fetchMarketRateEnrichmentWithStatus([market], customRpcUrls, signal, client);
   signal?.throwIfAborted();
   const entry = enrichments.get(getMarketRateEnrichmentKey(market.uniqueKey, chainId));
   if (!entry && morphoRateFailedChainIds.has(chainId)) throw new Error('Historical rates unavailable');

@@ -1,5 +1,5 @@
 import { addresses, MarketParams } from '@morpho-org/blue-sdk';
-import { type Address, isHex, size } from 'viem';
+import { type Address, type PublicClient, isHex, size } from 'viem';
 import morphoAbi from '@/abis/morpho';
 import { morphoIrmAbi } from '@/abis/morpho-irm';
 import type { MonarchMarketRow } from '@/data-sources/monarch-api/markets';
@@ -14,13 +14,14 @@ export async function fetchRpcMarketRow(
   network: SupportedNetworks,
   customRpcUrl: string | undefined,
   signal: AbortSignal,
+  publicClient?: PublicClient,
 ): Promise<MonarchMarketRow | null> {
   const adaptiveIrm = addresses[network]?.adaptiveCurveIrm;
   if (!adaptiveIrm) throw new Error('AdaptiveCurveIRM deployment unavailable');
   if (!isHex(uniqueKey, { strict: true }) || size(uniqueKey) !== 32) throw new Error('Invalid market ID');
   const args = [uniqueKey] as const;
   const morpho = { address: getMorphoAddress(network) as Address, abi: morphoAbi, args };
-  const client = getAnalyticsClient(network, customRpcUrl, signal);
+  const client = publicClient ?? getAnalyticsClient(network, customRpcUrl, signal);
   const [params, state, rateAtTarget] = await client.multicall({
     contracts: [
       { ...morpho, functionName: 'idToMarketParams' },

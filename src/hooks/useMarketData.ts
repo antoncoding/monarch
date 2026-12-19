@@ -13,10 +13,9 @@ import { fetchMonarchMarketRow, resolveMarketRow } from '@/data-sources/monarch-
 import { fetchMorphoMarketMetadata, fetchMorphoMarketsByIds } from '@/data-sources/morpho-api/market';
 import { fetchRpcMarketRow } from '@/data-sources/rpc/market';
 import { useApiResponseCache } from '@/stores/useApiResponseCache';
-import { canRefreshPages, FAILURE_COOLDOWN_MS, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
+import { paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { getMarketDetailCacheKey } from '@/utils/marketDetailCacheKey';
 import type { SupportedNetworks } from '@/utils/networks';
-import { fetchMarketSnapshot } from '@/utils/positions';
 import { getTokenPriceKey } from '@/data-sources/morpho-api/prices';
 import { applyMarketUsdEnrichment, collectMarketUsdTokenInputs } from './useUsdEnrichedMarkets';
 
@@ -55,28 +54,20 @@ export async function fetchMarketDetail(
     }
   }
   if (!row) return null;
-  const [market, snapshot] = await Promise.all([
-    resolveMarketRow(row, customRpcUrls, { signal, fallbackTokens }),
-    indexed && publicClient ? fetchMarketSnapshot(uniqueKey, network, publicClient).catch(() => null) : null,
-  ]);
+  // The indexer can trail the head. Never combine a newer liquidity balance
+  // with an older utilization or stored IRM rate. The list never runs this read.
+  if (indexed && publicClient) {
+    const head = await fetchRpcMarketRow(uniqueKey, network, customRpcUrls?.[network], signal, publicClient).catch(() => null);
+    signal.throwIfAborted();
+    if (head && BigInt(head.lastUpdate) >= BigInt(indexed.lastUpdate)) row = { ...indexed, ...head };
+  }
+  const market = await resolveMarketRow(row, customRpcUrls, { signal, fallbackTokens });
   if (!market) return null;
-  return {
-    ...market,
-    whitelisted: supportsMorphoApi(network) ? false : market.whitelisted,
-    state: snapshot
-      ? {
-          ...market.state,
-          supplyAssets: snapshot.totalSupplyAssets,
-          supplyShares: snapshot.totalSupplyShares,
-          borrowAssets: snapshot.totalBorrowAssets,
-          borrowShares: snapshot.totalBorrowShares,
-          liquidityAssets: snapshot.liquidityAssets,
-        }
-      : market.state,
-  };
+  return supportsMorphoApi(network) ? { ...market, whitelisted: false } : market;
 }
 
-export const useMarketData = (uniqueKey: string | undefined, network: SupportedNetworks | undefined) => {
+export const useMarketData = (marketId: string | undefined, network: SupportedNetworks | undefined) => {
+  const uniqueKey = marketId?.toLowerCase();
   const cacheKey = uniqueKey && network ? getMarketDetailCacheKey(network, uniqueKey) : null;
   const cachedMarket = useApiResponseCache((state) => (cacheKey ? state.marketDetailsByKey[cacheKey] : undefined));
   const removeCachedMarket = useApiResponseCache((state) => state.removeMarketDetail);
@@ -90,9 +81,11 @@ export const useMarketData = (uniqueKey: string | undefined, network: SupportedN
     queryKey: ['market-metadata', network, uniqueKey],
     queryFn: ({ signal }) => (uniqueKey && network ? fetchMorphoMarketMetadata(uniqueKey, network, signal) : null),
     enabled: supported,
-    staleTime: 5 * 60_000,
-    refetchInterval: 5 * 60_000,
     ...paginatedQueryOptions,
+    staleTime: 60 * 60_000,
+    gcTime: 60 * 60_000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
   const metadata = useQuery(metadataOptions);
   const publicClient = usePublicClient({ chainId: network });
@@ -117,8 +110,10 @@ export const useMarketData = (uniqueKey: string | undefined, network: SupportedN
     initialData: cachedMarket?.data,
     initialDataUpdatedAt: cachedMarket?.data.state.ratesAsOf ? cachedMarket.updatedAt : 0,
     staleTime: ({ state }) => marketQuoteStaleTime(`/market/${network}/${uniqueKey}`, state.dataUpdatedAt, 30_000),
-    refetchInterval: (query) => (canRefreshPages(query) ? 30_000 : FAILURE_COOLDOWN_MS),
+    refetchInterval: 30_000,
     ...paginatedQueryOptions,
+    refetchOnWindowFocus: true,
+    refetchIntervalInBackground: false,
   });
 
   const pricedMarket = useMemo(() => {
@@ -168,7 +163,18 @@ export const useMarketData = (uniqueKey: string | undefined, network: SupportedN
             return refetch(options);
           }
         : refetch,
+    refreshMetadata: supported ? metadata.refetch : undefined,
     checkingRisk: supported && metadata.isPending,
     retryRisk: supported && (metadata.isError || metadata.data === null) ? metadata.refetch : undefined,
   };
 };
+
+// A modal may open from a portfolio row or from detail. Subscribe to the
+// same chain + market query so opening it never creates a second quote stream.
+export function useLiveModalMarket(initial: Market) {
+  const { data, error, refetch } = useMarketData(initial.uniqueKey, initial.morphoBlue.chain.id);
+  return {
+    market: data ?? initial,
+    retryQuote: error || data === null ? () => void refetch({ cancelRefetch: false }) : undefined,
+  };
+}

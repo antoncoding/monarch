@@ -34,7 +34,6 @@ import { SuppliersTable } from '@/features/market-detail/components/suppliers-ta
 import SupplierFiltersModal from '@/features/market-detail/components/filters/supplier-filters-modal';
 import TransactionFiltersModal from '@/features/market-detail/components/filters/transaction-filters-modal';
 import { useMarketWarnings } from '@/hooks/useMarketWarnings';
-import { useMarketLiquiditySourcing } from '@/hooks/useMarketLiquiditySourcing';
 import { useAllMarketBorrowers, useAllMarketSuppliers } from '@/hooks/useAllMarketPositions';
 import { getMetricsKey, useMarketMetricsMap } from '@/hooks/queries/useMarketMetricsQuery';
 import { withMarketPriceBadDebtWarning } from '@/features/markets/utils/market-price-debt-risk';
@@ -97,6 +96,7 @@ function MarketContent() {
     isFetching: isFetchingMarket,
     error: marketError,
     refetch: refetchMarket,
+    refreshMetadata,
     checkingRisk,
     retryRisk,
   } = useMarketData(marketKey, network);
@@ -119,6 +119,7 @@ function MarketContent() {
               () => false,
             )
           : true,
+        refreshMetadata?.(join),
       ]);
       if (!quote.isSuccess || !quote.data) toast.error('Market rates could not be refreshed');
       else if (rewards && (!rewards.isSuccess || rewards.data.incomplete)) toast.error('Some rewards could not be refreshed');
@@ -158,7 +159,6 @@ function MarketContent() {
   const allWarnings = useMemo(() => withMarketPriceBadDebtWarning(marketMetrics, baseWarnings), [baseWarnings, marketMetrics]);
 
   // Pre-fetch Public Allocator data eagerly so modals have instant access
-  const liquiditySourcing = useMarketLiquiditySourcing(market ?? undefined, network);
 
   // Get dynamic chart colors
   const chartColors = useChartColors();
@@ -363,7 +363,6 @@ function MarketContent() {
       position: userPosition,
       isMarketPage: true,
       refetch: handleRefresh,
-      liquiditySourcing,
       defaultMode: 'supply',
     });
   };
@@ -374,17 +373,16 @@ function MarketContent() {
       position: userPosition,
       isMarketPage: true,
       refetch: handleRefresh,
-      liquiditySourcing,
       defaultMode: 'withdraw',
     });
   };
 
   const handleBorrowClick = () => {
-    openModal('borrow', { market, refetch: handleRefresh, liquiditySourcing, defaultMode: 'borrow' });
+    openModal('borrow', { market, refetch: handleRefresh, isMarketPage: true, defaultMode: 'borrow' });
   };
 
   const handleRepayClick = () => {
-    openModal('borrow', { market, refetch: handleRefresh, liquiditySourcing, defaultMode: 'repay' });
+    openModal('borrow', { market, refetch: handleRefresh, isMarketPage: true, defaultMode: 'repay' });
   };
 
   const handleAccrueInterest = async () => {

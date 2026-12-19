@@ -1,3 +1,4 @@
+import { MarketQuoteNotice } from '@/components/shared/market-quote-notice';
 import { useCallback, useEffect, useState } from 'react';
 import { useConnection, useReadContract, useBalance } from 'wagmi';
 import { erc20Abi } from 'viem';
@@ -11,6 +12,7 @@ import { TokenIcon } from '@/components/shared/token-icon';
 
 type BorrowModalProps = {
   market: Market;
+  retryQuote?: () => void;
   onOpenChange: (open: boolean) => void;
   oraclePrice: bigint;
   refetch?: () => void;
@@ -23,6 +25,7 @@ type BorrowModalProps = {
 
 export function BorrowModal({
   market,
+  retryQuote,
   onOpenChange,
   oraclePrice,
   refetch,
@@ -151,6 +154,7 @@ export function BorrowModal({
         }
       />
       <ModalBody>
+        <MarketQuoteNotice retry={retryQuote} />
         {mode === 'borrow' ? (
           <AddCollateralAndBorrow
             market={market}

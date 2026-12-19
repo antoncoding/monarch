@@ -1,3 +1,4 @@
+import { useMarketPageRefresh } from './useMarketPageRefresh';
 import { canRefreshPages, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import type { SupportedNetworks } from '@/utils/networks';
 import { MORPHO_API_SUPPORTED_NETWORKS } from '@/config/dataSources';
@@ -32,7 +33,8 @@ export function useMarketListing(network: SupportedNetworks | undefined, marketI
     queryKey: ['market-listing', network, id],
     queryFn: ({ signal }) => (network && id ? fetchMarketListing(network, id, signal) : null),
     enabled: enabled && !!network && !!id,
-    staleTime: MORPHO_MARKET_METADATA_STALE_TIME,
+    staleTime: 60 * 60_000,
+    ...useMarketPageRefresh(),
     initialData: () =>
       directory?.data?.find((row) => row.network === network)?.statuses.some((row) => row.uniqueKey.toLowerCase() === id && row.listed),
     initialDataUpdatedAt: directory?.dataUpdatedAt,
@@ -66,6 +68,7 @@ export const useMorphoWhitelistStatusQuery = (options?: UseMorphoWhitelistStatus
     staleTime: MORPHO_MARKET_METADATA_STALE_TIME,
     refetchInterval: enabled ? (options?.refetchInterval ?? MORPHO_MARKET_METADATA_STALE_TIME) : false,
     refetchOnWindowFocus: enabled && options?.refetchOnWindowFocus !== false ? canRefreshPages : false,
+    ...useMarketPageRefresh(),
     initialData: enabled ? cachedMetadata?.data : undefined,
     initialDataUpdatedAt: enabled ? cachedMetadata?.updatedAt : undefined,
   });

@@ -1,5 +1,7 @@
 'use client';
 
+import { useEffect, useState } from 'react';
+import { IoWarningOutline } from 'react-icons/io5';
 import moment from 'moment';
 import { RefetchIcon } from '@/components/ui/refetch-icon';
 import { CgDisplayFullwidth } from 'react-icons/cg';
@@ -22,28 +24,55 @@ type MarketsTableActionsProps = {
   dataUpdatedAt: number;
 };
 
+function MarketUpdateAge({ updatedAt }: { updatedAt: number }) {
+  const timeZone = useResolvedTimeZone();
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const tick = () => {
+      if (!document.hidden) setNow(Date.now());
+    };
+    const timer = window.setInterval(tick, 15_000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, []);
+  const stale = now - updatedAt >= 5 * 60_000;
+  const time = formatTimeInTimeZone(new Date(updatedAt), timeZone);
+  return (
+    <Tooltip
+      content={
+        <TooltipContent
+          title="Last updated"
+          detail={stale ? `${time}. Refresh to see current rates and liquidity.` : time}
+        />
+      }
+    >
+      <span className="inline-flex items-center gap-1 text-xs text-secondary whitespace-nowrap cursor-default">
+        {stale && (
+          <IoWarningOutline
+            size={14}
+            className="text-amber-500"
+            role="img"
+            aria-label="Market data may be stale"
+          />
+        )}
+        {moment(updatedAt).from(Math.max(now, updatedAt))}
+      </span>
+    </Tooltip>
+  );
+}
+
 export function MarketsTableActions({ onRefresh, isRefetching, isTableLoading, isMobile, dataUpdatedAt }: MarketsTableActionsProps) {
   const { open: openModal } = useModal();
-  const timeZone = useResolvedTimeZone();
   const { tableViewMode, setTableViewMode } = useMarketPreferences();
   const effectiveTableViewMode = isMobile ? 'compact' : tableViewMode;
   const shouldShowRefreshLoading = !isTableLoading && isRefetching;
-  const updatedAtDisplay = formatTimeInTimeZone(new Date(dataUpdatedAt), timeZone);
 
   return (
     <>
-      {dataUpdatedAt !== 0 && (
-        <Tooltip
-          content={
-            <TooltipContent
-              title="Last updated"
-              detail={`${updatedAtDisplay} (${moment(dataUpdatedAt).fromNow()})`}
-            />
-          }
-        >
-          <span className="text-xs text-secondary whitespace-nowrap cursor-default">{updatedAtDisplay}</span>
-        </Tooltip>
-      )}
+      {dataUpdatedAt !== 0 && <MarketUpdateAge updatedAt={dataUpdatedAt} />}
 
       <MarketFilter />
 
