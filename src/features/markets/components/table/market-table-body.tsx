@@ -32,6 +32,7 @@ import { ExpandedMarketDetail } from './market-row-detail';
 import { TDAsset, TDTotalSupplyOrBorrow } from './market-table-utils';
 
 type MarketTableBodyProps = {
+  isUpdatingQuotes: boolean;
   currentEntries: Market[];
   expandedRowId: string | null;
   setExpandedRowId: (id: string | null) => void;
@@ -44,6 +45,7 @@ type MarketTableBodyProps = {
 type HistoricalRateField = keyof MarketRateEnrichment;
 
 export function MarketTableBody({
+  isUpdatingQuotes,
   currentEntries,
   expandedRowId,
   setExpandedRowId,
@@ -87,6 +89,7 @@ export function MarketTableBody({
     return nextMap;
   }, [userPositions]);
 
+  const quoteClassName = isUpdatingQuotes ? 'market-value-updating' : undefined;
   const renderRateLoading = () => (
     <PulseLoader
       size={4}
@@ -100,7 +103,12 @@ export function MarketTableBody({
   const renderHistoricalRateCell = (market: Market, field: HistoricalRateField) => {
     const value = market.state[field];
     if (value != null) {
-      return <RateFormatted value={value} />;
+      return (
+        <RateFormatted
+          value={value}
+          className={rateEnrichmentPendingChainIds.has(market.morphoBlue.chain.id) ? 'market-value-updating' : undefined}
+        />
+      );
     }
 
     if (shouldShowRateLoader(market)) {
@@ -238,6 +246,7 @@ export function MarketTableBody({
               {columnVisibility.totalSupply && (
                 <TDTotalSupplyOrBorrow
                   dataLabel="Total Supply"
+                  valueClassName={quoteClassName}
                   assetsUSD={item.state.supplyAssetsUsd}
                   assets={item.state.supplyAssets}
                   decimals={item.loanAsset.decimals}
@@ -248,6 +257,7 @@ export function MarketTableBody({
               {columnVisibility.totalBorrow && (
                 <TDTotalSupplyOrBorrow
                   dataLabel="Total Borrow"
+                  valueClassName={quoteClassName}
                   assetsUSD={item.state.borrowAssetsUsd}
                   assets={item.state.borrowAssets}
                   decimals={item.loanAsset.decimals}
@@ -258,6 +268,7 @@ export function MarketTableBody({
               {columnVisibility.liquidity && (
                 <TDTotalSupplyOrBorrow
                   dataLabel="Liquidity"
+                  valueClassName={quoteClassName}
                   assetsUSD={item.state.liquidityAssetsUsd}
                   assets={item.state.liquidityAssets}
                   decimals={item.loanAsset.decimals}
@@ -271,7 +282,10 @@ export function MarketTableBody({
                   className="z-50 text-center"
                   style={{ minWidth: '85px', paddingLeft: 3, paddingRight: 3 }}
                 >
-                  <APYCell market={item} />
+                  <APYCell
+                    market={item}
+                    valueClassName={quoteClassName}
+                  />
                 </TableCell>
               )}
               {columnVisibility.borrowAPY && (
@@ -284,6 +298,7 @@ export function MarketTableBody({
                     <APYCell
                       market={item}
                       mode="borrow"
+                      valueClassName={quoteClassName}
                     />
                   </p>
                 </TableCell>
@@ -295,7 +310,14 @@ export function MarketTableBody({
                   style={{ minWidth: '85px', paddingLeft: 3, paddingRight: 3 }}
                 >
                   <div className="flex justify-center text-sm">
-                    {item.state.apyAtTarget == null ? '—' : <RateFormatted value={item.state.apyAtTarget} />}
+                    {item.state.apyAtTarget == null ? (
+                      '—'
+                    ) : (
+                      <RateFormatted
+                        value={item.state.apyAtTarget}
+                        className={quoteClassName}
+                      />
+                    )}
                   </div>
                 </TableCell>
               )}
@@ -305,7 +327,9 @@ export function MarketTableBody({
                   className="z-50 text-center"
                   style={{ minWidth: '85px', paddingLeft: 3, paddingRight: 3 }}
                 >
-                  <p className="text-sm">{`${(item.state.utilization * 100).toFixed(2)}%`}</p>
+                  <p className="text-sm">
+                    <span className={quoteClassName}>{`${(item.state.utilization * 100).toFixed(2)}%`}</span>
+                  </p>
                 </TableCell>
               )}
               {columnVisibility.dailySupplyAPY && (

@@ -12,19 +12,20 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { TooltipContent } from '@/components/shared/tooltip-content';
 import { MarketFilter } from '@/features/positions/components/markets-filter-compact';
 import { useModal } from '@/hooks/useModal';
+import type { MarketRefreshState } from '@/hooks/useFilteredMarkets';
 import { useResolvedTimeZone } from '@/hooks/useResolvedTimeZone';
 import { useMarketPreferences } from '@/stores/useMarketPreferences';
 import { formatTimeInTimeZone } from '@/utils/timezone';
 
 type MarketsTableActionsProps = {
   onRefresh: () => void;
-  isRefetching: boolean;
+  refreshState: MarketRefreshState;
   isTableLoading: boolean;
   isMobile: boolean;
   dataUpdatedAt: number;
 };
 
-function MarketUpdateAge({ updatedAt }: { updatedAt: number }) {
+function MarketUpdateAge({ updatedAt, updating }: { updatedAt: number; updating: boolean }) {
   const timeZone = useResolvedTimeZone();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -38,7 +39,7 @@ function MarketUpdateAge({ updatedAt }: { updatedAt: number }) {
       document.removeEventListener('visibilitychange', tick);
     };
   }, []);
-  const stale = now - updatedAt >= 5 * 60_000;
+  const stale = !updating && now - updatedAt >= 5 * 60_000;
   const time = formatTimeInTimeZone(new Date(updatedAt), timeZone);
   return (
     <Tooltip
@@ -58,43 +59,59 @@ function MarketUpdateAge({ updatedAt }: { updatedAt: number }) {
             aria-label="Market data may be stale"
           />
         )}
-        {moment(updatedAt).from(Math.max(now, updatedAt))}
+        {now - updatedAt < 45_000 ? 'Just now' : moment(updatedAt).from(now)}
       </span>
     </Tooltip>
   );
 }
 
-export function MarketsTableActions({ onRefresh, isRefetching, isTableLoading, isMobile, dataUpdatedAt }: MarketsTableActionsProps) {
+const refreshLabels = {
+  idle: { label: 'Refresh', detail: 'Fetch the latest rates and liquidity.' },
+  quotes: { label: 'Updating…', detail: 'Showing saved values while the latest data loads.' },
+  'more-markets': { label: 'Loading more…', detail: 'Loading additional markets as token details arrive.' },
+  extras: { label: 'Updating…', detail: 'Checking prices, rewards and market details.' },
+} satisfies Record<MarketRefreshState, { label: string; detail: string }>;
+
+export function MarketsTableActions({ onRefresh, refreshState, isTableLoading, isMobile, dataUpdatedAt }: MarketsTableActionsProps) {
   const { open: openModal } = useModal();
   const { tableViewMode, setTableViewMode } = useMarketPreferences();
   const effectiveTableViewMode = isMobile ? 'compact' : tableViewMode;
-  const shouldShowRefreshLoading = !isTableLoading && isRefetching;
+  const shouldShowRefreshLoading = refreshState !== 'idle';
+  const { label, detail } = refreshLabels[refreshState];
 
   return (
     <>
-      {dataUpdatedAt !== 0 && <MarketUpdateAge updatedAt={dataUpdatedAt} />}
-
-      <MarketFilter />
+      {dataUpdatedAt !== 0 && (
+        <MarketUpdateAge
+          updatedAt={dataUpdatedAt}
+          updating={shouldShowRefreshLoading}
+        />
+      )}
 
       <Tooltip
         content={
           <TooltipContent
-            title="Refresh"
-            detail="Fetch the latest market data"
+            title={shouldShowRefreshLoading ? 'Updating markets' : 'Refresh markets'}
+            detail={detail}
           />
         }
       >
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onRefresh}
-          aria-label="Refresh markets"
-          disabled={isTableLoading || shouldShowRefreshLoading}
-          className="text-secondary min-w-0 px-2"
-        >
-          <RefetchIcon isLoading={shouldShowRefreshLoading} />
-        </Button>
+        <span className="inline-flex">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onRefresh}
+            aria-label="Refresh markets"
+            disabled={isTableLoading || shouldShowRefreshLoading}
+            className="min-w-0 gap-1.5 px-1.5 hover:bg-hovered disabled:opacity-100 disabled:text-secondary"
+          >
+            <RefetchIcon isLoading={shouldShowRefreshLoading} />
+            <span aria-live="polite">{label}</span>
+          </Button>
+        </span>
       </Tooltip>
+
+      <MarketFilter />
 
       {!isMobile && (
         <Tooltip

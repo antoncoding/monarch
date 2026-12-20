@@ -33,6 +33,7 @@ type UseTokenPricesReturn = {
 };
 
 type UseTokenPricesOptions = {
+  deferBackfill?: boolean;
   refetchOnWindowFocus?: boolean;
   refetchOnReconnect?: boolean;
 };
@@ -186,7 +187,11 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
     initialDataUpdatedAt: 0,
     // Keep a settled scope mounted across tab switches. Only defer cold
     // scopes, whose token sets can still change during hidden hydration.
-    enabled: !catalog.isFetching && missing.length > 0 && ((q) => (visible || q.state.dataUpdatedAt > 0) && canRefreshPages(q)),
+    enabled:
+      !options?.deferBackfill &&
+      !catalog.isFetching &&
+      missing.length > 0 &&
+      ((q) => (visible || q.state.dataUpdatedAt > 0) && canRefreshPages(q)),
   });
   const priceEntries = useMemo(() => {
     const entries = new Map<string, TokenPriceCacheEntry>();

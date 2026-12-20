@@ -1994,7 +1994,14 @@ test('a browser reload makes only the saved quote for the reloaded market route 
   for (const type of ['navigate', 'back_forward']) {
     navigation.type = type;
     assert.equal(marketQuoteStaleTime('/markets', 900, 300000), 300000);
+    // A new document can restore saved rows immediately, but must check them
+    // once even within five minutes. In-app Back keeps the completed read.
+    assert.equal(marketQuoteStaleTime('/markets', 900, 300000, true), 0);
+    assert.equal(marketQuoteStaleTime('/markets', 1010, 300000, true), Number.POSITIVE_INFINITY);
   }
+  page.location.pathname = path;
+  assert.equal(marketQuoteStaleTime('/markets', 900, 300000, true), 300000);
+  assert.equal(marketQuoteStaleTime(path, 900, 30000), 30000);
 });
 
 test('a reward refresh inside the cache lifetime preserves a failed campaign type and accepts a verified removal', async (t) => {

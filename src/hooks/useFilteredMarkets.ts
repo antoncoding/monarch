@@ -22,6 +22,8 @@ type UseFilteredMarketsOptions = {
   currentPage?: number;
 };
 
+export type MarketRefreshState = 'idle' | 'quotes' | 'more-markets' | 'extras';
+
 type UseFilteredMarketsResult = {
   markets: Market[];
   rawMarkets: Market[] | undefined;
@@ -29,7 +31,7 @@ type UseFilteredMarketsResult = {
   rateEnrichmentPendingChainIds: Set<number>;
   rateEnrichmentLoading: boolean;
   loading: boolean;
-  isRefetching: boolean;
+  refreshState: MarketRefreshState;
   dataUpdatedAt: number;
   refetch: () => Promise<boolean>;
 };
@@ -159,12 +161,14 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     tokenMetadataUnavailable,
     loading,
     isRefetching,
+    isLoadingMore,
     dataUpdatedAt,
     vaultError,
     refetchVaults,
     isUsdEnrichmentLoading,
     refetch,
   } = useProcessedMarkets({
+    showKnownMarketsWhileLoading: true,
     includeUnknownTokens: preferences.includeUnknownTokens,
     includeKnownTroubledMarkets: preferences.showKnownTroubledMarkets,
   });
@@ -289,7 +293,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
   }, [filters.searchQuery, rateSearch]);
 
   const rateEnrichmentTargets = useMemo(() => {
-    if (!shouldEnableRateEnrichment) {
+    if (!shouldEnableRateEnrichment || isLoadingMore) {
       return [];
     }
 
@@ -313,6 +317,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     return discoverySortedCandidates.slice(startIndex, startIndex + preferences.entriesPerPage);
   }, [
     shouldEnableRateEnrichment,
+    isLoadingMore,
     shouldWaitForOracleMetadata,
     shouldWaitForRateTargetUsd,
     isHistoricalRateSort,
@@ -371,7 +376,8 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
   ]);
   const rateEnrichmentLoading =
     shouldEnableRateEnrichment &&
-    (rateSearch !== filters.searchQuery ||
+    (isLoadingMore ||
+      rateSearch !== filters.searchQuery ||
       shouldWaitForOracleMetadata ||
       shouldWaitForRateTargetUsd ||
       isRateEnrichmentLoading ||
@@ -460,8 +466,8 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     marketDataNotices,
     rateEnrichmentPendingChainIds: shouldEnableRateEnrichment ? rateEnrichmentPendingChainIds : EMPTY_PENDING_CHAIN_IDS,
     rateEnrichmentLoading,
-    loading: loading || shouldWaitForOracleMetadata,
-    isRefetching: isRefetching || isManuallyRefreshing,
+    loading: loading || shouldWaitForOracleMetadata || (isLoadingMore && !markets.length),
+    refreshState: isLoadingMore ? 'more-markets' : isRefetching ? 'quotes' : isManuallyRefreshing ? 'extras' : 'idle',
     dataUpdatedAt,
     refetch: refreshMarkets,
   };

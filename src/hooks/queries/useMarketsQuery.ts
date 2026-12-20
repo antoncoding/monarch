@@ -1,6 +1,6 @@
 import { useMarketPageRefresh } from './useMarketPageRefresh';
 import { canRefreshPages, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useCustomRpcContext } from '@/components/providers/CustomRpcProvider';
 import { supportsMorphoApi } from '@/config/dataSources';
@@ -24,6 +24,7 @@ type MarketsSnapshot = { listedRevision?: number; markets: Market[]; robinhoodRo
 
 type UseMarketsQueryOptions = {
   enabled?: boolean;
+  showKnownMarketsWhileLoading?: boolean;
   refetchInterval?: number | false;
   refetchOnWindowFocus?: boolean;
   /**
@@ -44,7 +45,8 @@ type UseMarketsQueryOptions = {
  *
  * Cache behavior:
  * - staleTime: 5 minutes (data considered fresh)
- * - Market screens refresh the registry manually. Elsewhere it refreshes every 5 minutes and on focus.
+ * - Markets checks saved rows on the first visit, then refreshes manually.
+ *   Elsewhere the registry refreshes every 5 minutes and on focus.
  *
  * @example
  * ```tsx
@@ -73,6 +75,10 @@ export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
   const legacySnapshot = Array.isArray(cachedSnapshot) ? cachedSnapshot : undefined;
   const cachedData = Array.isArray(cachedSnapshot) ? undefined : cachedSnapshot;
   const previousMarkets = legacySnapshot ?? cachedData?.markets;
+  // This is only a progress view for the browsing table. The shared query,
+  // persisted snapshot and other consumers must wait for the complete result.
+  const [preview, setPreview] = useState<{ key: string; signal: AbortSignal; markets: Market[] }>();
+  const showPreview = options?.showKnownMarketsWhileLoading && includeUnknownTokens && !previousMarkets?.length;
 
   const query = useQuery({
     queryKey: isPersistedCacheReady
@@ -116,6 +122,7 @@ export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
           resolveUnknownTokens: includeUnknownTokens,
           trustedTokens: registryTokens,
           previousMarkets,
+          onKnownMarkets: showPreview ? (markets) => setPreview({ key: marketsCacheKey, signal, markets }) : undefined,
           signal,
         });
         tokenMetadataUnavailable = result.tokenMetadataUnavailable;
@@ -228,11 +235,23 @@ export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
     return mapNewlyRecognizedMarkets(snapshot.robinhoodRows, snapshot.markets, findToken);
   }, [query.data, robinhoodTokens, findToken]);
 
+  const pendingRows =
+    showPreview && query.isLoading && preview?.key === marketsCacheKey && !preview.signal.aborted ? preview.markets : undefined;
+  const isLoadingMore = !!pendingRows?.length;
+  useEffect(() => {
+    if (preview && !query.isLoading) setPreview(undefined);
+  }, [preview, query.isLoading]);
+
   return {
     ...query,
-    data,
+    data: data ?? pendingRows,
+    isLoadingMore,
+    // A token revision can force initialDataUpdatedAt to zero. Keep the
+    // snapshot's actual age visible while the replacement is being prepared.
+    dataUpdatedAt: query.dataUpdatedAt || cachedMarkets?.updatedAt || 0,
+    isRefetching: query.isRefetching || (enabled && !!previousMarkets && !tokensReady && !query.isPaused),
     tokenMetadataUnavailable: !!query.data?.tokenMetadataUnavailable || query.error instanceof TokenMetadataUnavailableError,
     // Preserve the existing loading UI while the query is intentionally gated.
-    isLoading: enabled && !cachedMarkets && (!tokensReady || !isPersistedCacheReady || query.isLoading),
+    isLoading: enabled && !cachedMarkets && !isLoadingMore && (!tokensReady || !isPersistedCacheReady || query.isLoading),
   };
 };

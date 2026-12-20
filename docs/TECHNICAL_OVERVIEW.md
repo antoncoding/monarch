@@ -210,7 +210,7 @@ Market metrics: external data API via `/v1/markets/metrics`
 ### Dynamic Data (Runtime fetched)
 | Data Type | Source | Refresh | Query Hook |
 |-----------|--------|---------|------------|
-| Markets list | Monarch multi-chain → Morpho per supported missing chain | 5 min stale | `useMarketsQuery` |
+| Markets list | Monarch multi-chain → Morpho per supported missing chain | Show saved rows and check once per document, then manual refresh with a warning after 5 min | `useMarketsQuery` |
 | Rolling market `24h/7d/30d` rates | Morpho API rolling fields for targeted selectors → archive RPC snapshots + Morpho SDK math fallback | 15 min stale | `useMarketRateEnrichmentQuery` |
 | Market metrics and flags | Monarch API | 15 min stale | `useMarketMetricsQuery` and `useMarketDiscoveryFlagsQuery`; see `docs/MARKET_FLAGS.md` for the compact flags shape |
 | Market state (APY, utilization, balances) | Monarch market row + RPC balances; contract multicall on fallback | 30s stale | `useMarketData` |

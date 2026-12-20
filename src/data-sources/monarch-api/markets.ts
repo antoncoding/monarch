@@ -52,6 +52,7 @@ type MapMonarchMarketRowsOptions = {
   recoverMissingTokens?: boolean;
   trustedTokens?: ERC20Token[];
   previousMarkets?: readonly Market[];
+  onKnownMarkets?: (markets: Market[]) => void;
   fallbackTokens?: () => Promise<TokenInfo[]>;
 };
 
@@ -254,10 +255,14 @@ const mapMonarchMarketRows = async (
   }
 
   const tokens = getMarketTokenInputs(rows);
+  const mapRows = (resolved: TokenMetadataResolution, previous = new Map<string, Market>()) =>
+    rows.map((market) => mapMonarchMarketToMarket(market, resolved, previous)).filter((market): market is Market => market !== null);
+  const onKnownMarkets = !options.previousMarkets?.length && options.onKnownMarkets;
   const resolution = await resolveTokenInfos(tokens, customRpcUrls, {
     resolveUnknownTokens: options.resolveUnknownTokens,
     trustedTokens: options.trustedTokens,
     signal: options.signal,
+    onKnownTokens: onKnownMarkets ? (known) => onKnownMarkets(mapRows(known)) : undefined,
   });
   // Only consult the page's metadata if Monarch could not identify a token.
   if (
@@ -293,9 +298,7 @@ const mapMonarchMarketRows = async (
   const previousMarketsByKey = new Map(
     previousMarkets?.map((market) => [getMarketIdentityKey(market.morphoBlue.chain.id, market.uniqueKey), market]),
   );
-  const markets = rows
-    .map((market) => mapMonarchMarketToMarket(market, resolution, previousMarketsByKey))
-    .filter((market): market is Market => market !== null);
+  const markets = mapRows(resolution, previousMarketsByKey);
 
   if (tokenMetadataUnavailable && markets.length === 0) throw new TokenMetadataUnavailableError();
   return { markets, tokenMetadataUnavailable };

@@ -106,7 +106,7 @@ export const useMarketRateEnrichmentQuery = (markets: Market[], enabled = true) 
 
     marketsByChain.forEach(([chainId], index) => {
       const query = enrichmentQueries[index];
-      if (!query || query.isPending || (!query.data && query.isFetching)) {
+      if (!query || query.isPending || query.isFetching) {
         pending.add(chainId);
       }
     });

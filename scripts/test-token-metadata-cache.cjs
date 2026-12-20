@@ -178,6 +178,45 @@ test('a cold malformed response rejects at the market fetcher while a valid spar
   assert.equal(await fetchMarketDetail(row.marketId, mainnet.chainId), null);
 });
 
+test('known markets render before unknown token metadata settles without an extra indexer or metadata request', async () => {
+  const known = marketRow({ chainId: 1, address: '0x2260fac5e5542a773aa44fbcfedf7c193bc2c599' });
+  const rows = [known, marketRow(base)];
+  let preview;
+  let arrivedBeforeMetadata = false;
+  const read = mockMarketRegistry(rows, () => {
+    arrivedBeforeMetadata = !!preview;
+    return tokensResponse([base]);
+  });
+  const result = await fetchMonarchMarkets(
+    undefined,
+    {},
+    {
+      onKnownMarkets: (markets) => {
+        preview = markets;
+      },
+    },
+  );
+  assert.equal(arrivedBeforeMetadata, true);
+  assert.deepEqual(
+    preview.map((market) => market.uniqueKey),
+    [known.marketId],
+  );
+  assert.equal(preview[0].collateralAsset.symbol, 'WBTC');
+  assert.equal(preview[0].state.supplyAssets, known.totalSupplyAssets);
+  assert.equal(result.markets.length, 2);
+  assert.equal(read.mock.callCount(), 2);
+
+  // Never replace an existing complete list with a smaller intermediate view.
+  await fetchMonarchMarkets(
+    undefined,
+    {},
+    {
+      previousMarkets: result.markets,
+      onKnownMarkets: () => assert.fail('a warm refresh must retain the saved list'),
+    },
+  );
+});
+
 test('the registry preserves valid markets and recovers a previous market when its token lookup fails', async () => {
   let tokenResponse = () => tokensResponse([mainnet, base]);
   const rows = [marketRow(mainnet), marketRow(base)];

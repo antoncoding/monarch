@@ -57,16 +57,18 @@ export function applyNewerMarketRow(row: Market, detail: Market | undefined): Ma
   };
 }
 
-// Revalidate a saved quote once on a browser reload of its own route. Once a
-// read completes in this document, normal navigation and focus use the usual TTL.
+// The directory paints a saved snapshot but checks it once per document.
+// Detail keeps its short TTL unless that specific market was reloaded.
 export function marketQuoteStaleTime(path: string, updatedAt: number, ttl: number, manual = false): number {
   if (typeof window === 'undefined' || !updatedAt) return ttl;
   const timing = window.performance;
   if (!timing) return ttl;
   if (updatedAt >= timing.timeOrigin) return manual ? Number.POSITIVE_INFINITY : ttl;
+  const expected = path.toLowerCase();
+  if (window.location.pathname.toLowerCase().replace(/\/$/, '') !== expected) return ttl;
+  if (manual && expected === '/markets') return 0;
   const navigation = timing.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined;
   if (navigation?.type !== 'reload') return ttl;
-  const expected = path.toLowerCase();
   const entryPath = new URL(navigation.name).pathname.toLowerCase().replace(/\/$/, '');
-  return entryPath === expected && window.location.pathname.toLowerCase().replace(/\/$/, '') === expected ? 0 : ttl;
+  return entryPath === expected ? 0 : ttl;
 }

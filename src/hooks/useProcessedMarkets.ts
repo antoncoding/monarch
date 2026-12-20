@@ -21,6 +21,7 @@ import type { Market } from '@/utils/types';
 
 type UseProcessedMarketsOptions = {
   enabled?: boolean;
+  showKnownMarketsWhileLoading?: boolean;
   marketsRefetchInterval?: number | false;
   marketsRefetchOnWindowFocus?: boolean;
   enableMorphoMetadata?: boolean;
@@ -83,6 +84,7 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
     data: rawMarketsFromQuery,
     tokenMetadataUnavailable,
     isLoading,
+    isLoadingMore,
     isRefetching,
     dataUpdatedAt,
     error,
@@ -92,6 +94,7 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
     refetchInterval: options?.marketsRefetchInterval,
     refetchOnWindowFocus: options?.marketsRefetchOnWindowFocus,
     includeUnknownTokens: options?.includeUnknownTokens,
+    showKnownMarketsWhileLoading: options?.showKnownMarketsWhileLoading,
   });
   const {
     whitelistLookup,
@@ -209,6 +212,7 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
     refetchPrices,
   } = useUsdEnrichedMarkets(processedData.allMarkets, {
     enabled: enabled && enableUsdEnrichment,
+    deferBackfill: isLoadingMore,
     refetchOnReconnect: marketPageRefresh?.refetchOnReconnect,
   });
 
@@ -237,6 +241,7 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
     vaultError,
     refetchVaults,
     loading: isLoading,
+    isLoadingMore,
     isRefetching,
     error,
     refetch,

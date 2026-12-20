@@ -34,7 +34,7 @@ export default function Markets() {
     rateEnrichmentPendingChainIds,
     rateEnrichmentLoading,
     loading,
-    isRefetching,
+    refreshState,
     dataUpdatedAt,
     refetch,
   } = useFilteredMarkets({ currentPage });
@@ -249,7 +249,7 @@ export default function Markets() {
             markets={markets}
             rawMarkets={rawMarkets}
             loading={loading}
-            isRefetching={isRefetching}
+            refreshState={refreshState}
             dataUpdatedAt={dataUpdatedAt}
             rateEnrichmentPendingChainIds={rateEnrichmentPendingChainIds}
             rateEnrichmentLoading={rateEnrichmentLoading}

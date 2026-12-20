@@ -110,7 +110,9 @@ The checked `envio-indexer/schema.graphql` has `Market`, `MarketHourlySnapshot`,
 
 ### Market refresh behavior
 
-The market list shows elapsed time and warns at five minutes. Refresh requests market data and prices, the displayed reward campaigns and active historical columns. A browser reload revalidates the saved quote. A warm visit within the same document reuses it. The timestamp tracks the registry, even if a more recent detail quote has updated one row.
+Markets displays saved rows immediately and checks them on the first visit in a new document, including a browser reload. In-app navigation reuses the completed read. While the check runs, saved numbers appear in grey with a moving highlight. A failed check leaves the numbers available with a retry notice. The relative timestamp tracks the registry, even if a newer detail quote updated one row. It warns after five minutes. Refresh requests market data and prices, the displayed reward campaigns and active historical columns.
+
+On a cold visit with unknown tokens enabled, the table can show markets with recognized assets while token metadata loads. The partial list stays local to the table. Only the completed registry drives historical rate requests, missing-price batches and persistence.
 
 Visible detail and transaction screens share a 30-second market query. Transaction oracle reads and connected account positions use the same cadence. Allocator roles, fees and caps are read when an eligible transaction dialog opens. A failed quote refresh preserves the previous data and exposes a retry. Catalogs and rewards do not run interval, focus or reconnect refreshes on these routes. Other routes keep their own policies.
 
