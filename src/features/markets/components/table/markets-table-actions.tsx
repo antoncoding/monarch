@@ -103,10 +103,15 @@ export function MarketsTableActions({ onRefresh, refreshState, isTableLoading, i
             onClick={onRefresh}
             aria-label="Refresh markets"
             disabled={isTableLoading || shouldShowRefreshLoading}
-            className="min-w-0 gap-1.5 px-1.5 hover:bg-hovered disabled:opacity-100 disabled:text-secondary"
+            className="text-secondary min-w-0 px-2 disabled:opacity-100"
           >
             <RefetchIcon isLoading={shouldShowRefreshLoading} />
-            <span aria-live="polite">{label}</span>
+            <span
+              className="sr-only"
+              aria-live="polite"
+            >
+              {label}
+            </span>
           </Button>
         </span>
       </Tooltip>
