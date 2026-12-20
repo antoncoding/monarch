@@ -24,6 +24,12 @@ type UseFilteredMarketsOptions = {
 
 export type MarketRefreshState = 'idle' | 'quotes' | 'more-markets' | 'extras';
 
+export type MarketUpdate = {
+  updatedAt: number;
+  usingSavedData: boolean;
+  priceError: boolean;
+};
+
 type UseFilteredMarketsResult = {
   markets: Market[];
   rawMarkets: Market[] | undefined;
@@ -32,8 +38,8 @@ type UseFilteredMarketsResult = {
   rateEnrichmentLoading: boolean;
   loading: boolean;
   refreshState: MarketRefreshState;
-  dataUpdatedAt: number;
-  refetch: () => Promise<boolean>;
+  marketUpdate: MarketUpdate;
+  refetch: () => Promise<{ listUpdated: boolean; incomplete: string[] }>;
 };
 
 export type MarketDataNotice = {
@@ -339,25 +345,24 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     setIsManuallyRefreshing(true);
     try {
       const join = { cancelRefetch: false };
-      const [registry, robinhood, ratesReady, vaults, pricesReady, listings, rewards] = await Promise.all([
+      const [registry, robinhood, ratesReady, vaults, listings, rewards] = await Promise.all([
         refetch(join),
         robinhoodTokensFailed ? refetchRobinhoodTokens(join) : undefined,
         refetchRates(),
         showVaultNotice ? refetchVaults(join) : undefined,
-        refetchPrices(true),
         listingsFailed ? refetchListings(join) : undefined,
         showFullRewardAPY ? refetchRewards(join) : undefined,
+        // A catalog error can concern an unrelated token. Keep it in the timestamp tooltip.
+        refetchPrices(true),
       ]);
-      return (
-        ratesReady &&
-        pricesReady &&
-        registry.isSuccess &&
-        !registry.data.tokenMetadataUnavailable &&
-        (!rewards || (rewards.isSuccess && !rewards.data.incomplete)) &&
-        (!vaults || (vaults.isSuccess && vaults.data.every((vault) => vault.marketIds !== null))) &&
-        (listings?.isSuccess ?? true) &&
-        (robinhood?.isSuccess ?? true)
-      );
+      const incomplete: string[] = [];
+      if (registry.data?.tokenMetadataUnavailable) incomplete.push('token details');
+      if (robinhood && !robinhood.isSuccess) incomplete.push('Robinhood tokens');
+      if (!ratesReady) incomplete.push('historical rates');
+      if (vaults && (!vaults.isSuccess || vaults.data.some((vault) => vault.marketIds === null))) incomplete.push('vault allocations');
+      if (listings && !listings.isSuccess) incomplete.push('market listings');
+      if (rewards && (!rewards.isSuccess || rewards.data.incomplete)) incomplete.push('rewards');
+      return { listUpdated: registry.isSuccess, incomplete };
     } finally {
       setIsManuallyRefreshing(false);
     }
@@ -395,11 +400,6 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
           : 'Market data is unavailable. Refresh to retry.',
       });
     }
-    if (priceError)
-      notices.push({
-        id: 'market-prices',
-        impact: 'Token prices could not be refreshed. USD values may be missing or out of date. Refresh to retry.',
-      });
     if (showRobinhoodNotice) notices.push(ROBINHOOD_TOKEN_NOTICE);
     if (showVaultNotice)
       notices.push({
@@ -421,7 +421,6 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
   }, [
     registryError,
     rawMarkets?.length,
-    priceError,
     morphoRateFailedChainIds,
     shouldEnableRateEnrichment,
     showRobinhoodNotice,
@@ -468,7 +467,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     rateEnrichmentLoading,
     loading: loading || shouldWaitForOracleMetadata || (isLoadingMore && !markets.length),
     refreshState: isLoadingMore ? 'more-markets' : isRefetching ? 'quotes' : isManuallyRefreshing ? 'extras' : 'idle',
-    dataUpdatedAt,
+    marketUpdate: { updatedAt: dataUpdatedAt, usingSavedData: Boolean(registryError), priceError: Boolean(priceError) },
     refetch: refreshMarkets,
   };
 };

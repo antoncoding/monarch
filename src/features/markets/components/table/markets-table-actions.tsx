@@ -12,7 +12,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { TooltipContent } from '@/components/shared/tooltip-content';
 import { MarketFilter } from '@/features/positions/components/markets-filter-compact';
 import { useModal } from '@/hooks/useModal';
-import type { MarketRefreshState } from '@/hooks/useFilteredMarkets';
+import type { MarketRefreshState, MarketUpdate } from '@/hooks/useFilteredMarkets';
 import { useResolvedTimeZone } from '@/hooks/useResolvedTimeZone';
 import { useMarketPreferences } from '@/stores/useMarketPreferences';
 import { formatTimeInTimeZone } from '@/utils/timezone';
@@ -22,10 +22,10 @@ type MarketsTableActionsProps = {
   refreshState: MarketRefreshState;
   isTableLoading: boolean;
   isMobile: boolean;
-  dataUpdatedAt: number;
+  marketUpdate: MarketUpdate;
 };
 
-function MarketUpdateAge({ updatedAt, updating }: { updatedAt: number; updating: boolean }) {
+function MarketUpdateAge({ updatedAt, usingSavedData, priceError, updating }: MarketUpdate & { updating: boolean }) {
   const timeZone = useResolvedTimeZone();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -45,8 +45,9 @@ function MarketUpdateAge({ updatedAt, updating }: { updatedAt: number; updating:
     <Tooltip
       content={
         <TooltipContent
-          title="Last updated"
+          title="Last market list update"
           detail={stale ? `${time}. Refresh to see current rates and liquidity.` : time}
+          secondaryDetail={priceError ? 'Some USD values may be older or unavailable.' : undefined}
         />
       }
     >
@@ -59,7 +60,7 @@ function MarketUpdateAge({ updatedAt, updating }: { updatedAt: number; updating:
             aria-label="Market data may be stale"
           />
         )}
-        {now - updatedAt < 45_000 ? 'Just now' : moment(updatedAt).from(now)}
+        {usingSavedData ? 'Saved' : now - updatedAt < 45_000 ? 'Just now' : moment(updatedAt).from(now)}
       </span>
     </Tooltip>
   );
@@ -72,7 +73,7 @@ const refreshLabels = {
   extras: { label: 'Updating…', detail: 'Checking prices, rewards and market details.' },
 } satisfies Record<MarketRefreshState, { label: string; detail: string }>;
 
-export function MarketsTableActions({ onRefresh, refreshState, isTableLoading, isMobile, dataUpdatedAt }: MarketsTableActionsProps) {
+export function MarketsTableActions({ onRefresh, refreshState, isTableLoading, isMobile, marketUpdate }: MarketsTableActionsProps) {
   const { open: openModal } = useModal();
   const { tableViewMode, setTableViewMode } = useMarketPreferences();
   const effectiveTableViewMode = isMobile ? 'compact' : tableViewMode;
@@ -81,9 +82,9 @@ export function MarketsTableActions({ onRefresh, refreshState, isTableLoading, i
 
   return (
     <>
-      {dataUpdatedAt !== 0 && (
+      {marketUpdate.updatedAt !== 0 && (
         <MarketUpdateAge
-          updatedAt={dataUpdatedAt}
+          {...marketUpdate}
           updating={shouldShowRefreshLoading}
         />
       )}

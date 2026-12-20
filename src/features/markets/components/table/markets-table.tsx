@@ -7,7 +7,7 @@ import EmptyScreen from '@/components/status/empty-screen';
 import LoadingScreen from '@/components/status/loading-screen';
 import { useMarketV2SupplyingVaultsQuery } from '@/hooks/queries/useMarketV2SupplyingVaultsQuery';
 import { useEffectiveTrustedVaults } from '@/hooks/useEffectiveTrustedVaults';
-import type { MarketRefreshState } from '@/hooks/useFilteredMarkets';
+import type { MarketRefreshState, MarketUpdate } from '@/hooks/useFilteredMarkets';
 import { useRateLabel } from '@/hooks/useRateLabel';
 import { useTrustedVaultMetadata } from '@/hooks/useTrustedVaultMetadata';
 import { useMarketPreferences } from '@/stores/useMarketPreferences';
@@ -25,7 +25,7 @@ type MarketsTableProps = {
   rawMarkets: Market[] | undefined;
   loading: boolean;
   refreshState: MarketRefreshState;
-  dataUpdatedAt: number;
+  marketUpdate: MarketUpdate;
   rateEnrichmentPendingChainIds: Set<number>;
   rateEnrichmentLoading: boolean;
   className?: string;
@@ -41,7 +41,7 @@ function MarketsTable({
   rawMarkets,
   loading,
   refreshState,
-  dataUpdatedAt,
+  marketUpdate,
   rateEnrichmentPendingChainIds,
   rateEnrichmentLoading,
   className,
@@ -149,7 +149,7 @@ function MarketsTable({
             refreshState={refreshState}
             isTableLoading={loading}
             isMobile={isMobile}
-            dataUpdatedAt={dataUpdatedAt}
+            marketUpdate={marketUpdate}
           />
         }
         className="w-full"

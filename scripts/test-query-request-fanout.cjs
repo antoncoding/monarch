@@ -2055,6 +2055,54 @@ test('a multi-source market detail refresh distinguishes Morpho absence from una
   await assert.rejects(fetchMorphoMarketMetadata(id, 1), /INTERNAL_SERVER_ERROR/);
 });
 
+test('Markets keeps price failures out of the list banner and distinguishes a failed list refresh from a failed price refresh', async (t) => {
+  const { useFilteredMarkets } = require('../src/hooks/useFilteredMarkets');
+  const { client, render, query } = observe(t, useFilteredMarkets);
+  render();
+  const market = {
+    ...marketHints[0].market,
+    loanAsset: { address: userAddress, symbol: 'TEST', decimals: 6 },
+    state: { supplyAssets: '1000000', supplyApy: 0.04 },
+  };
+  const registry = client.getQueryCache().find({ queryKey: ['markets'], exact: false });
+  registry.setData({ markets: [market], robinhoodRows: [], tokenMetadataUnavailable: false });
+  const updatedAt = registry.state.dataUpdatedAt;
+  render();
+  let listDown = true;
+  let priceReads = 0;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (String(url).includes('/markets/blue/tokens')) {
+      priceReads++;
+      return Response.json({
+        data: [
+          { chain_id: 1, address: userAddress, price: { usd: 2, timestamp: Math.floor(Date.now() / 1000) } },
+          { chain_id: 8453, address: userAddress, price: { usd: 'broken' } },
+        ],
+      });
+    }
+    if (String(url).includes('/v4/campaigns')) return Response.json([]);
+    if (JSON.parse(init.body).query.includes('EnvioMarketsPage')) {
+      return listDown ? new Response(null, { status: 503 }) : Response.json({ data: { Market: [] } });
+    }
+    return Response.json({ data: { markets: { items: [], pageInfo: { countTotal: 0 } } } });
+  });
+  await query('tokenPrices').fetch();
+  const partial = render();
+  assert.deepEqual(partial.marketDataNotices, []);
+  assert.deepEqual(partial.marketUpdate, { updatedAt, usingSavedData: false, priceError: true });
+  assert.equal((await partial.refetch()).listUpdated, false);
+  const saved = render();
+  assert.deepEqual(saved.marketUpdate, { updatedAt, usingSavedData: true, priceError: true });
+  assert.deepEqual(
+    saved.marketDataNotices.map((notice) => notice.id),
+    ['market-registry'],
+  );
+  listDown = false;
+  assert.deepEqual(await saved.refetch(), { listUpdated: true, incomplete: [] });
+  assert.equal(priceReads, 3);
+  assert.equal(render().marketUpdate.usingSavedData, false);
+});
+
 test('manual Markets refresh still requests one fresh registry when an optional listing previously failed', async (t) => {
   const { useFilteredMarkets } = require('../src/hooks/useFilteredMarkets');
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
