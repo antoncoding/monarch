@@ -34,8 +34,8 @@ export default function Markets() {
     rateEnrichmentPendingChainIds,
     rateEnrichmentLoading,
     loading,
-    isRefetching,
-    dataUpdatedAt,
+    refreshState,
+    marketUpdate,
     refetch,
   } = useFilteredMarkets({ currentPage });
 
@@ -191,10 +191,13 @@ export default function Markets() {
   }, []);
 
   const handleRefresh = useCallback(async () => {
-    if (await refetch()) {
-      toast.success('Markets refreshed');
+    const { listUpdated, incomplete } = await refetch();
+    if (!listUpdated) {
+      toast.error('Could not refresh the market list');
+    } else if (incomplete.length) {
+      toast.info('Market list refreshed', `Could not refresh ${incomplete.join(', ')}.`);
     } else {
-      toast.error('Some market data could not be refreshed');
+      toast.success('Market list refreshed');
     }
   }, [refetch, toast]);
 
@@ -249,8 +252,8 @@ export default function Markets() {
             markets={markets}
             rawMarkets={rawMarkets}
             loading={loading}
-            isRefetching={isRefetching}
-            dataUpdatedAt={dataUpdatedAt}
+            refreshState={refreshState}
+            marketUpdate={marketUpdate}
             rateEnrichmentPendingChainIds={rateEnrichmentPendingChainIds}
             rateEnrichmentLoading={rateEnrichmentLoading}
             className={shouldUseFullWidthTableLayout ? 'w-full' : 'w-fit'}

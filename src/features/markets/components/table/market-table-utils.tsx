@@ -78,6 +78,7 @@ export function TDTotalSupplyOrBorrow({
   decimals,
   symbol,
   isEstimated = false,
+  valueClassName,
 }: {
   dataLabel: string;
   assetsUSD: number;
@@ -85,6 +86,7 @@ export function TDTotalSupplyOrBorrow({
   decimals: number;
   symbol: string;
   isEstimated?: boolean;
+  valueClassName?: string;
 }) {
   return (
     <TableCell
@@ -93,9 +95,13 @@ export function TDTotalSupplyOrBorrow({
       style={{ minWidth: '120px' }}
     >
       <p className="z-50">
-        <EstimatedValueTooltip isEstimated={isEstimated}>${formatReadable(Number(assetsUSD))}</EstimatedValueTooltip>
+        <EstimatedValueTooltip isEstimated={isEstimated}>
+          <span className={valueClassName}>${formatReadable(Number(assetsUSD))}</span>
+        </EstimatedValueTooltip>
       </p>
-      <p className="z-50 opacity-70">{`${formatReadable(formatBalance(assets, decimals))} ${symbol}`}</p>
+      <p className="z-50">
+        <span className={valueClassName ?? 'opacity-70'}>{`${formatReadable(formatBalance(assets, decimals))} ${symbol}`}</span>
+      </p>
     </TableCell>
   );
 }

@@ -5,7 +5,6 @@ import { Suspense } from 'react';
 import GoogleAnalytics from '@/components/GoogleAnalytics/GoogleAnalytics';
 import { ClientProviders } from '@/components/providers/ClientProviders';
 import { QueryProvider } from '@/components/providers/QueryProvider';
-import RiskNotificationModal from '@/modals/risk-notification-modal';
 import { VaultRegistryProvider } from '@/contexts/VaultRegistryContext';
 import OnchainProviders from '@/OnchainProviders';
 import { ModalRenderer } from '@/components/modals/ModalRenderer';
@@ -47,7 +46,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                     <ReferralTrackingProvider />
                   </Suspense>
                   {children}
-                  <RiskNotificationModal />
                   <ModalRenderer />
                   <GlobalTransactionModals />
                 </ClientProviders>

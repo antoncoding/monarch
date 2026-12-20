@@ -400,6 +400,8 @@ type MarketHeaderProps = {
   userPosition?: MarketPosition | null;
   oraclePrice?: string;
   allWarnings?: WarningWithDetail[];
+  checkingRisk?: boolean;
+  retryRisk?: () => void;
   onSupplyClick?: () => void;
   onWithdrawClick?: () => void;
   onBorrowClick?: () => void;
@@ -496,6 +498,8 @@ export function MarketHeader({
   userPosition = null,
   oraclePrice,
   allWarnings = [],
+  checkingRisk,
+  retryRisk,
   onSupplyClick = () => {},
   onWithdrawClick = () => {},
   onBorrowClick = () => {},
@@ -589,6 +593,8 @@ export function MarketHeader({
   // Render summary badges based on warning counts
   const renderSummaryBadges = (): React.ReactNode => {
     if (allWarnings.length === 0) {
+      if (checkingRisk) return <span className="text-xs text-secondary">Checking risks…</span>;
+      if (retryRisk) return null;
       return (
         <StatusBadge
           variant="success"
@@ -842,6 +848,15 @@ export function MarketHeader({
             <div className="flex flex-wrap items-center gap-2">
               <DiscoverySummaryBadges items={discoveryItems} />
               {renderSummaryBadges()}
+              {retryRisk && (
+                <button
+                  type="button"
+                  className="text-xs text-secondary hover:text-primary"
+                  onClick={() => void retryRisk()}
+                >
+                  Morpho risk checks unavailable · Retry
+                </button>
+              )}
             </div>
             <button
               type="button"

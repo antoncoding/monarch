@@ -1,3 +1,4 @@
+import { useMarketPageRefresh } from './useMarketPageRefresh';
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
 import { addListedTokens } from '@/data-sources/monarch-api/listed-tokens';
@@ -97,6 +98,7 @@ export const useTokensQuery = ({ pollListedTokens = false } = {}) => {
     staleTime: TOKEN_METADATA_STALE_TIME,
     refetchInterval: TOKEN_METADATA_REFETCH_INTERVAL,
     refetchOnWindowFocus: true,
+    ...useMarketPageRefresh(),
   });
 
   const listed = useListedTokensQuery(pollListedTokens);

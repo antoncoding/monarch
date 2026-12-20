@@ -1,3 +1,4 @@
+import { MarketQuoteNotice } from '@/components/shared/market-quote-notice';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronDownIcon } from '@radix-ui/react-icons';
 import { IoWarningOutline } from 'react-icons/io5';
@@ -18,6 +19,7 @@ import { AddCollateralAndLeverage } from './components/add-collateral-and-levera
 
 type LeverageModalProps = {
   market: Market;
+  retryQuote?: () => void;
   onOpenChange: (open: boolean) => void;
   oraclePrice: bigint;
   refetch?: () => void;
@@ -92,6 +94,7 @@ function RouteModeBadge({ value, availableModes, onValueChange }: RouteModeBadge
 
 export function LeverageModal({
   market,
+  retryQuote,
   onOpenChange,
   oraclePrice,
   refetch,
@@ -278,6 +281,7 @@ export function LeverageModal({
         }
       />
       <ModalBody>
+        <MarketQuoteNotice retry={retryQuote} />
         {routeContent ? (
           routeContent
         ) : isErc4626ProbeLoading || isErc4626ProbeRefetching ? (

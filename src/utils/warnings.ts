@@ -171,21 +171,14 @@ export const getMarketWarningsWithDetail = (market: Market, optionsOrWhitelist?:
     }
   }
 
-  // Append bad debt warnings
-  try {
-    const badDebtUnderlying = market.realizedBadDebt.underlying;
-    if (badDebtUnderlying != null) {
-      const badDebt = BigInt(badDebtUnderlying);
-      if (badDebt > 0n) {
-        // only push the bad debt error is it's > 10BPS
-        const supplyAssets = BigInt(market.state.supplyAssets);
-        if (badDebt * 1000n > supplyAssets) {
-          result.push(BAD_DEBT);
-        }
-      }
-    }
-  } catch {
-    // ignore invalid BigInt values (e.g., decimal strings like "0.00")
+  const debt = market.accruedBadDebtAssets;
+  if (debt != null) {
+    // Compare raw loan units at the exact 10 bps boundary.
+    if (BigInt(debt) * 1000n > BigInt(market.state.supplyAssets)) result.push(BAD_DEBT);
+  } else if (market.warnings.some((warning) => warning.type === BAD_DEBT.code)) {
+    result.push({ ...BAD_DEBT, description: 'Morpho reports realized bad debt for this market.' });
+  } else if (debt === null) {
+    result.push({ ...BAD_DEBT, code: 'bad_debt_unavailable', description: 'Realized bad debt could not be verified.' });
   }
 
   const utilization = market.state.utilization;

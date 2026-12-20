@@ -1,5 +1,7 @@
 'use client';
 
+import { useEffect, useState } from 'react';
+import { IoWarningOutline } from 'react-icons/io5';
 import moment from 'moment';
 import { RefetchIcon } from '@/components/ui/refetch-icon';
 import { CgDisplayFullwidth } from 'react-icons/cg';
@@ -10,62 +12,112 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { TooltipContent } from '@/components/shared/tooltip-content';
 import { MarketFilter } from '@/features/positions/components/markets-filter-compact';
 import { useModal } from '@/hooks/useModal';
+import type { MarketRefreshState, MarketUpdate } from '@/hooks/useFilteredMarkets';
 import { useResolvedTimeZone } from '@/hooks/useResolvedTimeZone';
 import { useMarketPreferences } from '@/stores/useMarketPreferences';
 import { formatTimeInTimeZone } from '@/utils/timezone';
 
 type MarketsTableActionsProps = {
   onRefresh: () => void;
-  isRefetching: boolean;
+  refreshState: MarketRefreshState;
   isTableLoading: boolean;
   isMobile: boolean;
-  dataUpdatedAt: number;
+  marketUpdate: MarketUpdate;
 };
 
-export function MarketsTableActions({ onRefresh, isRefetching, isTableLoading, isMobile, dataUpdatedAt }: MarketsTableActionsProps) {
-  const { open: openModal } = useModal();
+function MarketUpdateAge({ updatedAt, usingSavedData, priceError, updating }: MarketUpdate & { updating: boolean }) {
   const timeZone = useResolvedTimeZone();
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const tick = () => {
+      if (!document.hidden) setNow(Date.now());
+    };
+    const timer = window.setInterval(tick, 15_000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, []);
+  const stale = !updating && now - updatedAt >= 5 * 60_000;
+  const time = formatTimeInTimeZone(new Date(updatedAt), timeZone);
+  return (
+    <Tooltip
+      content={
+        <TooltipContent
+          title="Last market list update"
+          detail={stale ? `${time}. Refresh to see current rates and liquidity.` : time}
+          secondaryDetail={priceError ? 'Some USD values may be older or unavailable.' : undefined}
+        />
+      }
+    >
+      <span className="inline-flex items-center gap-1 text-xs text-secondary whitespace-nowrap cursor-default">
+        {stale && (
+          <IoWarningOutline
+            size={14}
+            className="text-amber-500"
+            role="img"
+            aria-label="Market data may be stale"
+          />
+        )}
+        {usingSavedData ? 'Saved' : now - updatedAt < 45_000 ? 'Just now' : moment(updatedAt).from(now)}
+      </span>
+    </Tooltip>
+  );
+}
+
+const refreshLabels = {
+  idle: { label: 'Refresh', detail: 'Fetch the latest rates and liquidity.' },
+  quotes: { label: 'Updating…', detail: 'Showing saved values while the latest data loads.' },
+  'more-markets': { label: 'Loading more…', detail: 'Loading additional markets as token details arrive.' },
+  extras: { label: 'Updating…', detail: 'Checking prices, rewards and market details.' },
+} satisfies Record<MarketRefreshState, { label: string; detail: string }>;
+
+export function MarketsTableActions({ onRefresh, refreshState, isTableLoading, isMobile, marketUpdate }: MarketsTableActionsProps) {
+  const { open: openModal } = useModal();
   const { tableViewMode, setTableViewMode } = useMarketPreferences();
   const effectiveTableViewMode = isMobile ? 'compact' : tableViewMode;
-  const shouldShowRefreshLoading = !isTableLoading && isRefetching;
-  const updatedAtDisplay = formatTimeInTimeZone(new Date(dataUpdatedAt), timeZone);
+  const shouldShowRefreshLoading = refreshState !== 'idle';
+  const { label, detail } = refreshLabels[refreshState];
 
   return (
     <>
-      {dataUpdatedAt !== 0 && (
-        <Tooltip
-          content={
-            <TooltipContent
-              title="Last updated"
-              detail={`${updatedAtDisplay} (${moment(dataUpdatedAt).fromNow()})`}
-            />
-          }
-        >
-          <span className="text-xs text-secondary whitespace-nowrap cursor-default">{updatedAtDisplay}</span>
-        </Tooltip>
+      {marketUpdate.updatedAt !== 0 && (
+        <MarketUpdateAge
+          {...marketUpdate}
+          updating={shouldShowRefreshLoading}
+        />
       )}
-
-      <MarketFilter />
 
       <Tooltip
         content={
           <TooltipContent
-            title="Refresh"
-            detail="Fetch the latest market data"
+            title={shouldShowRefreshLoading ? 'Updating markets' : 'Refresh markets'}
+            detail={detail}
           />
         }
       >
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onRefresh}
-          aria-label="Refresh markets"
-          disabled={isTableLoading || shouldShowRefreshLoading}
-          className="text-secondary min-w-0 px-2"
-        >
-          <RefetchIcon isLoading={shouldShowRefreshLoading} />
-        </Button>
+        <span className="inline-flex">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onRefresh}
+            aria-label="Refresh markets"
+            disabled={isTableLoading || shouldShowRefreshLoading}
+            className="text-secondary min-w-0 px-2 disabled:opacity-100"
+          >
+            <RefetchIcon isLoading={shouldShowRefreshLoading} />
+            <span
+              className="sr-only"
+              aria-live="polite"
+            >
+              {label}
+            </span>
+          </Button>
+        </span>
       </Tooltip>
+
+      <MarketFilter />
 
       {!isMobile && (
         <Tooltip

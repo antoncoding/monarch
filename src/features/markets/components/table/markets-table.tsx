@@ -7,6 +7,7 @@ import EmptyScreen from '@/components/status/empty-screen';
 import LoadingScreen from '@/components/status/loading-screen';
 import { useMarketV2SupplyingVaultsQuery } from '@/hooks/queries/useMarketV2SupplyingVaultsQuery';
 import { useEffectiveTrustedVaults } from '@/hooks/useEffectiveTrustedVaults';
+import type { MarketRefreshState, MarketUpdate } from '@/hooks/useFilteredMarkets';
 import { useRateLabel } from '@/hooks/useRateLabel';
 import { useTrustedVaultMetadata } from '@/hooks/useTrustedVaultMetadata';
 import { useMarketPreferences } from '@/stores/useMarketPreferences';
@@ -23,8 +24,8 @@ type MarketsTableProps = {
   markets: Market[];
   rawMarkets: Market[] | undefined;
   loading: boolean;
-  isRefetching: boolean;
-  dataUpdatedAt: number;
+  refreshState: MarketRefreshState;
+  marketUpdate: MarketUpdate;
   rateEnrichmentPendingChainIds: Set<number>;
   rateEnrichmentLoading: boolean;
   className?: string;
@@ -39,8 +40,8 @@ function MarketsTable({
   markets,
   rawMarkets,
   loading,
-  isRefetching,
-  dataUpdatedAt,
+  refreshState,
+  marketUpdate,
   rateEnrichmentPendingChainIds,
   rateEnrichmentLoading,
   className,
@@ -145,10 +146,10 @@ function MarketsTable({
         actions={
           <MarketsTableActions
             onRefresh={onRefresh}
-            isRefetching={isRefetching}
+            refreshState={refreshState}
             isTableLoading={loading}
             isMobile={isMobile}
-            dataUpdatedAt={dataUpdatedAt}
+            marketUpdate={marketUpdate}
           />
         }
         className="w-full"
@@ -169,7 +170,10 @@ function MarketsTable({
             className="min-h-[300px] w-full px-[4%]"
           />
         ) : (
-          <Table className={tableClassNames}>
+          <Table
+            className={tableClassNames}
+            aria-busy={refreshState !== 'idle'}
+          >
             <TableHeader>
               <TableRow>
                 <HTSortable
@@ -345,6 +349,7 @@ function MarketsTable({
               </TableRow>
             </TableHeader>
             <MarketTableBody
+              isUpdatingQuotes={refreshState === 'quotes'}
               currentEntries={currentEntries}
               expandedRowId={expandedRowId}
               setExpandedRowId={setExpandedRowId}

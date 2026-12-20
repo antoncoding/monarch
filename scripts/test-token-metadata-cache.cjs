@@ -11,18 +11,14 @@ process.env.NEXT_PUBLIC_MONARCH_API_NEW = 'https://monarch.example';
 
 const assert = require('node:assert/strict');
 const { afterEach, beforeEach, mock, test } = require('node:test');
-const {
-  fetchMonarchMarket,
-  fetchMonarchMarkets,
-  fetchMonarchMarketsByIds,
-  mapNewlyRecognizedMarkets,
-} = require('../src/data-sources/monarch-api/markets');
+const { fetchMonarchMarkets, fetchMonarchMarketsByIds, mapNewlyRecognizedMarkets } = require('../src/data-sources/monarch-api/markets');
 const { fetchRobinhoodStockTokens } = require('../src/data-sources/robinhood-api/assets');
 const { findToken } = require('../src/utils/tokens');
-const { fetchMorphoMarketsByIds } = require('../src/data-sources/morpho-api/market');
+const { fetchMarketDetail } = require('../src/hooks/useMarketData');
+const { fetchMorphoMarketMetadata, fetchMorphoMarketsByIds } = require('../src/data-sources/morpho-api/market');
 const { clearPersistedApiResponses } = require('../src/utils/persistedApiResponseCache');
 const { resolveTokenInfos, TokenMetadataUnavailableError } = require('../src/utils/tokenMetadata');
-const { UNRECOGNIZED_COLLATERAL, UNRECOGNIZED_LOAN } = require('../src/utils/warnings');
+const { getMarketWarningsWithDetail, UNRECOGNIZED_COLLATERAL, UNRECOGNIZED_LOAN } = require('../src/utils/warnings');
 
 const disk = new Map();
 let storageUnavailable = false;
@@ -77,6 +73,7 @@ const marketRow = ({ chainId, address: collateralToken }) => ({
   totalSupplyShares: '10000000',
   totalBorrowShares: '5000000',
   collateralAssets: '10000',
+  accruedBadDebtAssets: '0',
   lastUpdate: '1750000000',
   fee: '0',
   rateAtTarget: '0',
@@ -173,12 +170,51 @@ test('a cold malformed response rejects at the market fetcher while a valid spar
   const row = marketRow(mainnet);
   mockMarketRegistry([row], () => tokenResponse());
   await assert.rejects(fetchMonarchMarkets(), TokenMetadataUnavailableError);
-  await assert.rejects(fetchMonarchMarket(row.marketId, mainnet.chainId), TokenMetadataUnavailableError);
+  await assert.rejects(fetchMarketDetail(row.marketId, mainnet.chainId), TokenMetadataUnavailableError);
   assert.equal(disk.size, 0);
 
   tokenResponse = () => Response.json({ tokens: {} });
   assert.deepEqual(await fetchMonarchMarkets(), { markets: [], robinhoodRows: [], tokenMetadataUnavailable: false });
-  assert.equal(await fetchMonarchMarket(row.marketId, mainnet.chainId), null);
+  assert.equal(await fetchMarketDetail(row.marketId, mainnet.chainId), null);
+});
+
+test('known markets render before unknown token metadata settles without an extra indexer or metadata request', async () => {
+  const known = marketRow({ chainId: 1, address: '0x2260fac5e5542a773aa44fbcfedf7c193bc2c599' });
+  const rows = [known, marketRow(base)];
+  let preview;
+  let arrivedBeforeMetadata = false;
+  const read = mockMarketRegistry(rows, () => {
+    arrivedBeforeMetadata = !!preview;
+    return tokensResponse([base]);
+  });
+  const result = await fetchMonarchMarkets(
+    undefined,
+    {},
+    {
+      onKnownMarkets: (markets) => {
+        preview = markets;
+      },
+    },
+  );
+  assert.equal(arrivedBeforeMetadata, true);
+  assert.deepEqual(
+    preview.map((market) => market.uniqueKey),
+    [known.marketId],
+  );
+  assert.equal(preview[0].collateralAsset.symbol, 'WBTC');
+  assert.equal(preview[0].state.supplyAssets, known.totalSupplyAssets);
+  assert.equal(result.markets.length, 2);
+  assert.equal(read.mock.callCount(), 2);
+
+  // Never replace an existing complete list with a smaller intermediate view.
+  await fetchMonarchMarkets(
+    undefined,
+    {},
+    {
+      previousMarkets: result.markets,
+      onKnownMarkets: () => assert.fail('a warm refresh must retain the saved list'),
+    },
+  );
 });
 
 test('the registry preserves valid markets and recovers a previous market when its token lookup fails', async () => {
@@ -406,9 +442,265 @@ test('a listed catalog survives reload and upstream failure, then a successful d
   }
 });
 
+test('table projects the target APY to now without changing the stored rate or requesting historical rates', async () => {
+  const { Market, MarketParams } = require('@morpho-org/blue-sdk');
+  const row = marketRow({ chainId: 1, address: '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2' });
+  const params = new MarketParams({
+    loanToken: row.loanToken,
+    collateralToken: row.collateralToken,
+    oracle: row.oracle,
+    irm: row.irm,
+    lltv: BigInt(row.lltv),
+  });
+  const now = Math.floor(Date.now() / 1000);
+  mock.method(Date, 'now', () => now * 1000);
+  const request = mockMarketRegistry([row], () => assert.fail('Unexpected request'));
+  for (const [borrow, age, rate] of [
+    ['5000', 86400, '1234567890'],
+    ['9700', 86400, '1234567890'],
+    ['9700', -5, '1234567890'],
+    ['0', 0, '0'],
+  ]) {
+    Object.assign(row, { totalBorrowAssets: borrow, lastUpdate: String(now - age), rateAtTarget: rate });
+    const start = new Market({
+      params,
+      totalSupplyAssets: BigInt(row.totalSupplyAssets),
+      totalBorrowAssets: BigInt(borrow),
+      totalSupplyShares: BigInt(row.totalSupplyShares),
+      totalBorrowShares: BigInt(row.totalBorrowShares),
+      lastUpdate: BigInt(row.lastUpdate),
+      rateAtTarget: BigInt(rate),
+      fee: 0n,
+    });
+    const {
+      markets: [market],
+    } = await fetchMonarchMarkets();
+    const end = BigInt(Math.max(now, Number(row.lastUpdate)));
+    const accrued = start.accrueInterest(end);
+    assert.equal(market.state.apyAtTarget, accrued.apyAtTarget);
+    assert.equal(market.state.borrowApy, accrued.getBorrowApy(end));
+    assert.equal(market.state.rateAtTarget, rate);
+    assert.equal(market.state.timestamp, Number(row.lastUpdate));
+  }
+  assert.equal(request.mock.callCount(), 4);
+});
+
+test('list, detail, portfolio and same-block RPC recovery reproduce the same Morpho spot quote', async () => {
+  // Ethereum LBTC/USDC. Morpho's reference observation is months after the last onchain accrual.
+  const timestamp = 1797638735;
+  mock.method(Date, 'now', () => timestamp * 1000);
+  const row = {
+    chainId: 1,
+    marketId: '0xca8d00403e4abd941d991e2410dc8b990c04ccf5d7bb20e8cd284959c851d0aa',
+    loanToken: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+    collateralToken: '0x8236a87084f8b84306f72007f36f2618a5634494',
+    oracle: '0xb962ece4655cc4d9c8fc564c02f91154e0832d72',
+    irm: '0x870ac11d48b15db9a138cf899d20f13f79ba00bc',
+    lltv: '860000000000000000',
+    totalSupplyAssets: '1014922',
+    totalBorrowAssets: '924341',
+    totalSupplyShares: '1001001317141',
+    totalBorrowShares: '910000000000',
+    lastUpdate: '1787111651',
+    fee: '0',
+    rateAtTarget: '1618979490',
+  };
+  const request = mockMarketRegistry([row], () => assert.fail('Indexed quote requested an unexpected provider'));
+  const {
+    markets: [list],
+  } = await fetchMonarchMarkets();
+  const detail = await fetchMarketDetail(row.marketId, 1);
+  const [portfolio] = await fetchMonarchMarketsByIds([{ chainId: 1, marketUniqueKey: row.marketId }]);
+  assert.equal(request.mock.callCount(), 3);
+
+  // An indexer lag must not leave the transaction preview displaying
+  // fresh liquidity next to an APY calculated with the older utilization.
+  const changedSupply = BigInt(row.totalSupplyAssets) + 100000n;
+  const head = async (offset) =>
+    fetchMarketDetail(row.marketId, 1, undefined, {
+      publicClient: {
+        multicall: async () => [
+          [row.loanToken, row.collateralToken, row.oracle, row.irm, BigInt(row.lltv)],
+          [
+            changedSupply,
+            BigInt(row.totalSupplyShares),
+            BigInt(row.totalBorrowAssets),
+            BigInt(row.totalBorrowShares),
+            BigInt(row.lastUpdate) + offset,
+            BigInt(row.fee),
+          ],
+          BigInt(row.rateAtTarget),
+        ],
+      },
+    });
+  const newerHead = await head(1n);
+  assert.equal(newerHead.state.liquidityAssets, String(changedSupply - BigInt(row.totalBorrowAssets)));
+  assert.ok(newerHead.state.borrowApy < detail.state.borrowApy);
+  assert.ok(newerHead.state.utilization < detail.state.utilization);
+  assert.deepEqual((await head(-1n)).state, detail.state);
+
+  const { decodeFunctionData, encodeFunctionResult, multicall3Abi } = require('viem');
+  const morphoAbi = require('../src/abis/morpho').default;
+  const { morphoIrmAbi } = require('../src/abis/morpho-irm');
+  let rpcMode = 'healthy';
+  let officialQuote = detail;
+  const requests = [];
+  request.mock.mockImplementation((url, init) => {
+    if (url === 'https://monarch.example') {
+      requests.push('indexer');
+      return new Response(null, { status: 503 });
+    }
+    const body = JSON.parse(init.body);
+    if (url === 'https://rpc.example') {
+      requests.push('rpc');
+      if (rpcMode === 'offline') return new Response(null, { status: 503 });
+      const {
+        args: [calls],
+      } = decodeFunctionData({ abi: multicall3Abi, data: body.params[0].data });
+      const results = calls.map(({ callData, target }, i) => {
+        const abi = i === 2 ? morphoIrmAbi : morphoAbi;
+        const { functionName, args } = decodeFunctionData({ abi, data: callData });
+        assert.equal(functionName, ['idToMarketParams', 'market', 'rateAtTarget'][i]);
+        assert.equal(target.toLowerCase(), i === 2 ? row.irm : '0xbbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb');
+        assert.equal(args[0], row.marketId);
+        const result = [
+          [row.loanToken, row.collateralToken, rpcMode === 'wrong-params' ? row.loanToken : row.oracle, row.irm, BigInt(row.lltv)],
+          [row.totalSupplyAssets, row.totalSupplyShares, row.totalBorrowAssets, row.totalBorrowShares, row.lastUpdate, row.fee].map(BigInt),
+          BigInt(row.rateAtTarget),
+        ][i];
+        return { success: true, returnData: encodeFunctionResult({ abi, functionName, result }) };
+      });
+      return Response.json({
+        jsonrpc: '2.0',
+        id: body.id,
+        result: encodeFunctionResult({ abi: multicall3Abi, functionName: 'aggregate3', result: results }),
+      });
+    }
+    assert.deepEqual(body.variables.where.selector_in, [{ chainId: 1, marketId: row.marketId }]);
+    requests.push('official');
+    return Response.json({ data: { markets: { items: [officialQuote], pageInfo: { countTotal: 1 } } } });
+  });
+  const load = () => fetchMarketDetail(row.marketId, 1, undefined, { customRpcUrls: { 1: 'https://rpc.example' } });
+  const recovered = await load();
+  assert.deepEqual(requests, ['indexer', 'rpc']);
+  assert.equal(recovered.state.timestamp, Number(row.lastUpdate));
+  assert.equal(recovered.accruedBadDebtAssets, undefined);
+  for (const market of [list, detail, portfolio, recovered]) {
+    assert.equal(market.state.ratesAsOf, timestamp);
+    assert.equal(market.state.supplyApy, 0.5204684430944329);
+    assert.equal(market.state.borrowApy, 0.5799728941203934);
+    assert.equal(market.state.apyAtTarget, 0.3615279344699688);
+    assert.equal(market.state.utilization, 0.9160722078658504);
+  }
+  rpcMode = 'offline';
+  assert.equal((await load()).state.borrowApy, detail.state.borrowApy);
+  assert.deepEqual(requests.slice(-3), ['indexer', 'rpc', 'official']);
+  rpcMode = 'wrong-params';
+  officialQuote = { ...detail, uniqueKey: 'other-market' };
+  await assert.rejects(load(), /parameters/);
+});
+
+test('market detail retains indexed totals and debt if only the page metadata knows a token', async () => {
+  const unknown = { chainId: 1, address: '0x78bd3fa634a3e1000569ecf24b5dcfe6721bd9bf' };
+  const row = { ...marketRow(unknown), accruedBadDebtAssets: '10' };
+  const requests = mockMarketRegistry([row], () => Response.json({ tokens: {} }));
+  const market = await fetchMarketDetail(row.marketId, 1, undefined, { fallbackTokens: async () => [metadata(unknown).token] });
+  assert.equal(market.state.supplyAssets, row.totalSupplyAssets);
+  assert.equal(market.accruedBadDebtAssets, '10');
+  assert.equal(market.collateralAsset.symbol, 'T1');
+  assert.equal(requests.mock.callCount(), 2);
+});
+
+test('optional market metadata distinguishes absence from outages and mismatched chain data', async () => {
+  const id = marketRow(mainnet).marketId;
+  const asset = { ...metadata(mainnet).token, price: null };
+  const item = {
+    marketId: id,
+    morphoBlue: { chain: { id: 1 } },
+    loanAsset: asset,
+    collateralAsset: asset,
+    warnings: [],
+    supplyingVaults: [],
+  };
+  let body = { data: { marketById: item } };
+  const request = mock.method(globalThis, 'fetch', () => Response.json(body));
+  assert.equal(await fetchMorphoMarketMetadata(id, 42793), null);
+  assert.equal(request.mock.callCount(), 0);
+  assert.deepEqual(await fetchMorphoMarketMetadata(id, 1), item);
+  await assert.rejects(fetchMorphoMarketMetadata(id, 8453), /identity/);
+  body = { data: { marketById: null } };
+  assert.equal(await fetchMorphoMarketMetadata(id, 8453), null);
+  body = { errors: [{ status: 'NOT_FOUND' }] };
+  assert.equal(await fetchMorphoMarketMetadata(id, 1), null);
+  body = { errors: [{ status: 'NOT_FOUND' }, { message: 'service unavailable' }] };
+  await assert.rejects(fetchMorphoMarketMetadata(id, 1), /service unavailable/);
+  body = { data: { marketById: { ...item, warnings: undefined } } };
+  await assert.rejects(fetchMorphoMarketMetadata(id, 1));
+  body = { data: {} };
+  await assert.rejects(fetchMorphoMarketMetadata(id, 1));
+});
+
+test('indexed debt uses a strict 10 bps threshold and Morpho-only markets retain the official warning', async () => {
+  const row = marketRow({ chainId: 1, address: '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2' });
+  const warnings = [{ type: 'bad_debt_realized', level: 'YELLOW', __typename: 'MarketWarning' }];
+  const debtWarnings = (market) => getMarketWarningsWithDetail(market).filter((w) => w.code === 'bad_debt_realized');
+  const request = mock.method(globalThis, 'fetch', (url, init) => {
+    const { query } = JSON.parse(init.body);
+    if (url === 'https://monarch.example') {
+      assert.match(query, /\baccruedBadDebtAssets\b/);
+      return Response.json({ data: { Market: [row] } });
+    }
+    assert.doesNotMatch(query, /\brealizedBadDebt\b/);
+    const market = {
+      uniqueKey: row.marketId,
+      irmAddress: row.irm,
+      oracle: { address: row.oracle },
+      morphoBlue: { chain: { id: 1 } },
+      loanAsset: { address: row.loanToken },
+      collateralAsset: { address: row.collateralToken },
+      state: { supplyAssets: row.totalSupplyAssets },
+      warnings,
+    };
+    if (query.includes('getMarketMetadata')) {
+      assert.doesNotMatch(query, /\bstate\b|apyAtTarget|rateAtTarget/);
+      const asset = (address) => ({ ...metadata({ chainId: 1, address }).token, price: null });
+      return Response.json({
+        data: {
+          marketById: {
+            marketId: row.marketId,
+            morphoBlue: market.morphoBlue,
+            loanAsset: asset(row.loanToken),
+            collateralAsset: asset(row.collateralToken),
+            warnings,
+            supplyingVaults: [],
+          },
+        },
+      });
+    }
+    return Response.json({ data: { markets: { items: [market] } } });
+  });
+  row.totalSupplyAssets = '10000000000000000000';
+  row.accruedBadDebtAssets = '10000000000000000';
+  const atLimit = await fetchMarketDetail(row.marketId, 1);
+  assert.equal(debtWarnings({ ...atLimit, warnings }).length, 0);
+  row.accruedBadDebtAssets = '10000000000000001';
+  const { markets } = await fetchMonarchMarkets();
+  assert.equal(debtWarnings(markets[0]).length, 1);
+  row.accruedBadDebtAssets = 'invalid';
+  const invalid = await fetchMarketDetail(row.marketId, 1);
+  assert.ok(getMarketWarningsWithDetail(invalid).some((warning) => warning.code === 'bad_debt_unavailable'));
+  const details = await fetchMorphoMarketMetadata(row.marketId, 1);
+  const fallback = { ...atLimit, accruedBadDebtAssets: undefined, warnings: details.warnings };
+  assert.equal(debtWarnings(fallback).length, 1);
+  assert.equal(debtWarnings({ ...fallback, warnings: [] }).length, 0);
+  const [batch] = await fetchMorphoMarketsByIds([{ chainId: 1, marketUniqueKey: row.marketId }]);
+  assert.equal(debtWarnings(batch).length, 1);
+  assert.equal(request.mock.callCount(), 5);
+});
+
 test('position market batches use exact chain/address IDs and resolve shared tokens together', async () => {
   const first = marketRow(mainnet);
-  const second = { ...marketRow(base), marketId: first.marketId };
+  const second = { ...marketRow(base), marketId: first.marketId, accruedBadDebtAssets: '11' };
   let marketCalls = 0;
   let tokenCalls = 0;
   mock.method(globalThis, 'fetch', (url, init) => {
@@ -429,6 +721,10 @@ test('position market batches use exact chain/address IDs and resolve shared tok
   assert.deepEqual(
     markets.map((m) => m.morphoBlue.chain.id),
     [1, 8453],
+  );
+  assert.deepEqual(
+    markets.map((m) => m.accruedBadDebtAssets),
+    ['0', '11'],
   );
   assert.equal(marketCalls, 1);
   assert.equal(tokenCalls, 1);
@@ -617,7 +913,7 @@ test('list and detail accrue Ethereum LBTC/USDC to the Morpho spot observation w
   };
   mockMarketRegistry([row], () => tokensResponse([mainnet]));
   const { markets } = await fetchMonarchMarkets();
-  const detail = await fetchMonarchMarket(row.marketId, 1);
+  const detail = await fetchMarketDetail(row.marketId, 1);
   assert.deepEqual(markets[0].state, detail.state);
   const state = detail.state;
   assert.equal(state.supplyApy, 0.5204684430944329);
@@ -633,7 +929,7 @@ test('list and detail accrue Ethereum LBTC/USDC to the Morpho spot observation w
 });
 
 test('reuses the newer same-market spot quote without moving balances, metadata, or rolling averages between views', () => {
-  const { applyNewerMarketRates } = require('../src/utils/market-spot-rates');
+  const { applyNewerMarketRates, applyNewerMarketRow } = require('../src/utils/market-spot-rates');
   const old = {
     uniqueKey: '0xabc',
     morphoBlue: { chain: { id: 1 } },
@@ -681,6 +977,14 @@ test('reuses the newer same-market spot quote without moving balances, metadata,
   const indexed = { ...old, state: { ...old.state, projectedRateAtTarget: '1' } };
   const lagging = { ...newer, state: { ...newer.state, timestamp: 9, projectedRateAtTarget: '3' } };
   assert.equal(applyNewerMarketRates(indexed, lagging), indexed);
+  const current = { ...newer, state: { ...newer.state, projectedRateAtTarget: '3', liquidityAssets: '11' } };
+  const table = applyNewerMarketRow(indexed, current);
+  assert.equal(table.state.borrowAssets, '4');
+  assert.equal(table.state.liquidityAssets, '11');
+  assert.equal(table.state.borrowApy, 0.03);
+  assert.equal(table.state.dailySupplyApy, 0.1);
+  assert.equal(applyNewerMarketRow(indexed, lagging), indexed);
+  assert.equal(applyNewerMarketRow(indexed, { ...current, morphoBlue: { chain: { id: 8453 } } }), indexed);
   const morphoQuote = { ...old, state: { ...old.state, timestamp: 25, ratesAsOf: 25 } };
   assert.equal(applyNewerMarketRates(morphoQuote, lagging).state.ratesAsOf, 30);
 });

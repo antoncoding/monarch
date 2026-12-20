@@ -232,11 +232,12 @@ test('rolling rates target only distinct requested markets in batches of at most
   const ids = Array.from({ length: 101 }, (_, i) => `0x${i.toString(16).padStart(64, '0')}`);
   const requests = [];
   t.mock.method(globalThis, 'fetch', async (_, init) => {
-    const { variables } = JSON.parse(init.body);
+    const { variables, query } = JSON.parse(init.body);
+    assert.doesNotMatch(query, /apyAtTarget|rateAtTarget/);
     requests.push(variables);
     const items = variables.where.selector_in.map(({ marketId }) => ({
       uniqueKey: marketId,
-      state: { dailySupplyApy: 0.04, weeklyBorrowApy: 0.05, monthlySupplyApy: 0 },
+      state: { dailySupplyApy: 0.04, weeklyBorrowApy: 0.05, monthlySupplyApy: 0, apyAtTarget: 0, rateAtTarget: '0' },
     }));
     return Response.json({ data: { markets: { items, pageInfo: { countTotal: items.length } } } });
   });
@@ -251,6 +252,8 @@ test('rolling rates target only distinct requested markets in batches of at most
   );
   assert.equal(result.size, ids.length);
   assert.equal(result.get(`1:${ids[0]}`).monthlySupplyApy, 0);
+  assert.equal('apyAtTarget' in result.get(`1:${ids[0]}`), false);
+  assert.equal('rateAtTarget' in result.get(`1:${ids[0]}`), false);
   assert.equal((await fetchMorphoMarketRateEnrichments(1, [])).size, 0);
   assert.equal((await fetchMorphoMarketRateEnrichments(42793, ids)).size, 0);
   assert.equal(requests.length, 2);
@@ -330,7 +333,12 @@ test('an unavailable rate batch stays quiet across toggles and can recover after
   query.onFocus();
   query.onOnline();
   assert.equal(query.state.fetchStatus, 'idle');
-  assert.equal(fetch.mock.callCount(), 1);
+  // One snapshot, one targeted REST request and one legacy batch. No
+  // additional requests on remount, reconnect, or focus during cooldown.
+  assert.equal(fetch.mock.callCount(), 3);
+  assert.match(fetch.mock.calls[0].arguments[0], /markets\/apy-averages$/);
+  assert.match(fetch.mock.calls[1].arguments[0], /markets\/1:0x.*\/apy-averages$/);
+  assert.match(fetch.mock.calls[2].arguments[0], /graphql$/);
   unsubscribe();
   clock.mock.mockImplementation(() => now + FAILURE_COOLDOWN_MS);
   fetch.mock.mockImplementation(async () => Response.json({ data: { markets: { items: [], pageInfo: { countTotal: 0 } } } }));
@@ -338,7 +346,7 @@ test('an unavailable rate batch stays quiet across toggles and can recover after
   assert.equal(query.state.fetchStatus, 'fetching');
   await query.promise;
   stop();
-  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(fetch.mock.callCount(), 6);
   assert.equal(query.state.status, 'success');
 });
 
@@ -1131,6 +1139,28 @@ const marketHints = [1, 8453].map((chainId) => ({
     state: { supplyApy: 0 },
   },
 }));
+
+test('a cached portfolio uses a newer list quote for the same chain without reading balances again', (t) => {
+  const { client, render, query } = observe(t, () =>
+    useUserPositions(userAddress, false, undefined, { marketHints, sourceMarketKeysProvided: true }),
+  );
+  render();
+  const positions = marketHints.map(({ market }) => ({
+    market: { ...market, state: { borrowApy: 0.04, ratesAsOf: 100 } },
+    state: { borrowAssets: '12' },
+  }));
+  client.setQueryData(query('enhanced-positions').queryKey, { positions, incomplete: false });
+  const baseMarket = positions[1].market;
+  client.setQueryData(['markets', 'cached'], { markets: [{ ...baseMarket, state: { borrowApy: 0.08, ratesAsOf: 110 } }] });
+  const request = t.mock.method(globalThis, 'fetch', () => assert.fail('cached rate lookup started a request'));
+  const result = render().data;
+  assert.deepEqual(
+    result.map((position) => position.market.state.borrowApy),
+    [0.04, 0.08],
+  );
+  assert.equal(result[1].state.borrowAssets, '12');
+  assert.equal(request.mock.callCount(), 0);
+});
 
 test('a partial refresh retains the previous multi-chain portfolio while a confirmed exit removes the row', async (t) => {
   const { render, query } = observe(t, () =>
@@ -1958,10 +1988,20 @@ test('a browser reload makes only the saved quote for the reloaded market route 
   assert.equal(marketQuoteStaleTime(path, 900, 30000), 30000);
   navigation.name = 'https://example.com/markets';
   assert.equal(marketQuoteStaleTime('/markets', 900, 300000), 0);
+  assert.equal(marketQuoteStaleTime('/markets', 900, 300000, true), 0);
+  assert.equal(marketQuoteStaleTime('/markets', 1010, 300000, true), Number.POSITIVE_INFINITY);
+  assert.equal(marketQuoteStaleTime('/markets', 1010, 300000), 300000);
   for (const type of ['navigate', 'back_forward']) {
     navigation.type = type;
     assert.equal(marketQuoteStaleTime('/markets', 900, 300000), 300000);
+    // A new document can restore saved rows immediately, but must check them
+    // once even within five minutes. In-app Back keeps the completed read.
+    assert.equal(marketQuoteStaleTime('/markets', 900, 300000, true), 0);
+    assert.equal(marketQuoteStaleTime('/markets', 1010, 300000, true), Number.POSITIVE_INFINITY);
   }
+  page.location.pathname = path;
+  assert.equal(marketQuoteStaleTime('/markets', 900, 300000, true), 300000);
+  assert.equal(marketQuoteStaleTime(path, 900, 30000), 30000);
 });
 
 test('a reward refresh inside the cache lifetime preserves a failed campaign type and accepts a verified removal', async (t) => {
@@ -2001,18 +2041,66 @@ test('a reward refresh inside the cache lifetime preserves a failed campaign typ
   assert.equal(read.mock.callCount(), 12);
 });
 
-test('a multi-source market detail refresh distinguishes Morpho absence from an unavailable market state', async (t) => {
-  const { fetchMorphoMarket } = require('../src/data-sources/morpho-api/market');
-  let mainnet = { data: { marketByUniqueKey: null } };
+test('a multi-source market detail refresh distinguishes Morpho absence from unavailable market metadata', async (t) => {
+  const { fetchMorphoMarketMetadata } = require('../src/data-sources/morpho-api/market');
+  let mainnet = { data: { marketById: null } };
   t.mock.method(globalThis, 'fetch', async (_, init) =>
     Response.json(JSON.parse(init.body).variables.chainId === 1 ? mainnet : { data: {} }),
   );
-  assert.equal(await fetchMorphoMarket(id, 1), null);
-  await assert.rejects(fetchMorphoMarket(id, 8453), /state unavailable/);
+  assert.equal(await fetchMorphoMarketMetadata(id, 1), null);
+  await assert.rejects(fetchMorphoMarketMetadata(id, 8453), { name: 'ZodError' });
   mainnet = { errors: [{ status: 'NOT_FOUND' }] };
-  assert.equal(await fetchMorphoMarket(id, 1), null);
+  assert.equal(await fetchMorphoMarketMetadata(id, 1), null);
   mainnet.errors.push({ status: 'INTERNAL_SERVER_ERROR' });
-  await assert.rejects(fetchMorphoMarket(id, 1), /INTERNAL_SERVER_ERROR/);
+  await assert.rejects(fetchMorphoMarketMetadata(id, 1), /INTERNAL_SERVER_ERROR/);
+});
+
+test('Markets keeps price failures out of the list banner and distinguishes a failed list refresh from a failed price refresh', async (t) => {
+  const { useFilteredMarkets } = require('../src/hooks/useFilteredMarkets');
+  const { client, render, query } = observe(t, useFilteredMarkets);
+  render();
+  const market = {
+    ...marketHints[0].market,
+    loanAsset: { address: userAddress, symbol: 'TEST', decimals: 6 },
+    state: { supplyAssets: '1000000', supplyApy: 0.04 },
+  };
+  const registry = client.getQueryCache().find({ queryKey: ['markets'], exact: false });
+  registry.setData({ markets: [market], robinhoodRows: [], tokenMetadataUnavailable: false });
+  const updatedAt = registry.state.dataUpdatedAt;
+  render();
+  let listDown = true;
+  let priceReads = 0;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (String(url).includes('/markets/blue/tokens')) {
+      priceReads++;
+      return Response.json({
+        data: [
+          { chain_id: 1, address: userAddress, price: { usd: 2, timestamp: Math.floor(Date.now() / 1000) } },
+          { chain_id: 8453, address: userAddress, price: { usd: 'broken' } },
+        ],
+      });
+    }
+    if (String(url).includes('/v4/campaigns')) return Response.json([]);
+    if (JSON.parse(init.body).query.includes('EnvioMarketsPage')) {
+      return listDown ? new Response(null, { status: 503 }) : Response.json({ data: { Market: [] } });
+    }
+    return Response.json({ data: { markets: { items: [], pageInfo: { countTotal: 0 } } } });
+  });
+  await query('tokenPrices').fetch();
+  const partial = render();
+  assert.deepEqual(partial.marketDataNotices, []);
+  assert.deepEqual(partial.marketUpdate, { updatedAt, usingSavedData: false, priceError: true });
+  assert.equal((await partial.refetch()).listUpdated, false);
+  const saved = render();
+  assert.deepEqual(saved.marketUpdate, { updatedAt, usingSavedData: true, priceError: true });
+  assert.deepEqual(
+    saved.marketDataNotices.map((notice) => notice.id),
+    ['market-registry'],
+  );
+  listDown = false;
+  assert.deepEqual(await saved.refetch(), { listUpdated: true, incomplete: [] });
+  assert.equal(priceReads, 3);
+  assert.equal(render().marketUpdate.usingSavedData, false);
 });
 
 test('manual Markets refresh still requests one fresh registry when an optional listing previously failed', async (t) => {
@@ -2060,6 +2148,7 @@ test('detail refresh reloads only the active realized window and retains it duri
     marketWindowRatesKey,
     refreshMarketWindowRates,
     updateCachedMarketWindows,
+    tableWindowSeed,
   } = require('../src/utils/market-rate-enrichment');
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY } } });
   const key = marketWindowRatesKey(8453, id);
@@ -2083,10 +2172,14 @@ test('detail refresh reloads only the active realized window and retains it duri
   const inactive = [...key, 86400, null];
   const other = [...marketWindowRatesKey(1, id), week, null];
   const original = { supplyApy: 0.0625, borrowApy: 0.073 };
+  assert.deepEqual(tableWindowSeed(client, 8453, id, week), { data: original, updatedAt: 1000 });
+  assert.equal(tableWindowSeed(client, 1, id, week), undefined);
+  assert.equal(tableWindowSeed(client, 8453, id, week, 'https://other-rpc.example'), undefined);
   for (const queryKey of [active, inactive, other]) client.setQueryData(queryKey, original);
   const market = { uniqueKey: id, morphoBlue: { chain: { id: 8453 } } };
   let failed = false;
-  const fetch = t.mock.method(globalThis, 'fetch', async (_, init) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (url.endsWith('/apy-averages')) return new Response(null, { status: 503 });
     assert.deepEqual(JSON.parse(init.body).variables.where.selector_in, [{ chainId: 8453, marketId: id }]);
     if (failed) return new Response(null, { status: 503 });
     return Response.json({
@@ -2104,7 +2197,7 @@ test('detail refresh reloads only the active realized window and retains it duri
     client.clear();
   });
   await refreshMarketWindowRates(client, 8453, id.toUpperCase());
-  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(fetch.mock.callCount(), 3);
   assert.equal(client.getQueryData(active).supplyApy, 0.0925);
   assert.equal(client.getQueryState(inactive).isInvalidated, true);
   assert.equal(client.getQueryState(other).isInvalidated, false);
@@ -2113,9 +2206,108 @@ test('detail refresh reloads only the active realized window and retains it duri
   assert.equal(client.getQueryState(batch).dataUpdatedAt, 1000);
   failed = true;
   await assert.rejects(refreshMarketWindowRates(client, 8453, id), /Historical rates unavailable/);
-  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(fetch.mock.callCount(), 5);
   assert.equal(client.getQueryData(active).supplyApy, 0.0925);
   updateCachedMarketWindows(client, 8453, undefined, new Map([[marketKey, oldRates]]));
   assert.equal(client.getQueryData(active).supplyApy, 0.0625);
-  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(fetch.mock.callCount(), 5);
+});
+
+test('one Monarch snapshot supplies all chains and detail, with missing markets batched and null history preserved', async (t) => {
+  const { fetchRollingMarketWindowRates } = require('../src/utils/market-rate-enrichment');
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  const id = `0x${'a'.repeat(64)}`;
+  const other = `0x${'b'.repeat(64)}`;
+  const missing = `0x${'c'.repeat(64)}`;
+  const market = (chainId, uniqueKey = id) => ({ uniqueKey, morphoBlue: { chain: { id: chainId } } });
+  const rates = { '6h': 0.032, '24h': 0, '7d': 0.055, '30d': null };
+  const row = (chainId, marketId = id) => ({
+    chainId,
+    marketId,
+    updatedAt: Date.now(),
+    supplyApy: rates,
+    borrowApy: { ...rates, '7d': chainId === 1 ? 0.067 : 0.083 },
+  });
+  const fetched = t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (url.endsWith('/v1/markets/apy-averages'))
+      return Response.json({
+        markets: [
+          row(1),
+          row(8453),
+          { ...row(1, other), updatedAt: Date.now() - 7200000 },
+          { ...row(1, missing), supplyApy: { '7d': -2 } },
+        ],
+      });
+    const { where } = JSON.parse(init.body).variables;
+    assert.deepEqual(where.selector_in, [
+      { chainId: 1, marketId: other },
+      { chainId: 1, marketId: missing },
+    ]);
+    const items = [other, missing].map((uniqueKey) => ({ uniqueKey, state: { weeklySupplyApy: 0.02 } }));
+    return Response.json({ data: { markets: { items, pageInfo: { countTotal: 2 } } } });
+  });
+  const [table, base, detail] = await Promise.all([
+    fetchMarketRateEnrichmentWithStatus([market(1), market(1, other), market(1, missing)], {}, undefined, client),
+    fetchMarketRateEnrichmentWithStatus([market(8453)], {}, undefined, client),
+    fetchRollingMarketWindowRates(client, market(8453), 7 * 86400, {}),
+  ]);
+  assert.equal(fetched.mock.callCount(), 2);
+  assert.equal(table.enrichments.get(getMarketRateEnrichmentKey(other, 1)).weeklySupplyApy, 0.02);
+  const first = table.enrichments.get(getMarketRateEnrichmentKey(id, 1));
+  assert.equal(first.weeklyBorrowApy, 0.067);
+  assert.equal(first.dailySupplyApy, 0);
+  assert.equal(first.monthlySupplyApy, null);
+  assert.equal(base.enrichments.get(getMarketRateEnrichmentKey(id, 8453)).weeklyBorrowApy, 0.083);
+  assert.deepEqual(detail, { supplyApy: 0.055, borrowApy: 0.083 });
+});
+
+test('a single missing market falls back to the matching Morpho REST averages', async (t) => {
+  const { fetchRollingMarketWindowRates } = require('../src/utils/market-rate-enrichment');
+  const client = new QueryClient();
+  t.after(() => client.clear());
+  const marketId = `0x${'8'.repeat(64)}`;
+  const market = { uniqueKey: marketId, morphoBlue: { chain: { id: 8453 } } };
+  const rates = { '6h': 0.01, '24h': 0.02, '7d': 0.03, '30d': 0.04 };
+  const calls = t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url.endsWith('/v1/markets/apy-averages')) return new Response(null, { status: 503 });
+    assert.ok(url.endsWith(`/v0/blue/markets/8453:${marketId}/apy-averages`));
+    return Response.json({ data: { chain_id: 8453, market_id: marketId, supply_apy_averages: rates, borrow_apy_averages: rates } });
+  });
+  assert.deepEqual(await fetchRollingMarketWindowRates(client, market, 86400, {}), { supplyApy: 0.02, borrowApy: 0.02 });
+  assert.equal(calls.mock.callCount(), 2);
+});
+
+test('market pages disable background refresh for the registry, rewards, listings and token catalog only on those routes', (t) => {
+  const { PathnameContext } = require('next/dist/shared/lib/hooks-client-context.shared-runtime');
+  const { useMarketsQuery } = require('../src/hooks/queries/useMarketsQuery');
+  const { useMerklCampaignsQuery } = require('../src/hooks/queries/useMerklCampaignsQuery');
+  const { useMorphoWhitelistStatusQuery } = require('../src/hooks/queries/useMorphoWhitelistStatusQuery');
+  function Probe() {
+    useMarketsQuery();
+    useMorphoWhitelistStatusQuery();
+    useMerklCampaignsQuery();
+    return null;
+  }
+  for (const path of ['/markets', '/market/8453/0xabc', '/positions']) {
+    const client = new QueryClient();
+    t.after(() => client.clear());
+    renderToString(
+      React.createElement(
+        PathnameContext.Provider,
+        { value: path },
+        React.createElement(QueryClientProvider, { client }, React.createElement(CustomRpcProvider, null, React.createElement(Probe))),
+      ),
+    );
+    for (const key of ['markets', 'morpho-market-metadata', 'tokens', 'merkl-campaigns']) {
+      const query = client.getQueryCache().find({ queryKey: [key], exact: false });
+      assert.ok(query, key);
+      if (path === '/positions') assert.ok(query.options.refetchInterval, key);
+      else {
+        assert.equal(query.options.refetchInterval, false, key);
+        assert.equal(query.options.refetchOnWindowFocus, false, key);
+        assert.equal(query.options.refetchOnReconnect, false, key);
+      }
+    }
+  }
 });

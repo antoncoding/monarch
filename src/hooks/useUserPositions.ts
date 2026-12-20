@@ -6,6 +6,7 @@ import { fetchMonarchUserPositionMarketsForNetworks } from '@/data-sources/monar
 import { fetchMorphoUserPositionMarketsForNetworks } from '@/data-sources/morpho-api/positions';
 import { isMarketRegistryEntryAllowed } from '@/utils/markets';
 import { getMarketIdentityKey } from '@/utils/market-identity';
+import { applyNewerMarketRates } from '@/utils/market-spot-rates';
 import { getMarketDetailCacheKey } from '@/utils/marketDetailCacheKey';
 import { ALL_SUPPORTED_NETWORKS, type SupportedNetworks } from '@/utils/networks';
 import { FAILURE_COOLDOWN_MS, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
@@ -480,10 +481,27 @@ const useUserPositions = (
   );
 
   const enhancedPositions = enhanced?.positions;
-  const visiblePositions = useMemo(
-    () => filterBlacklistedEnhancedPositions(enhancedPositions) ?? [],
-    [filterBlacklistedEnhancedPositions, enhancedPositions],
-  );
+  const visiblePositions = useMemo(() => {
+    const positions = filterBlacklistedEnhancedPositions(enhancedPositions) ?? [];
+    if (!positions.length) return positions;
+    // A newer observation from either market page can arrive before wallet balances expire.
+    const quotes = new Map<string, Market>();
+    for (const { market } of positions) {
+      const key = getMarketDetailCacheKey(market.morphoBlue.chain.id, market.uniqueKey);
+      quotes.set(key, applyNewerMarketRates(market, cachedMarketDetailsByKey[key]?.data));
+    }
+    for (const [, registry] of queryClient.getQueriesData<{ markets: Market[] }>({ queryKey: ['markets'] })) {
+      for (const market of registry?.markets ?? []) {
+        const key = getMarketDetailCacheKey(market.morphoBlue.chain.id, market.uniqueKey);
+        const current = quotes.get(key);
+        if (current) quotes.set(key, applyNewerMarketRates(current, market));
+      }
+    }
+    return positions.map((position) => {
+      const market = quotes.get(getMarketDetailCacheKey(position.market.morphoBlue.chain.id, position.market.uniqueKey));
+      return market && market !== position.market ? { ...position, market } : position;
+    });
+  }, [filterBlacklistedEnhancedPositions, enhancedPositions, cachedMarketDetailsByKey, queryClient]);
 
   // Combine refetching states
   const isRefetching = isRefetchingInitialData || isRefetchingEnhanced;

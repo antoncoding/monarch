@@ -22,6 +22,14 @@ type UseFilteredMarketsOptions = {
   currentPage?: number;
 };
 
+export type MarketRefreshState = 'idle' | 'quotes' | 'more-markets' | 'extras';
+
+export type MarketUpdate = {
+  updatedAt: number;
+  usingSavedData: boolean;
+  priceError: boolean;
+};
+
 type UseFilteredMarketsResult = {
   markets: Market[];
   rawMarkets: Market[] | undefined;
@@ -29,9 +37,9 @@ type UseFilteredMarketsResult = {
   rateEnrichmentPendingChainIds: Set<number>;
   rateEnrichmentLoading: boolean;
   loading: boolean;
-  isRefetching: boolean;
-  dataUpdatedAt: number;
-  refetch: () => Promise<boolean>;
+  refreshState: MarketRefreshState;
+  marketUpdate: MarketUpdate;
+  refetch: () => Promise<{ listUpdated: boolean; incomplete: string[] }>;
 };
 
 export type MarketDataNotice = {
@@ -159,12 +167,14 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     tokenMetadataUnavailable,
     loading,
     isRefetching,
+    isLoadingMore,
     dataUpdatedAt,
     vaultError,
     refetchVaults,
     isUsdEnrichmentLoading,
     refetch,
   } = useProcessedMarkets({
+    showKnownMarketsWhileLoading: true,
     includeUnknownTokens: preferences.includeUnknownTokens,
     includeKnownTroubledMarkets: preferences.showKnownTroubledMarkets,
   });
@@ -289,7 +299,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
   }, [filters.searchQuery, rateSearch]);
 
   const rateEnrichmentTargets = useMemo(() => {
-    if (!shouldEnableRateEnrichment) {
+    if (!shouldEnableRateEnrichment || isLoadingMore) {
       return [];
     }
 
@@ -313,6 +323,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     return discoverySortedCandidates.slice(startIndex, startIndex + preferences.entriesPerPage);
   }, [
     shouldEnableRateEnrichment,
+    isLoadingMore,
     shouldWaitForOracleMetadata,
     shouldWaitForRateTargetUsd,
     isHistoricalRateSort,
@@ -334,25 +345,24 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     setIsManuallyRefreshing(true);
     try {
       const join = { cancelRefetch: false };
-      const [registry, robinhood, ratesReady, vaults, pricesReady, listings, rewards] = await Promise.all([
+      const [registry, robinhood, ratesReady, vaults, listings, rewards] = await Promise.all([
         refetch(join),
         robinhoodTokensFailed ? refetchRobinhoodTokens(join) : undefined,
         refetchRates(),
         showVaultNotice ? refetchVaults(join) : undefined,
-        priceError ? refetchPrices() : true,
         listingsFailed ? refetchListings(join) : undefined,
         showFullRewardAPY ? refetchRewards(join) : undefined,
+        // A catalog error can concern an unrelated token. Keep it in the timestamp tooltip.
+        refetchPrices(true),
       ]);
-      return (
-        ratesReady &&
-        pricesReady &&
-        registry.isSuccess &&
-        !registry.data.tokenMetadataUnavailable &&
-        (!rewards || (rewards.isSuccess && !rewards.data.incomplete)) &&
-        (!vaults || (vaults.isSuccess && vaults.data.every((vault) => vault.marketIds !== null))) &&
-        (listings?.isSuccess ?? true) &&
-        (robinhood?.isSuccess ?? true)
-      );
+      const incomplete: string[] = [];
+      if (registry.data?.tokenMetadataUnavailable) incomplete.push('token details');
+      if (robinhood && !robinhood.isSuccess) incomplete.push('Robinhood tokens');
+      if (!ratesReady) incomplete.push('historical rates');
+      if (vaults && (!vaults.isSuccess || vaults.data.some((vault) => vault.marketIds === null))) incomplete.push('vault allocations');
+      if (listings && !listings.isSuccess) incomplete.push('market listings');
+      if (rewards && (!rewards.isSuccess || rewards.data.incomplete)) incomplete.push('rewards');
+      return { listUpdated: registry.isSuccess, incomplete };
     } finally {
       setIsManuallyRefreshing(false);
     }
@@ -365,14 +375,14 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     refetchRates,
     showVaultNotice,
     refetchVaults,
-    priceError,
     refetchPrices,
     listingsFailed,
     refetchListings,
   ]);
   const rateEnrichmentLoading =
     shouldEnableRateEnrichment &&
-    (rateSearch !== filters.searchQuery ||
+    (isLoadingMore ||
+      rateSearch !== filters.searchQuery ||
       shouldWaitForOracleMetadata ||
       shouldWaitForRateTargetUsd ||
       isRateEnrichmentLoading ||
@@ -390,11 +400,6 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
           : 'Market data is unavailable. Refresh to retry.',
       });
     }
-    if (priceError)
-      notices.push({
-        id: 'market-prices',
-        impact: 'Token prices could not be refreshed. USD values may be missing or out of date. Refresh to retry.',
-      });
     if (showRobinhoodNotice) notices.push(ROBINHOOD_TOKEN_NOTICE);
     if (showVaultNotice)
       notices.push({
@@ -416,7 +421,6 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
   }, [
     registryError,
     rawMarkets?.length,
-    priceError,
     morphoRateFailedChainIds,
     shouldEnableRateEnrichment,
     showRobinhoodNotice,
@@ -461,9 +465,9 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     marketDataNotices,
     rateEnrichmentPendingChainIds: shouldEnableRateEnrichment ? rateEnrichmentPendingChainIds : EMPTY_PENDING_CHAIN_IDS,
     rateEnrichmentLoading,
-    loading: loading || shouldWaitForOracleMetadata,
-    isRefetching: isRefetching || isManuallyRefreshing,
-    dataUpdatedAt,
+    loading: loading || shouldWaitForOracleMetadata || (isLoadingMore && !markets.length),
+    refreshState: isLoadingMore ? 'more-markets' : isRefetching ? 'quotes' : isManuallyRefreshing ? 'extras' : 'idle',
+    marketUpdate: { updatedAt: dataUpdatedAt, usingSavedData: Boolean(registryError), priceError: Boolean(priceError) },
     refetch: refreshMarkets,
   };
 };

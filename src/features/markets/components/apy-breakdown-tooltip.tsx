@@ -22,6 +22,7 @@ type APYBreakdownTooltipProps = {
 
 type APYCellProps = {
   showCampaignDetails?: boolean;
+  valueClassName?: string;
   market: Market;
   mode?: RateMode;
 };
@@ -142,7 +143,7 @@ export function APYBreakdownTooltip({ baseAPY, activeCampaigns, children, mode =
   );
 }
 
-export function APYCell({ market, mode = 'supply', showCampaignDetails = false }: APYCellProps) {
+export function APYCell({ market, mode = 'supply', showCampaignDetails = false, valueClassName }: APYCellProps) {
   const [campaignsOpen, setCampaignsOpen] = useState(false);
   const { showFullRewardAPY, isAprDisplay } = useAppSettings();
   const { activeCampaigns } = useMarketCampaigns({
@@ -173,7 +174,7 @@ export function APYCell({ market, mode = 'supply', showCampaignDetails = false }
 
   const rateDisplay = (
     <span className="inline-flex items-center gap-1">
-      <span>{displayRate.toFixed(2)}%</span>
+      <span className={valueClassName}>{displayRate.toFixed(2)}%</span>
       {hasModeRewards && (
         <RiSparklingFill
           className="h-3 w-3"

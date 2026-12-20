@@ -79,8 +79,9 @@ const useUserPosition = (user: string | undefined, market: MarketPosition['marke
       return state ? buildPositionFromLiveMarket(market, state) : null;
     },
     enabled: Boolean(user && marketKey && chainId),
-    staleTime: 60_000,
-    refetchInterval: 5 * 60_000,
+    staleTime: 30_000,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
     retry: false,
   });
 

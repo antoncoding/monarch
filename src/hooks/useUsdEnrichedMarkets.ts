@@ -6,6 +6,7 @@ import { useTokenPrices } from './useTokenPrices';
 
 type UseUsdEnrichedMarketsOptions = {
   enabled?: boolean;
+  deferBackfill?: boolean;
   refetchOnWindowFocus?: boolean;
   refetchOnReconnect?: boolean;
 };
@@ -124,6 +125,7 @@ export function applyMarketUsdEnrichment({
     }
 
     if (
+      nextState.collateralAssets !== undefined &&
       collateralPrice !== undefined &&
       Number.isFinite(collateralPrice) &&
       shouldResolveUsdValue(nextState.collateralAssetsUsd ?? null, nextState.collateralAssets, shouldReplaceEstimatedCollateralUsd)
@@ -159,6 +161,7 @@ export function useUsdEnrichedMarkets(markets: Market[], options?: UseUsdEnriche
     error: priceError,
     refetch: refetchPrices,
   } = useTokenPrices(tokenInputs, {
+    deferBackfill: options?.deferBackfill,
     refetchOnWindowFocus: options?.refetchOnWindowFocus,
     refetchOnReconnect: options?.refetchOnReconnect,
   });

@@ -181,12 +181,11 @@ Market registry / market shells:
                     ↓ (for missing supported chains)
                     Morpho API (https://blue-api.morpho.org/graphql)
 
-Market detail live state + historical charts:
-                    Monarch GraphQL (https://indexer.monarchlend.xyz/graphql)
-                    ↓ (for shell metadata fallback and optional USD backfill)
-                    Morpho API
-                    ↓ (fresh balances / shares / liquidity override)
-                    On-chain RPC snapshot
+Market detail state (30s)
+                    Monarch market row → contract multicall → targeted official quote
+                    On-chain RPC snapshot overrides balances, shares and liquidity
+Market detail metadata (5 min)
+                    Morpho GraphQL warnings, supplying vaults, token details and prices
 
 Autovault metadata: Monarch GraphQL (https://indexer.monarchlend.xyz/graphql)
                    ↓ (if indexer lag / API failure)
@@ -211,10 +210,11 @@ Market metrics: external data API via `/v1/markets/metrics`
 ### Dynamic Data (Runtime fetched)
 | Data Type | Source | Refresh | Query Hook |
 |-----------|--------|---------|------------|
-| Markets list | Monarch multi-chain → Morpho per supported missing chain | 5 min stale | `useMarketsQuery` |
+| Markets list | Monarch multi-chain → Morpho per supported missing chain | Show saved rows and check once per document, then manual refresh with a warning after 5 min | `useMarketsQuery` |
 | Rolling market `24h/7d/30d` rates | Morpho API rolling fields for targeted selectors → archive RPC snapshots + Morpho SDK math fallback | 15 min stale | `useMarketRateEnrichmentQuery` |
 | Market metrics and flags | Monarch API | 15 min stale | `useMarketMetricsQuery` and `useMarketDiscoveryFlagsQuery`; see `docs/MARKET_FLAGS.md` for the compact flags shape |
-| Market state (APY, utilization, balances) | Monarch market state + Morpho shell + RPC snapshot | 30s stale | `useMarketData` |
+| Market state (APY, utilization, balances) | Monarch market row + RPC balances; contract multicall on fallback | 30s stale | `useMarketData` |
+| Market detail warnings, vaults and token metadata | Morpho GraphQL | 5 min stale | `useMarketData` |
 | Market historical chart series | Monarch GraphQL → Morpho API | 5 min stale | `useMarketHistoricalData` |
 | User positions | Monarch position discovery/lifetime supply aggregates + on-chain snapshots + targeted market batches | 5 min | `useUserPositions` |
 | User transaction history | Monarch cross-chain activity pages → Morpho fallback for missing adapter histories or an outage | 60s | `useUserTransactionsQuery` |
@@ -245,7 +245,7 @@ Hooks omitted from this matrix are local-state hooks or pure view/composition he
 |---------------|----------------|-------------|----------------------------------|
 | `useMarketsQuery` | Global market registry used across the app | Monarch multi-chain first, then Morpho per supported missing chain | Optional metadata parity from Morpho plus any non-core enrichment we may keep outside the primary registry |
 | `useProcessedMarkets` | Blacklist/filtering layer on top of market registry, plus RPC historical-rate enrichment and USD backfill | `useMarketsQuery` + RPC/archive snapshots + `useTokenPrices` | Inherits `useMarketsQuery`; also needs a Monarch-native token price source if we want to remove Morpho price reads |
-| `useMarketData` | Single-market detail shell with freshest live state | Monarch live-state overlay on Morpho shell, then RPC snapshot override | Whitelist, supplying-vault, and rolling-APY metadata parity if we want to remove the shell fallback entirely |
+| `useMarketData` | Single-market state and risk information | Monarch with live RPC balances and a same-block RPC fallback | Replace the remaining GraphQL warnings, supplying vaults, token details and prices |
 | `useMarketHistoricalData` | Historical market chart series | Monarch historical snapshots first; Morpho API only for fallback | Already aligned for the current asset-only market charts |
 | `usePortfolioPrices` | Positions and saved portfolios share one bulk price catalog | Morpho bulk REST prices | Exclude unquoted balances from USD totals and APY. Keep their token amounts in the breakdown. |
 | `useTokenPrices` | Token USD price lookup and peg fallback used by markets/admin stats | Morpho bulk REST prices, batched GraphQL for missing quotes + major price fallback | A complete bulk source for unlisted token prices |
@@ -423,35 +423,20 @@ Fallback Strategy:
 - Referral attribution runs after transaction confirmation and never blocks transaction success UI.
 - Server routes use `DATA_API_INTERNAL_ORIGIN` and `DATA_API_INTERNAL_ADMIN_KEY` for data-api `/internal/*` writes. Real origins and credentials belong only in deployment secret managers or local untracked env files.
 
-### Complete Data Flow: Market Data
+### Market detail data flow
 
-```
-1. useMarketData(uniqueKey, network) called
-   ↓
-2. Parallel queries start:
-   - usePublicClient() for on-chain reads
-   - useOracleMetadata() for oracle classification and feed details
-   ↓
-3. Market fetch:
-   a. Start Monarch single-market state fetch
-   b. Start Morpho API shell fallback
-   c. Start on-chain snapshot (viem multicall)
-   d. Merge Monarch live state into the shell when both exist
-   e. Override balances / shares / liquidity with the RPC snapshot
-   ↓
-4. Oracle metadata resolves separately by `chainId + oracleAddress`
-   - Standard/meta oracle UI reads scanner-native `OracleOutputData` / `MetaOracleOutputData`
-   - No Morpho API oracle feed enrichment or local feed-shape conversion
-   ↓
-5. Return { data: enrichedMarket, isLoading, error }
-```
+1. `useMarketData` starts the Monarch market lookup and a separately cached metadata request in parallel. An indexed row can then load its live balance snapshot alongside token resolution.
+2. If Monarch cannot supply the row, a single RPC multicall reads the market parameters, balances, last update and stored target rate at one block. The SDK verifies the market ID before projecting rates. If the RPC or rate model is unavailable, one targeted Morpho query can recover the official quote.
+3. The SDK projects rates from the indexed rate and timestamp. A successful RPC snapshot overrides balances, shares and liquidity.
+4. Morpho GraphQL supplies warnings, supplying vaults and USD prices. Only missing token details can make the market wait for this request. A failed risk check offers a retry.
+5. The oracle scanner independently resolves the feed structure by chain and oracle address.
 
 ### Key Patterns
 
 1. **Feature-Scoped Priority**: Monarch-first for market detail/history/activity and the global market registry core shell, Morpho API fallback last
 2. **Parallel Execution**: `Promise.all()` for multi-network
 3. **Graceful Degradation**: Partial data > Error
-4. **Three-Phase Market Detail**: Monarch live state + fallback shell + RPC snapshot
+4. Market detail state and optional metadata refresh independently.
 5. **Hybrid Reads**: Scanner metadata for oracle structure + live RPC/API for market state
 
 ---

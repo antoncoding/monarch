@@ -1,5 +1,6 @@
 'use client';
 
+import { useLiveModalMarket } from '@/hooks/useMarketData';
 import { useCallback } from 'react';
 import { useConnection } from 'wagmi';
 import { useOraclePrice } from '@/hooks/useOraclePrice';
@@ -25,12 +26,13 @@ function isMatchingPosition(candidate: MarketPosition | null | undefined, market
  * it resolves oracle price + user position before rendering the leverage modal.
  */
 export function LeverageModalGlobal({
-  market,
+  market: initialMarket,
   position: providedPosition,
   intent,
   refetch: externalRefetch,
   onOpenChange,
 }: LeverageModalGlobalProps): JSX.Element {
+  const { market, retryQuote } = useLiveModalMarket(initialMarket);
   const { address } = useConnection();
   const chainId = market.morphoBlue.chain.id;
 
@@ -56,6 +58,7 @@ export function LeverageModalGlobal({
   return (
     <LeverageModal
       market={market}
+      retryQuote={retryQuote}
       onOpenChange={onOpenChange}
       oraclePrice={oraclePrice}
       refetch={handleRefetch}

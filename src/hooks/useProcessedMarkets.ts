@@ -1,3 +1,4 @@
+import { useMarketPageRefresh } from '@/hooks/queries/useMarketPageRefresh';
 import { useMemo } from 'react';
 import { supportsMorphoApiChainId } from '@/config/dataSources';
 import { useMorphoWhitelistStatusQuery } from '@/hooks/queries/useMorphoWhitelistStatusQuery';
@@ -7,7 +8,7 @@ import { getAssetBlacklistKey, getBlacklistedAssetKeys, useBlacklistedAssets } f
 import { getBlacklistedMarketKeys, useBlacklistedMarkets } from '@/stores/useBlacklistedMarkets';
 import { useApiResponseCache } from '@/stores/useApiResponseCache';
 import { getMarketDetailCacheKey } from '@/utils/marketDetailCacheKey';
-import { applyNewerMarketRates } from '@/utils/market-spot-rates';
+import { applyNewerMarketRow } from '@/utils/market-spot-rates';
 import { useAppSettings } from '@/stores/useAppSettings';
 import { getMarketIdentityKey } from '@/utils/market-identity';
 import {
@@ -20,6 +21,7 @@ import type { Market } from '@/utils/types';
 
 type UseProcessedMarketsOptions = {
   enabled?: boolean;
+  showKnownMarketsWhileLoading?: boolean;
   marketsRefetchInterval?: number | false;
   marketsRefetchOnWindowFocus?: boolean;
   enableMorphoMetadata?: boolean;
@@ -82,6 +84,7 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
     data: rawMarketsFromQuery,
     tokenMetadataUnavailable,
     isLoading,
+    isLoadingMore,
     isRefetching,
     dataUpdatedAt,
     error,
@@ -91,6 +94,7 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
     refetchInterval: options?.marketsRefetchInterval,
     refetchOnWindowFocus: options?.marketsRefetchOnWindowFocus,
     includeUnknownTokens: options?.includeUnknownTokens,
+    showKnownMarketsWhileLoading: options?.showKnownMarketsWhileLoading,
   });
   const {
     whitelistLookup,
@@ -122,6 +126,7 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
 
   // Process markets: blacklist filter + force-unwhitelisted overrides
   const marketDetails = useApiResponseCache((state) => state.marketDetailsByKey);
+  const marketPageRefresh = useMarketPageRefresh();
   const processedData = useMemo(() => {
     if (!rawMarketsFromQuery) {
       return {
@@ -131,7 +136,7 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
     }
 
     const withMergedMorphoMetadata = rawMarketsFromQuery.map((row) => {
-      const market = applyNewerMarketRates(row, marketDetails[getMarketDetailCacheKey(row.morphoBlue.chain.id, row.uniqueKey)]?.data);
+      const market = applyNewerMarketRow(row, marketDetails[getMarketDetailCacheKey(row.morphoBlue.chain.id, row.uniqueKey)]?.data);
       const marketIdentityKey = getMarketIdentityKey(market.morphoBlue.chain.id, market.uniqueKey);
       const cachedWhitelisted = whitelistLookup.get(marketIdentityKey);
       const nextWhitelisted = availableWhitelistChainIds.has(market.morphoBlue.chain.id) ? cachedWhitelisted === true : market.whitelisted;
@@ -207,6 +212,8 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
     refetchPrices,
   } = useUsdEnrichedMarkets(processedData.allMarkets, {
     enabled: enabled && enableUsdEnrichment,
+    deferBackfill: isLoadingMore,
+    refetchOnReconnect: marketPageRefresh?.refetchOnReconnect,
   });
 
   const whitelistedMarketsWithUsd = useMemo(() => {
@@ -234,6 +241,7 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
     vaultError,
     refetchVaults,
     loading: isLoading,
+    isLoadingMore,
     isRefetching,
     error,
     refetch,

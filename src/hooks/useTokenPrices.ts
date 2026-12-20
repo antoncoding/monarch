@@ -29,10 +29,11 @@ type UseTokenPricesReturn = {
   directPriceKeys: Set<string>;
   isLoading: boolean;
   error: Error | null;
-  refetch: () => Promise<boolean>;
+  refetch: (force?: boolean) => Promise<boolean>;
 };
 
 type UseTokenPricesOptions = {
+  deferBackfill?: boolean;
   refetchOnWindowFocus?: boolean;
   refetchOnReconnect?: boolean;
 };
@@ -186,7 +187,11 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
     initialDataUpdatedAt: 0,
     // Keep a settled scope mounted across tab switches. Only defer cold
     // scopes, whose token sets can still change during hidden hydration.
-    enabled: !catalog.isFetching && missing.length > 0 && ((q) => (visible || q.state.dataUpdatedAt > 0) && canRefreshPages(q)),
+    enabled:
+      !options?.deferBackfill &&
+      !catalog.isFetching &&
+      missing.length > 0 &&
+      ((q) => (visible || q.state.dataUpdatedAt > 0) && canRefreshPages(q)),
   });
   const priceEntries = useMemo(() => {
     const entries = new Map<string, TokenPriceCacheEntry>();
@@ -295,9 +300,10 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
     directPriceKeys,
     isLoading: catalogEnabled && (catalog.isPending || (missing.length > 0 && fallback.isPending)),
     error: fallback.error ?? (catalogEnabled ? catalogError : null),
-    refetch: async () => {
+    refetch: async (force = false) => {
       const join = { cancelRefetch: false };
-      if (!catalog.isError && !catalog.data?.error) return !fallback.isError || (await fallback.refetch(join)).isSuccess;
+      if (!catalogEnabled || (!force && !catalog.isError && !catalog.data?.error))
+        return !fallback.isError || (await fallback.refetch(join)).isSuccess;
       const fresh = await catalog.refetch(join);
       if (!fresh.isSuccess || fresh.data.error) return false;
       // Recovery can shrink the missing set. Join the observer for the new

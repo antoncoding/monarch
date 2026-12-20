@@ -33,6 +33,8 @@ export function usePublicAllocatorVaults(supplyingVaultAddresses: string[], chai
     retry: false,
     enabled: supplyingVaultAddresses.length > 0,
     staleTime: 30_000,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
   });
 
   // A modal can hold a callback created before the latest verification.

@@ -1,3 +1,4 @@
+import { useMarketPageRefresh } from './useMarketPageRefresh';
 import { fetchMetadata } from '@/utils/read-queue';
 import { useQuery } from '@tanstack/react-query';
 import { robinhoodStockTokensSchema } from '@/data-sources/robinhood-api/assets';
@@ -33,5 +34,6 @@ export const useRobinhoodTokensQuery = (enabled = false) =>
     enabled,
     staleTime: STALE_TIME_MS,
     refetchInterval: STALE_TIME_MS,
+    ...useMarketPageRefresh(),
     retry: false,
   });

@@ -42,6 +42,7 @@ type ResolveTokenInfosOptions = {
   resolveUnknownTokens?: boolean;
   trustedTokens?: ERC20Token[];
   signal?: AbortSignal;
+  onKnownTokens?: (resolution: TokenMetadataResolution) => void;
 };
 
 const TOKEN_METADATA_BATCH_SIZE = 200;
@@ -417,26 +418,22 @@ export const resolveTokenInfos = async (
   const shouldResolveUnknownTokens = options.resolveUnknownTokens ?? true;
   const trustedTokens = options.trustedTokens ?? [];
   const resolvedTokenInfos = new Map<string, ResolvedTokenInfo>();
-  const unresolvedTokens = uniqueTokens.filter((token) => !findResolvedToken(token.address, token.chainId, trustedTokens));
-  const { tokenInfos: unresolvedTokenInfos, unavailableTokenKeys } =
-    !shouldResolveUnknownTokens || unresolvedTokens.length === 0
-      ? { tokenInfos: new Map<string, ResolvedTokenInfo>(), unavailableTokenKeys: new Set<string>() }
-      : await fillMetadata(() => resolveUnknownTokenInfos(unresolvedTokens, options.signal), options.signal);
-
+  const unresolvedTokens: TokenAddressInput[] = [];
   for (const token of uniqueTokens) {
-    const key = infoToKey(token.address, token.chainId);
     const knownToken = findResolvedToken(token.address, token.chainId, trustedTokens);
-
     if (knownToken) {
-      resolvedTokenInfos.set(key, toRecognizedTokenInfo(token.address, knownToken));
-      continue;
-    }
-
-    const resolvedUnknownToken = unresolvedTokenInfos.get(key);
-    if (resolvedUnknownToken) {
-      resolvedTokenInfos.set(key, resolvedUnknownToken);
+      resolvedTokenInfos.set(infoToKey(token.address, token.chainId), toRecognizedTokenInfo(token.address, knownToken));
+    } else if (shouldResolveUnknownTokens) {
+      unresolvedTokens.push(token);
     }
   }
 
+  if (!unresolvedTokens.length) return { tokenInfos: resolvedTokenInfos, unavailableTokenKeys: new Set<string>() };
+  options.onKnownTokens?.({ tokenInfos: new Map(resolvedTokenInfos), unavailableTokenKeys: new Set<string>() });
+  const { tokenInfos, unavailableTokenKeys } = await fillMetadata(
+    () => resolveUnknownTokenInfos(unresolvedTokens, options.signal),
+    options.signal,
+  );
+  for (const [key, info] of tokenInfos) resolvedTokenInfos.set(key, info);
   return { tokenInfos: resolvedTokenInfos, unavailableTokenKeys };
 };
