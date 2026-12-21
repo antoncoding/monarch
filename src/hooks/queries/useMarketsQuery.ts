@@ -1,10 +1,16 @@
 import { useMarketPageRefresh } from './useMarketPageRefresh';
 import { canRefreshPages, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useCustomRpcContext } from '@/components/providers/CustomRpcProvider';
 import { supportsMorphoApi } from '@/config/dataSources';
-import { fetchMonarchMarkets, mapNewlyRecognizedMarkets, type MonarchMarketRow } from '@/data-sources/monarch-api/markets';
+import {
+  fetchMonarchMarkets,
+  getMarketTokenInputs,
+  mapDeferredMarkets,
+  mapNewlyRecognizedMarkets,
+  type MonarchMarketRow,
+} from '@/data-sources/monarch-api/markets';
 import { fetchMorphoMarkets } from '@/data-sources/morpho-api/market';
 import { useTokensQuery } from '@/hooks/queries/useTokensQuery';
 import { usePersistedApiResponse } from '@/hooks/usePersistedApiResponse';
@@ -12,7 +18,7 @@ import { marketQuoteStaleTime } from '@/utils/market-spot-rates';
 import { getMarketIdentityKey } from '@/utils/market-identity';
 import { ALL_SUPPORTED_NETWORKS, isSupportedChain, type SupportedNetworks } from '@/utils/networks';
 import { createPersistedApiResponseKey } from '@/utils/persistedApiResponseCache';
-import { TokenMetadataUnavailableError } from '@/utils/tokenMetadata';
+import { resolveTokenInfos, TokenMetadataUnavailableError } from '@/utils/tokenMetadata';
 import type { Market } from '@/utils/types';
 
 const toError = (error: unknown): Error => {
@@ -24,7 +30,11 @@ type MarketsSnapshot = { listedRevision?: number; markets: Market[]; robinhoodRo
 
 type UseMarketsQueryOptions = {
   enabled?: boolean;
-  showKnownMarketsWhileLoading?: boolean;
+  browse?: {
+    listingsLoading: boolean;
+    listed?: ReadonlyMap<string, boolean>;
+    coveredChains: ReadonlySet<number>;
+  };
   refetchInterval?: number | false;
   refetchOnWindowFocus?: boolean;
   /**
@@ -60,12 +70,21 @@ export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
   const rpcIdentity = Object.entries(customRpcUrls).sort(([left], [right]) => Number(left) - Number(right));
   const includeUnknownTokens = options?.includeUnknownTokens ?? true;
   const enabled = options?.enabled ?? true;
+  const browse = options?.browse;
+  const deferUnknownTokens = !!browse && includeUnknownTokens;
   // Wait for token readiness so the costly market registry fetch does not run
   // once with bootstrap tokens and immediately restart with the full token list.
   // Do not include token readiness in the persisted key; cached market rows can render
   // while token metadata finishes, and the live query key still refetches afterward.
-  const marketsCacheKey = createPersistedApiResponseKey('markets:v3', [rpcIdentity, includeUnknownTokens]);
-  const legacyCacheKey = createPersistedApiResponseKey('markets:v2', [rpcIdentity, includeUnknownTokens]);
+  // A filtered browse snapshot must never seed a consumer requiring every market.
+  const marketsCacheKey = createPersistedApiResponseKey(deferUnknownTokens ? 'markets:browse:v1' : 'markets:v3', [
+    rpcIdentity,
+    includeUnknownTokens,
+  ]);
+  const legacyCacheKey = createPersistedApiResponseKey(deferUnknownTokens ? 'markets:v3' : 'markets:v2', [
+    rpcIdentity,
+    includeUnknownTokens,
+  ]);
   const {
     entry: cachedMarkets,
     isReady: isPersistedCacheReady,
@@ -75,16 +94,16 @@ export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
   const legacySnapshot = Array.isArray(cachedSnapshot) ? cachedSnapshot : undefined;
   const cachedData = Array.isArray(cachedSnapshot) ? undefined : cachedSnapshot;
   const previousMarkets = legacySnapshot ?? cachedData?.markets;
-  // This is only a progress view for the browsing table. The shared query,
-  // persisted snapshot and other consumers must wait for the complete result.
-  const [preview, setPreview] = useState<{ key: string; signal: AbortSignal; markets: Market[] }>();
-  const showPreview = options?.showKnownMarketsWhileLoading && includeUnknownTokens && !previousMarkets?.length;
-
   const query = useQuery({
     queryKey: isPersistedCacheReady
-      ? ['markets', rpcIdentity, includeUnknownTokens, registryTokens.length, listedRevision]
+      ? ['markets', rpcIdentity, includeUnknownTokens, registryTokens.length, listedRevision, deferUnknownTokens]
       : ['markets', 'persisted-cache-loading', marketsCacheKey],
-    queryFn: async ({ client, queryKey, signal }) => {
+    queryFn: async (context) => {
+      const { client, queryKey } = context;
+      // Reading React Query's signal opts into cancelling on the last unmount.
+      // Finish a browse refresh into the shared cache even on the detail route.
+      const signal = browse ? undefined : context.signal;
+      let deferredRows: MonarchMarketRow[] | undefined;
       const fetchErrors: Error[] = [];
       let tokenMetadataUnavailable = false;
       let robinhoodRows = cachedData?.robinhoodRows ?? [];
@@ -122,9 +141,12 @@ export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
           resolveUnknownTokens: includeUnknownTokens,
           trustedTokens: registryTokens,
           previousMarkets,
-          onKnownMarkets: showPreview ? (markets) => setPreview({ key: marketsCacheKey, signal, markets }) : undefined,
+          deferUnknownTokens,
           signal,
         });
+        deferredRows = result.deferredRows;
+        // An indexed chain with no recognized tokens is not a missing chain.
+        for (const row of deferredRows ?? []) missingNetworks.delete(row.chainId);
         tokenMetadataUnavailable = result.tokenMetadataUnavailable;
         robinhoodRows = result.robinhoodRows;
         const monarchMarketsByChain = partitionMarketsByChain(result.markets);
@@ -133,7 +155,7 @@ export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
           setMarketsForChain(network, markets);
         }
       } catch (error) {
-        signal.throwIfAborted();
+        signal?.throwIfAborted();
         // A failed refresh must not replace a complete registry with a partial
         // scan of every chain. Cold loads still have the Morpho fallback.
         if (client.getQueryData<MarketsSnapshot>(queryKey)?.markets.length) throw error;
@@ -143,11 +165,11 @@ export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
         fetchErrors.push(monarchError);
       }
 
-      signal.throwIfAborted();
+      signal?.throwIfAborted();
       const fallbackNetworks = Array.from(missingNetworks).filter(supportsMorphoApi);
       const results = await Promise.allSettled(fallbackNetworks.map((network) => fetchMorphoMarkets(network, signal)));
 
-      signal.throwIfAborted();
+      signal?.throwIfAborted();
       for (const [index, result] of results.entries()) {
         if (result.status === 'fulfilled') {
           setMarketsForChain(fallbackNetworks[index], result.value);
@@ -178,9 +200,10 @@ export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
         throw fetchErrors[0];
       }
 
-      return { markets: filtered, robinhoodRows, tokenMetadataUnavailable };
+      return { markets: filtered, robinhoodRows, deferredRows, tokenMetadataUnavailable };
     },
     staleTime: ({ state }) => marketQuoteStaleTime('/markets', state.dataUpdatedAt, 5 * 60_000, !!refreshPolicy),
+    gcTime: typeof window === 'undefined' ? undefined : 30 * 60_000,
     refetchInterval: options?.refetchInterval ?? 5 * 60 * 1000, // Auto-refetch every 5 minutes while visible by default
     ...paginatedQueryOptions,
     retryOnMount: false,
@@ -188,7 +211,12 @@ export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
     ...refreshPolicy,
     initialData:
       enabled && isPersistedCacheReady && previousMarkets
-        ? { markets: previousMarkets, robinhoodRows: cachedData?.robinhoodRows ?? [], tokenMetadataUnavailable: false }
+        ? {
+            markets: previousMarkets,
+            robinhoodRows: cachedData?.robinhoodRows ?? [],
+            deferredRows: undefined,
+            tokenMetadataUnavailable: false,
+          }
         : undefined,
     // Old snapshots can paint immediately while the regular refresh saves the Robinhood rows.
     initialDataUpdatedAt:
@@ -200,58 +228,80 @@ export const useMarketsQuery = (options?: UseMarketsQueryOptions) => {
     enabled: enabled && tokensReady && isPersistedCacheReady,
   });
 
+  const { listed, coveredChains, listingsLoading } = browse ?? {};
+  const rows = useMemo(() => {
+    const pending = query.data?.deferredRows;
+    if (!pending?.length || !listed) return pending;
+    // Only a confirmed listing directory can exclude a market. On a partial
+    // outage, still resolve tokens on chains without verified coverage.
+    return pending.filter(
+      (row) => !coveredChains?.has(row.chainId) || listed.get(getMarketIdentityKey(row.chainId, row.marketId)) === true,
+    );
+  }, [query.data?.deferredRows, listed, coveredChains]);
+  const inputs = useMemo(() => (rows?.length ? getMarketTokenInputs(rows) : []), [rows]);
+  const scope = useMemo(() => createPersistedApiResponseKey('market-token-inputs', inputs), [inputs]);
+  const metadata = useQuery({
+    queryKey: ['market-token-infos', scope, registryTokens.length, listedRevision],
+    // Keep this fill alive on Back too. A changed balance does not invalidate
+    // a token descriptor, and metadata must never hold the quote query open.
+    queryFn: () => resolveTokenInfos(inputs, {}, { trustedTokens: registryTokens, background: true }),
+    enabled: enabled && !!inputs.length && !listingsLoading,
+    staleTime: 30 * 60_000,
+    gcTime: typeof window === 'undefined' ? undefined : 30 * 60_000,
+    ...paginatedQueryOptions,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  const isLoadingMore = !!inputs.length && metadata.isPending;
+  const tokenMetadataUnavailable =
+    !!query.data?.tokenMetadataUnavailable ||
+    query.error instanceof TokenMetadataUnavailableError ||
+    (!!inputs.length && (metadata.isError || !!metadata.data?.unavailableTokenKeys.size));
+  const markets = useMemo(() => {
+    if (!query.data || !rows?.length) return query.data?.markets;
+    const extra = mapDeferredMarkets(rows, previousMarkets, metadata.data);
+    return extra.length ? [...query.data.markets, ...extra] : query.data.markets;
+  }, [query.data, rows, previousMarkets, metadata.data]);
+
   useEffect(() => {
-    // A partial registry must not replace the last complete set of markets.
+    // Never persist an incomplete result over the last successful snapshot.
     if (
       !query.data ||
-      query.data.tokenMetadataUnavailable ||
-      query.data.markets.length === 0 ||
+      !markets?.length ||
+      isLoadingMore ||
+      tokenMetadataUnavailable ||
       !query.isSuccess ||
-      !query.isFetchedAfterMount
-    ) {
+      query.dataUpdatedAt <= (cachedMarkets?.updatedAt ?? 0)
+    )
       return;
-    }
-
-    if (query.dataUpdatedAt <= (cachedMarkets?.updatedAt ?? 0)) {
-      return;
-    }
-
-    const { markets, robinhoodRows } = query.data;
-    const nextCachedMarkets = { data: { markets, robinhoodRows, listedRevision }, updatedAt: query.dataUpdatedAt };
-    writeCachedMarkets(nextCachedMarkets);
+    writeCachedMarkets({ data: { markets, robinhoodRows: query.data.robinhoodRows, listedRevision }, updatedAt: query.dataUpdatedAt });
   }, [
     listedRevision,
     cachedMarkets?.updatedAt,
     query.data,
     query.dataUpdatedAt,
-    query.isFetchedAfterMount,
     query.isSuccess,
+    markets,
+    isLoadingMore,
+    tokenMetadataUnavailable,
     writeCachedMarkets,
   ]);
 
   const data = useMemo(() => {
-    const snapshot = query.data;
-    if (!snapshot?.robinhoodRows.length || !robinhoodTokens?.length) return snapshot?.markets;
-    return mapNewlyRecognizedMarkets(snapshot.robinhoodRows, snapshot.markets, findToken);
-  }, [query.data, robinhoodTokens, findToken]);
-
-  const pendingRows =
-    showPreview && query.isLoading && preview?.key === marketsCacheKey && !preview.signal.aborted ? preview.markets : undefined;
-  const isLoadingMore = !!pendingRows?.length;
-  useEffect(() => {
-    if (preview && !query.isLoading) setPreview(undefined);
-  }, [preview, query.isLoading]);
+    if (!markets || !query.data?.robinhoodRows.length || !robinhoodTokens?.length) return markets;
+    return mapNewlyRecognizedMarkets(query.data.robinhoodRows, markets, findToken);
+  }, [markets, query.data, robinhoodTokens, findToken]);
 
   return {
     ...query,
-    data: data ?? pendingRows,
+    data,
     isLoadingMore,
     // A token revision can force initialDataUpdatedAt to zero. Keep the
     // snapshot's actual age visible while the replacement is being prepared.
     dataUpdatedAt: query.dataUpdatedAt || cachedMarkets?.updatedAt || 0,
     isRefetching: query.isRefetching || (enabled && !!previousMarkets && !tokensReady && !query.isPaused),
-    tokenMetadataUnavailable: !!query.data?.tokenMetadataUnavailable || query.error instanceof TokenMetadataUnavailableError,
-    // Preserve the existing loading UI while the query is intentionally gated.
-    isLoading: enabled && !cachedMarkets && !isLoadingMore && (!tokensReady || !isPersistedCacheReady || query.isLoading),
+    tokenMetadataUnavailable,
+    retryMetadata: tokenMetadataUnavailable && inputs.length ? metadata.refetch : undefined,
+    isLoading: enabled && !cachedMarkets && (!tokensReady || !isPersistedCacheReady || query.isLoading),
   };
 };

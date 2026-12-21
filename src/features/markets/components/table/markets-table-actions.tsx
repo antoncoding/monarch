@@ -69,7 +69,7 @@ function MarketUpdateAge({ updatedAt, usingSavedData, priceError, updating }: Ma
 const refreshLabels = {
   idle: { label: 'Refresh', detail: 'Fetch the latest rates and liquidity.' },
   quotes: { label: 'Updating…', detail: 'Showing saved values while the latest data loads.' },
-  'more-markets': { label: 'Loading more…', detail: 'Loading additional markets as token details arrive.' },
+  'more-markets': { label: 'Loading more markets…', detail: 'Refresh rates and liquidity while additional tokens load.' },
   extras: { label: 'Updating…', detail: 'Checking prices, rewards and market details.' },
 } satisfies Record<MarketRefreshState, { label: string; detail: string }>;
 
@@ -77,7 +77,7 @@ export function MarketsTableActions({ onRefresh, refreshState, isTableLoading, i
   const { open: openModal } = useModal();
   const { tableViewMode, setTableViewMode } = useMarketPreferences();
   const effectiveTableViewMode = isMobile ? 'compact' : tableViewMode;
-  const shouldShowRefreshLoading = refreshState !== 'idle';
+  const shouldShowRefreshLoading = refreshState === 'quotes' || refreshState === 'extras';
   const { label, detail } = refreshLabels[refreshState];
 
   return (
@@ -103,7 +103,7 @@ export function MarketsTableActions({ onRefresh, refreshState, isTableLoading, i
             size="sm"
             onClick={onRefresh}
             aria-label="Refresh markets"
-            disabled={isTableLoading || shouldShowRefreshLoading}
+            disabled={(isTableLoading && refreshState !== 'more-markets') || shouldShowRefreshLoading}
             className="text-secondary min-w-0 px-2 disabled:opacity-100"
           >
             <RefetchIcon isLoading={shouldShowRefreshLoading} />

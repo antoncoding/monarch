@@ -1,5 +1,5 @@
 import { Info } from '@/components/Info/info';
-import { EstimatedValueTooltip } from '@/components/shared/estimated-value-tooltip';
+import { MarketUsdValue } from './market-table-utils';
 import { OracleTypeInfo } from '@/features/markets/components/oracle';
 import { withMarketPriceBadDebtWarning } from '@/features/markets/utils/market-price-debt-risk';
 import type { MarketMetrics } from '@/hooks/queries/useMarketMetricsQuery';
@@ -66,9 +66,11 @@ export function ExpandedMarketDetail({ market, marketMetrics }: ExpandedMarketDe
         <div className="mb-1 flex items-start justify-between">
           <p className="font-inter text-sm opacity-80">Available Liquidity</p>
           <p className="text-right font-zen text-sm">
-            <EstimatedValueTooltip isEstimated={!market.hasUSDPrice}>
-              {formatReadable(Number(market.state.liquidityAssetsUsd))}
-            </EstimatedValueTooltip>
+            <MarketUsdValue
+              assets={market.state.liquidityAssets}
+              usd={market.state.liquidityAssetsUsd}
+              isEstimated={!market.hasUSDPrice}
+            />
           </p>
         </div>
         <div className="mb-1 flex items-start justify-between">

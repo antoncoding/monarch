@@ -52,12 +52,13 @@ type MapMonarchMarketRowsOptions = {
   recoverMissingTokens?: boolean;
   trustedTokens?: ERC20Token[];
   previousMarkets?: readonly Market[];
-  onKnownMarkets?: (markets: Market[]) => void;
+  deferUnknownTokens?: boolean;
   fallbackTokens?: () => Promise<TokenInfo[]>;
 };
 
 type MonarchMarketsResult = {
   markets: Market[];
+  deferredRows?: MonarchMarketRow[];
   tokenMetadataUnavailable: boolean;
 };
 
@@ -135,7 +136,7 @@ const toMarketState = (market: MonarchMarketRow) => {
   };
 };
 
-const getMarketTokenInputs = (markets: MonarchMarketRow[]): TokenAddressInput[] => {
+export const getMarketTokenInputs = (markets: MonarchMarketRow[]): TokenAddressInput[] => {
   const tokens: TokenAddressInput[] = [];
 
   for (const market of markets) {
@@ -169,6 +170,7 @@ const mapMonarchMarketToMarket = (
   market: MonarchMarketRow,
   { tokenInfos, unavailableTokenKeys }: TokenMetadataResolution,
   previousMarketsByKey: Map<string, Market>,
+  deferredRows?: MonarchMarketRow[],
 ): Market | null => {
   if (!isSupportedChain(market.chainId)) {
     return null;
@@ -198,6 +200,7 @@ const mapMonarchMarketToMarket = (
   const loanAsset = tokenInfos.get(loanKey);
   const collateralAsset = tokenInfos.get(collateralKey);
   if (!loanAsset || !collateralAsset) {
+    deferredRows?.push(market);
     if ((!loanAsset && !unavailableTokenKeys.has(loanKey)) || (!collateralAsset && !unavailableTokenKeys.has(collateralKey))) return null;
     return previousMarketsByKey.get(getMarketIdentityKey(chainId, marketId)) ?? null;
   }
@@ -255,14 +258,10 @@ const mapMonarchMarketRows = async (
   }
 
   const tokens = getMarketTokenInputs(rows);
-  const mapRows = (resolved: TokenMetadataResolution, previous = new Map<string, Market>()) =>
-    rows.map((market) => mapMonarchMarketToMarket(market, resolved, previous)).filter((market): market is Market => market !== null);
-  const onKnownMarkets = !options.previousMarkets?.length && options.onKnownMarkets;
   const resolution = await resolveTokenInfos(tokens, customRpcUrls, {
-    resolveUnknownTokens: options.resolveUnknownTokens,
+    resolveUnknownTokens: options.deferUnknownTokens ? false : options.resolveUnknownTokens,
     trustedTokens: options.trustedTokens,
     signal: options.signal,
-    onKnownTokens: onKnownMarkets ? (known) => onKnownMarkets(mapRows(known)) : undefined,
   });
   // Only consult the page's metadata if Monarch could not identify a token.
   if (
@@ -298,11 +297,49 @@ const mapMonarchMarketRows = async (
   const previousMarketsByKey = new Map(
     previousMarkets?.map((market) => [getMarketIdentityKey(market.morphoBlue.chain.id, market.uniqueKey), market]),
   );
-  const markets = mapRows(resolution, previousMarketsByKey);
+  const markets: Market[] = [];
+  const deferredRows: MonarchMarketRow[] | undefined = options.deferUnknownTokens ? [] : undefined;
+  for (const row of rows) {
+    const market = mapMonarchMarketToMarket(row, resolution, previousMarketsByKey, deferredRows);
+    if (market) markets.push(market);
+  }
+  if (deferredRows?.length) return { markets, deferredRows, tokenMetadataUnavailable };
 
   if (tokenMetadataUnavailable && markets.length === 0) throw new TokenMetadataUnavailableError();
   return { markets, tokenMetadataUnavailable };
 };
+
+// Reuse only the token descriptors of an exact saved pair. Balances, rates,
+// risk data and timestamps always come from the newly indexed row.
+export function mapDeferredMarkets(
+  rows: MonarchMarketRow[],
+  previousMarkets: readonly Market[] | undefined,
+  resolution?: TokenMetadataResolution,
+): Market[] {
+  const previous = new Map(previousMarkets?.map((m) => [getMarketIdentityKey(m.morphoBlue.chain.id, m.uniqueKey), m]));
+  const tokenInfos = new Map(resolution?.tokenInfos);
+  const resolved = { tokenInfos, unavailableTokenKeys: new Set<string>() };
+  const markets: Market[] = [];
+  const empty = new Map<string, Market>();
+  for (const row of rows) {
+    const saved = previous.get(getMarketIdentityKey(row.chainId, row.marketId));
+    if (
+      saved &&
+      saved.loanAsset.address.toLowerCase() === row.loanToken.toLowerCase() &&
+      saved.collateralAsset.address.toLowerCase() === row.collateralToken.toLowerCase()
+    ) {
+      for (const token of [saved.loanAsset, saved.collateralAsset]) {
+        const key = infoToKey(token.address, row.chainId);
+        if (!tokenInfos.has(key) && (!resolution || resolution.unavailableTokenKeys.has(key))) {
+          tokenInfos.set(key, { token, isRecognized: false });
+        }
+      }
+    }
+    const market = mapMonarchMarketToMarket(row, resolved, empty);
+    if (market) markets.push(market);
+  }
+  return markets;
+}
 
 const applyRecognizedTokens = (market: Market, tokenInfos: ReadonlyMap<string, ResolvedTokenInfo>): Market => {
   const chainId = market.morphoBlue.chain.id;

@@ -21,7 +21,7 @@ import type { Market } from '@/utils/types';
 
 type UseProcessedMarketsOptions = {
   enabled?: boolean;
-  showKnownMarketsWhileLoading?: boolean;
+  browse?: boolean;
   marketsRefetchInterval?: number | false;
   marketsRefetchOnWindowFocus?: boolean;
   enableMorphoMetadata?: boolean;
@@ -81,23 +81,8 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
   const enableMorphoMetadata = options?.enableMorphoMetadata ?? true;
   const includeKnownTroubledMarkets = options?.includeKnownTroubledMarkets ?? false;
   const {
-    data: rawMarketsFromQuery,
-    tokenMetadataUnavailable,
-    isLoading,
-    isLoadingMore,
-    isRefetching,
-    dataUpdatedAt,
-    error,
-    refetch,
-  } = useMarketsQuery({
-    enabled,
-    refetchInterval: options?.marketsRefetchInterval,
-    refetchOnWindowFocus: options?.marketsRefetchOnWindowFocus,
-    includeUnknownTokens: options?.includeUnknownTokens,
-    showKnownMarketsWhileLoading: options?.showKnownMarketsWhileLoading,
-  });
-  const {
     whitelistLookup,
+    isLoading: listingsLoading,
     supplyingVaultsLookup,
     availableWhitelistChainIds,
     vaultError,
@@ -110,6 +95,30 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
   const customBlacklistedMarkets = useBlacklistedMarkets((state) => state.customBlacklistedMarkets);
   const customBlacklistedAssets = useBlacklistedAssets((state) => state.customBlacklistedAssets);
   const { showUnwhitelistedMarkets } = useAppSettings();
+
+  const {
+    data: rawMarketsFromQuery,
+    tokenMetadataUnavailable,
+    retryMetadata,
+    isLoading,
+    isLoadingMore,
+    isRefetching,
+    dataUpdatedAt,
+    error,
+    refetch,
+  } = useMarketsQuery({
+    enabled,
+    refetchInterval: options?.marketsRefetchInterval,
+    refetchOnWindowFocus: options?.marketsRefetchOnWindowFocus,
+    includeUnknownTokens: options?.includeUnknownTokens,
+    browse: options?.browse
+      ? {
+          listed: showUnwhitelistedMarkets ? undefined : whitelistLookup,
+          coveredChains: availableWhitelistChainIds,
+          listingsLoading: !showUnwhitelistedMarkets && listingsLoading,
+        }
+      : undefined,
+  });
 
   // Get blacklisted keys (memoized to prevent infinite loops)
   const allBlacklistedMarketKeys = useMemo(
@@ -207,12 +216,11 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
 
   const {
     markets: allMarketsWithUsd,
-    isLoading: isUsdEnrichmentLoading,
+    isCatalogLoading: isPriceCatalogLoading,
     priceError,
     refetchPrices,
   } = useUsdEnrichedMarkets(processedData.allMarkets, {
     enabled: enabled && enableUsdEnrichment,
-    deferBackfill: isLoadingMore,
     refetchOnReconnect: marketPageRefresh?.refetchOnReconnect,
   });
 
@@ -228,12 +236,13 @@ export const useProcessedMarkets = (options?: UseProcessedMarketsOptions) => {
   return {
     rawMarketsFromQuery,
     tokenMetadataUnavailable,
+    retryMetadata,
     ...processedData,
     allMarkets: allMarketsWithUsd,
     whitelistedMarkets: whitelistedMarketsWithUsd,
     markets, // Computed from setting (backward compatible with old context)
     dataUpdatedAt,
-    isUsdEnrichmentLoading,
+    isPriceCatalogLoading,
     priceError,
     refetchPrices,
     listingsFailed,

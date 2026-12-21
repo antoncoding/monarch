@@ -165,20 +165,21 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     priceError,
     refetchPrices,
     tokenMetadataUnavailable,
+    retryMetadata,
     loading,
     isRefetching,
     isLoadingMore,
     dataUpdatedAt,
     vaultError,
     refetchVaults,
-    isUsdEnrichmentLoading,
+    isPriceCatalogLoading,
     refetch,
   } = useProcessedMarkets({
-    showKnownMarketsWhileLoading: true,
+    browse: true,
     includeUnknownTokens: preferences.includeUnknownTokens,
     includeKnownTroubledMarkets: preferences.showKnownTroubledMarkets,
   });
-  const shouldWaitForRateTargetUsd = isUsdEnrichmentLoading && (isUsdSensitiveSort || hasActiveUsdFilter);
+  const shouldWaitForRateTargetUsd = isPriceCatalogLoading && (isUsdSensitiveSort || hasActiveUsdFilter);
   const { isOracleMetadataLoading, oracleMetadataMap, whitelistChainIds } = useMarketFilterDependencyStatus();
   const shouldWaitForOracleMetadata = isOracleMetadataLoading && (!preferences.showUnknownOracle || filters.selectedOracles.length > 0);
   const { findToken } = useTokensQuery();
@@ -299,7 +300,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
   }, [filters.searchQuery, rateSearch]);
 
   const rateEnrichmentTargets = useMemo(() => {
-    if (!shouldEnableRateEnrichment || isLoadingMore) {
+    if (!shouldEnableRateEnrichment) {
       return [];
     }
 
@@ -307,9 +308,8 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
       return [];
     }
 
-    // The page-level enrichment target is chosen from sorted/filtered rows.
-    // If that order depends on USD values, wait for USD enrichment so we do
-    // not fetch rates for a transient first page and then immediately refetch.
+    // Let the bulk catalog establish the first page for USD sorts. Don't
+    // wait for every unpriced token to be checked before fetching its rates.
     if (shouldWaitForRateTargetUsd) {
       return [];
     }
@@ -323,7 +323,6 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     return discoverySortedCandidates.slice(startIndex, startIndex + preferences.entriesPerPage);
   }, [
     shouldEnableRateEnrichment,
-    isLoadingMore,
     shouldWaitForOracleMetadata,
     shouldWaitForRateTargetUsd,
     isHistoricalRateSort,
@@ -345,6 +344,10 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     setIsManuallyRefreshing(true);
     try {
       const join = { cancelRefetch: false };
+      // Rows already have token amounts and spot APYs. Neither the price
+      // catalog nor its missing-price batches should lock the refresh button.
+      void refetchPrices(true);
+      void retryMetadata?.(join);
       const [registry, robinhood, ratesReady, vaults, listings, rewards] = await Promise.all([
         refetch(join),
         robinhoodTokensFailed ? refetchRobinhoodTokens(join) : undefined,
@@ -352,8 +355,6 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
         showVaultNotice ? refetchVaults(join) : undefined,
         listingsFailed ? refetchListings(join) : undefined,
         showFullRewardAPY ? refetchRewards(join) : undefined,
-        // A catalog error can concern an unrelated token. Keep it in the timestamp tooltip.
-        refetchPrices(true),
       ]);
       const incomplete: string[] = [];
       if (registry.data?.tokenMetadataUnavailable) incomplete.push('token details');
@@ -368,6 +369,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     }
   }, [
     refetch,
+    retryMetadata,
     refetchRewards,
     showFullRewardAPY,
     refetchRobinhoodTokens,
@@ -381,8 +383,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
   ]);
   const rateEnrichmentLoading =
     shouldEnableRateEnrichment &&
-    (isLoadingMore ||
-      rateSearch !== filters.searchQuery ||
+    (rateSearch !== filters.searchQuery ||
       shouldWaitForOracleMetadata ||
       shouldWaitForRateTargetUsd ||
       isRateEnrichmentLoading ||
@@ -466,7 +467,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     rateEnrichmentPendingChainIds: shouldEnableRateEnrichment ? rateEnrichmentPendingChainIds : EMPTY_PENDING_CHAIN_IDS,
     rateEnrichmentLoading,
     loading: loading || shouldWaitForOracleMetadata || (isLoadingMore && !markets.length),
-    refreshState: isLoadingMore ? 'more-markets' : isRefetching ? 'quotes' : isManuallyRefreshing ? 'extras' : 'idle',
+    refreshState: isRefetching ? 'quotes' : isManuallyRefreshing ? 'extras' : isLoadingMore ? 'more-markets' : 'idle',
     marketUpdate: { updatedAt: dataUpdatedAt, usingSavedData: Boolean(registryError), priceError: Boolean(priceError) },
     refetch: refreshMarkets,
   };

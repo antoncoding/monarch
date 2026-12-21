@@ -28,12 +28,12 @@ type UseTokenPricesReturn = {
   prices: Map<string, number>;
   directPriceKeys: Set<string>;
   isLoading: boolean;
+  isCatalogLoading: boolean;
   error: Error | null;
   refetch: (force?: boolean) => Promise<boolean>;
 };
 
 type UseTokenPricesOptions = {
-  deferBackfill?: boolean;
   refetchOnWindowFocus?: boolean;
   refetchOnReconnect?: boolean;
 };
@@ -187,11 +187,7 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
     initialDataUpdatedAt: 0,
     // Keep a settled scope mounted across tab switches. Only defer cold
     // scopes, whose token sets can still change during hidden hydration.
-    enabled:
-      !options?.deferBackfill &&
-      !catalog.isFetching &&
-      missing.length > 0 &&
-      ((q) => (visible || q.state.dataUpdatedAt > 0) && canRefreshPages(q)),
+    enabled: !catalog.isFetching && missing.length > 0 && ((q) => (visible || q.state.dataUpdatedAt > 0) && canRefreshPages(q)),
   });
   const priceEntries = useMemo(() => {
     const entries = new Map<string, TokenPriceCacheEntry>();
@@ -298,6 +294,7 @@ export const useTokenPrices = (tokens: TokenPriceInput[], options?: UseTokenPric
   return {
     prices: pricesWithFallback,
     directPriceKeys,
+    isCatalogLoading: catalogEnabled && catalog.isPending,
     isLoading: catalogEnabled && (catalog.isPending || (missing.length > 0 && fallback.isPending)),
     error: fallback.error ?? (catalogEnabled ? catalogError : null),
     refetch: async (force = false) => {
