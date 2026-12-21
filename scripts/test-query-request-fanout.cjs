@@ -1532,6 +1532,73 @@ const dailyMarketState = {
   rateAtTarget: '33891918279',
 };
 
+test('Back joins an in-flight registry refresh and a stalled token lookup cannot block fresh quotes', async (t) => {
+  const { useMarketsQuery } = require('../src/hooks/queries/useMarketsQuery');
+  const { MORPHO_API_SUPPORTED_NETWORKS } = require('../src/config/dataSources');
+  const browse = { listingsLoading: false, coveredChains: new Set(MORPHO_API_SUPPORTED_NETWORKS), listed: new Map([[`8453-${id}`, true]]) };
+  const { client, render } = observe(t, () => useMarketsQuery({ browse, includeUnknownTokens: true }));
+  render();
+  const registry = client.getQueryCache().find({ queryKey: ['markets'], exact: false });
+  const options = { ...registry.options, enabled: true };
+  const saved = { markets: [{ uniqueKey: id, morphoBlue: { chain: { id: 10 } }, state: { supplyAssets: '1' } }], robinhoodRows: [] };
+  registry.setData(saved, { updatedAt: Date.now() - 86400000 });
+  const started = Promise.withResolvers();
+  const indexer = Promise.withResolvers();
+  const details = Promise.withResolvers();
+  const inputs = [];
+  let reads = 0;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (url === 'https://indexer.invalid') {
+      reads++;
+      started.resolve();
+      await indexer.promise;
+      return Response.json({
+        data: {
+          Market: MORPHO_API_SUPPORTED_NETWORKS.map((chainId) => ({
+            ...dailyMarketState,
+            chainId,
+            marketId: id,
+            totalBorrowShares: '600000000',
+            lltv: '860000000000000000',
+            loanToken: chainId === 1 ? '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48' : '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913',
+            collateralToken: chainId === 1 ? '0x2260fac5e5542a773aa44fbcfedf7c193bc2c599' : userAddress,
+            oracle: userAddress,
+            irm: userAddress,
+          })),
+        },
+      });
+    }
+    assert.equal(url, 'https://data.invalid/v1/tokens/metadata');
+    inputs.push(...JSON.parse(init.body).tokens);
+    await details.promise;
+    return Response.json({ tokens: {} });
+  });
+  const leave = new QueryObserver(client, options).subscribe(() => {});
+  await started.promise;
+  leave();
+  assert.equal(registry.state.fetchStatus, 'fetching');
+  const back = new QueryObserver(client, options).subscribe(() => {});
+  t.after(back);
+  indexer.resolve();
+  await registry.fetch();
+  assert.equal(reads, 1);
+  assert.equal(render().isLoadingMore, true);
+  const metadata = client
+    .getQueryCache()
+    .findAll({ queryKey: ['market-token-infos'] })
+    .find((q) => q.options.enabled);
+  const fill = metadata.fetch();
+  const partial = render();
+  assert.equal(partial.isRefetching, false);
+  assert.equal(partial.data[0].state.supplyAssets, dailyMarketState.totalSupplyAssets);
+  assert.equal(partial.dataUpdatedAt, registry.state.dataUpdatedAt);
+  details.resolve();
+  await fill;
+  assert.deepEqual(inputs, [{ address: userAddress, chainId: 8453 }]);
+  assert.equal(render().isLoadingMore, false);
+  assert.equal(reads, 1);
+});
+
 test('daily market states distinguish sparse markets from unavailable or malformed data', async (t) => {
   const { fetchSupplyDays } = require('../src/data-sources/monarch-api/position-daily-flows');
   const request = async () =>
@@ -2053,6 +2120,44 @@ test('a multi-source market detail refresh distinguishes Morpho absence from una
   assert.equal(await fetchMorphoMarketMetadata(id, 1), null);
   mainnet.errors.push({ status: 'INTERNAL_SERVER_ERROR' });
   await assert.rejects(fetchMorphoMarketMetadata(id, 1), /INTERNAL_SERVER_ERROR/);
+});
+
+test('market balances remain visible before pricing, with a peg estimate or a missing USD value', (t) => {
+  const { useUsdEnrichedMarkets } = require('../src/hooks/useUsdEnrichedMarkets');
+  const { TDTotalSupplyOrBorrow } = require('../src/features/markets/components/table/market-table-utils');
+  const loan = (address, symbol) => ({
+    morphoBlue: { chain: { id: 1 } },
+    loanAsset: { address, symbol, decimals: 6 },
+    collateralAsset: { address: userAddress },
+    state: { supplyAssets: '12000000', supplyAssetsUsd: 0 },
+    hasUSDPrice: false,
+  });
+  const usdc = loan('0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48', 'USDC');
+  const unpriced = loan(userAddress, 'TEST');
+  const { render, client } = observe(t, () => useUsdEnrichedMarkets([usdc, unpriced]));
+  const cell = (market) =>
+    renderToString(
+      React.createElement(TDTotalSupplyOrBorrow, {
+        dataLabel: 'Total Supply',
+        assetsUSD: market.state.supplyAssetsUsd,
+        assets: market.state.supplyAssets,
+        decimals: market.loanAsset.decimals,
+        symbol: market.loanAsset.symbol,
+        isEstimated: !market.hasUSDPrice,
+      }),
+    );
+  const pending = render();
+  assert.equal(pending.isCatalogLoading, true);
+  assert.equal(pending.markets[0].state.supplyAssetsUsd, 12);
+  assert.equal(pending.markets[0].hasUSDPrice, false);
+  assert.match(cell(pending.markets[1]), /—.*12.00 TEST/);
+  assert.match(cell({ ...unpriced, state: { supplyAssets: '0', supplyAssetsUsd: 0 } }), /\$0\.00/);
+  client.setQueryData(['tokenPrices', 'catalog'], { prices: new Map([[getTokenPriceKey(userAddress, 1), 2]]), error: null });
+  const quoted = render();
+  assert.equal(quoted.isCatalogLoading, false);
+  assert.equal(quoted.isLoading, true);
+  assert.equal(quoted.markets[1].state.supplyAssetsUsd, 24);
+  assert.equal(quoted.markets[1].hasUSDPrice, true);
 });
 
 test('Markets keeps price failures out of the list banner and distinguishes a failed list refresh from a failed price refresh', async (t) => {

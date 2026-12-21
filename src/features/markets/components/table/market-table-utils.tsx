@@ -71,6 +71,21 @@ export function TDAsset({ asset, chainId, symbol, dataLabel }: { asset: string; 
   );
 }
 
+export function MarketUsdValue({ assets, usd, isEstimated }: { assets: string; usd: number | null; isEstimated: boolean }) {
+  // Indexed rows use zero until a price arrives. Only a zero token balance
+  // establishes zero dollars without a quote.
+  if (assets === '0') return '$0.00';
+  if (usd == null || !Number.isFinite(usd) || usd <= 0) return '—';
+  return (
+    <EstimatedValueTooltip
+      isEstimated={isEstimated}
+      detail="Estimated using the token’s peg."
+    >
+      ${formatReadable(usd)}
+    </EstimatedValueTooltip>
+  );
+}
+
 export function TDTotalSupplyOrBorrow({
   dataLabel,
   assetsUSD,
@@ -95,9 +110,13 @@ export function TDTotalSupplyOrBorrow({
       style={{ minWidth: '120px' }}
     >
       <p className="z-50">
-        <EstimatedValueTooltip isEstimated={isEstimated}>
-          <span className={valueClassName}>${formatReadable(Number(assetsUSD))}</span>
-        </EstimatedValueTooltip>
+        <span className={valueClassName}>
+          <MarketUsdValue
+            assets={assets}
+            usd={assetsUSD}
+            isEstimated={isEstimated}
+          />
+        </span>
       </p>
       <p className="z-50">
         <span className={valueClassName ?? 'opacity-70'}>{`${formatReadable(formatBalance(assets, decimals))} ${symbol}`}</span>

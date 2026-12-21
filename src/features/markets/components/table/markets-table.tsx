@@ -172,7 +172,7 @@ function MarketsTable({
         ) : (
           <Table
             className={tableClassNames}
-            aria-busy={refreshState !== 'idle'}
+            aria-busy={refreshState === 'quotes'}
           >
             <TableHeader>
               <TableRow>

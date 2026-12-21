@@ -6,7 +6,6 @@ import { useTokenPrices } from './useTokenPrices';
 
 type UseUsdEnrichedMarketsOptions = {
   enabled?: boolean;
-  deferBackfill?: boolean;
   refetchOnWindowFocus?: boolean;
   refetchOnReconnect?: boolean;
 };
@@ -158,10 +157,10 @@ export function useUsdEnrichedMarkets(markets: Market[], options?: UseUsdEnriche
     prices: tokenPrices,
     directPriceKeys,
     isLoading: isTokenPricesLoading,
+    isCatalogLoading,
     error: priceError,
     refetch: refetchPrices,
   } = useTokenPrices(tokenInputs, {
-    deferBackfill: options?.deferBackfill,
     refetchOnWindowFocus: options?.refetchOnWindowFocus,
     refetchOnReconnect: options?.refetchOnReconnect,
   });
@@ -184,5 +183,6 @@ export function useUsdEnrichedMarkets(markets: Market[], options?: UseUsdEnriche
     refetchPrices,
     tokenInputs,
     isLoading: enabled && tokenInputs.length > 0 && isTokenPricesLoading,
+    isCatalogLoading,
   };
 }

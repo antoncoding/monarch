@@ -39,16 +39,19 @@ export type OnchainTokenMetadata = {
 export type SerializedResolvedTokenInfos = Record<string, ResolvedTokenInfo>;
 
 type ResolveTokenInfosOptions = {
+  background?: boolean;
   resolveUnknownTokens?: boolean;
   trustedTokens?: ERC20Token[];
   signal?: AbortSignal;
-  onKnownTokens?: (resolution: TokenMetadataResolution) => void;
 };
 
 const TOKEN_METADATA_BATCH_SIZE = 200;
 const TOKEN_LOOKUP_MISS_TTL = 30 * 60_000;
 // A queued consumer checks the first one's committed entries before sending more requests.
 const fillMetadata = createReadQueue(1, 0);
+// A directory scan can take minutes. Single-market and position reads still
+// share the data API admission limits, but never queue behind the whole scan.
+const fillCatalog = createReadQueue(1, 0);
 // When IndexedDB is read-only or a refresh omits a previously valid record,
 // use a short-lived tab hint. Neither case should renew a stale 7-day record.
 const recentLookups = new Map<string, { at: number; data: ResolvedTokenInfo | null }>();
@@ -352,6 +355,18 @@ const resolveUnknownTokenInfos = async (tokens: TokenAddressInput[], signal?: Ab
   }
 
   const updates = new Map<string, ResolvedTokenInfo | null>();
+  // Commit each completed response. A reload or a cancelled later batch
+  // should only need the outstanding identities, even for very large lists.
+  const saveBatch = async () => {
+    if (!updates.size) return;
+    signal?.throwIfAborted();
+    const updatedAt = Date.now();
+    const written = await writePersistedApiResponses(Array.from(updates, ([key, data]) => [key, { data, updatedAt }] as const));
+    if (!written) {
+      for (const [key, data] of updates) recentLookups.set(key, { at: updatedAt, data });
+    }
+    updates.clear();
+  };
   const accept = (key: string, raw: unknown) => {
     const input = pending.get(key);
     if (!input) return;
@@ -368,6 +383,7 @@ const resolveUnknownTokenInfos = async (tokens: TokenAddressInput[], signal?: Ab
     if (pending.size > 2 * TOKEN_METADATA_BATCH_SIZE) {
       const catalog = await requestTokenMetadata(undefined, signal);
       for (const [key, value] of catalog) accept(key, value);
+      await saveBatch();
     }
 
     const remaining = Array.from(pending.values());
@@ -387,6 +403,7 @@ const resolveUnknownTokenInfos = async (tokens: TokenAddressInput[], signal?: Ab
           else updates.set(tokenMetadataCacheKey(key), null);
         }
       }
+      await saveBatch();
     }
   } catch {
     // Unprocessed keys remain unavailable. Keep prior rows and completed
@@ -394,13 +411,6 @@ const resolveUnknownTokenInfos = async (tokens: TokenAddressInput[], signal?: Ab
     signal?.throwIfAborted();
   }
   signal?.throwIfAborted();
-  if (updates.size) {
-    const updatedAt = Date.now();
-    const written = await writePersistedApiResponses(Array.from(updates, ([key, data]) => [key, { data, updatedAt }] as const));
-    if (!written) {
-      for (const [key, data] of updates) recentLookups.set(key, { at: updatedAt, data });
-    }
-  }
   return { tokenInfos, unavailableTokenKeys: new Set(pending.keys()) };
 };
 
@@ -429,11 +439,8 @@ export const resolveTokenInfos = async (
   }
 
   if (!unresolvedTokens.length) return { tokenInfos: resolvedTokenInfos, unavailableTokenKeys: new Set<string>() };
-  options.onKnownTokens?.({ tokenInfos: new Map(resolvedTokenInfos), unavailableTokenKeys: new Set<string>() });
-  const { tokenInfos, unavailableTokenKeys } = await fillMetadata(
-    () => resolveUnknownTokenInfos(unresolvedTokens, options.signal),
-    options.signal,
-  );
+  const fill = options.background ? fillCatalog : fillMetadata;
+  const { tokenInfos, unavailableTokenKeys } = await fill(() => resolveUnknownTokenInfos(unresolvedTokens, options.signal), options.signal);
   for (const [key, info] of tokenInfos) resolvedTokenInfos.set(key, info);
   return { tokenInfos: resolvedTokenInfos, unavailableTokenKeys };
 };

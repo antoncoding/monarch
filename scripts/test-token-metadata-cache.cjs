@@ -11,7 +11,12 @@ process.env.NEXT_PUBLIC_MONARCH_API_NEW = 'https://monarch.example';
 
 const assert = require('node:assert/strict');
 const { afterEach, beforeEach, mock, test } = require('node:test');
-const { fetchMonarchMarkets, fetchMonarchMarketsByIds, mapNewlyRecognizedMarkets } = require('../src/data-sources/monarch-api/markets');
+const {
+  fetchMonarchMarkets,
+  fetchMonarchMarketsByIds,
+  mapDeferredMarkets,
+  mapNewlyRecognizedMarkets,
+} = require('../src/data-sources/monarch-api/markets');
 const { fetchRobinhoodStockTokens } = require('../src/data-sources/robinhood-api/assets');
 const { findToken } = require('../src/utils/tokens');
 const { fetchMarketDetail } = require('../src/hooks/useMarketData');
@@ -178,43 +183,54 @@ test('a cold malformed response rejects at the market fetcher while a valid spar
   assert.equal(await fetchMarketDetail(row.marketId, mainnet.chainId), null);
 });
 
-test('known markets render before unknown token metadata settles without an extra indexer or metadata request', async () => {
+test('a browsing refresh publishes new quotes without waiting for token details, even with a saved list', async () => {
   const known = marketRow({ chainId: 1, address: '0x2260fac5e5542a773aa44fbcfedf7c193bc2c599' });
-  const rows = [known, marketRow(base)];
-  let preview;
-  let arrivedBeforeMetadata = false;
-  const read = mockMarketRegistry(rows, () => {
-    arrivedBeforeMetadata = !!preview;
-    return tokensResponse([base]);
-  });
-  const result = await fetchMonarchMarkets(
-    undefined,
-    {},
-    {
-      onKnownMarkets: (markets) => {
-        preview = markets;
-      },
-    },
-  );
-  assert.equal(arrivedBeforeMetadata, true);
-  assert.deepEqual(
-    preview.map((market) => market.uniqueKey),
-    [known.marketId],
-  );
-  assert.equal(preview[0].collateralAsset.symbol, 'WBTC');
-  assert.equal(preview[0].state.supplyAssets, known.totalSupplyAssets);
-  assert.equal(result.markets.length, 2);
-  assert.equal(read.mock.callCount(), 2);
+  const unknown = marketRow(base);
+  const rows = [known, unknown];
+  const read = mockMarketRegistry(rows, () => tokensResponse([base]));
+  const cold = await fetchMonarchMarkets(undefined, {}, { deferUnknownTokens: true });
+  assert.equal(read.mock.callCount(), 1);
+  assert.equal(cold.markets.length, 1);
+  assert.equal(cold.markets[0].collateralAsset.symbol, 'WBTC');
+  assert.deepEqual(cold.deferredRows, [unknown]);
+  const complete = await fetchMonarchMarkets();
+  assert.equal(complete.markets.length, 2);
+  await clearPersistedApiResponses();
+  known.totalSupplyAssets = '24000';
+  unknown.totalSupplyAssets = '26000';
+  const warm = await fetchMonarchMarkets(undefined, {}, { deferUnknownTokens: true, previousMarkets: complete.markets });
+  assert.equal(read.mock.callCount(), 4);
+  assert.equal(warm.markets[0].state.supplyAssets, '24000');
+  const pending = mapDeferredMarkets(warm.deferredRows, complete.markets);
+  assert.equal(pending[0].state.supplyAssets, '26000');
+  assert.equal(pending[0].collateralAsset.symbol, 'T8453');
+  assert.equal(complete.markets[1].state.supplyAssets, '10000');
+  assert.deepEqual(mapDeferredMarkets([{ ...unknown, chainId: 1 }], complete.markets), []);
+  assert.deepEqual(mapDeferredMarkets([{ ...unknown, collateralToken: known.collateralToken }], complete.markets), []);
+  const absent = { tokenInfos: new Map(), unavailableTokenKeys: new Set() };
+  assert.deepEqual(mapDeferredMarkets(warm.deferredRows, complete.markets, absent), []);
+});
 
-  // Never replace an existing complete list with a smaller intermediate view.
-  await fetchMonarchMarkets(
-    undefined,
-    {},
-    {
-      previousMarkets: result.markets,
-      onKnownMarkets: () => assert.fail('a warm refresh must retain the saved list'),
-    },
-  );
+test('a delayed directory fill does not hold a single-market token read behind it', async () => {
+  const started = Promise.withResolvers();
+  const gate = Promise.withResolvers();
+  mock.method(globalThis, 'fetch', async (_, init) => {
+    const { tokens } = JSON.parse(init.body);
+    if (tokens[0].chainId === 1) {
+      started.resolve();
+      await gate.promise;
+    }
+    return tokensResponse(tokens);
+  });
+  const background = resolveTokenInfos([mainnet], {}, { background: true });
+  await started.promise;
+  try {
+    const detail = await resolveTokenInfos([base], {}, { signal: AbortSignal.timeout(2000) });
+    assert.deepEqual(detail.tokenInfos.get(tokenKey(base)), metadata(base));
+  } finally {
+    gate.resolve();
+    await background;
+  }
 });
 
 test('the registry preserves valid markets and recovers a previous market when its token lookup fails', async () => {
@@ -799,6 +815,26 @@ test('a cold catalog uses cached GET rows and posts only misses in bounded, non-
   assert.equal(peak, 1);
   await resolveTokenInfos(manyTokens);
   assert.equal(fetch.mock.callCount(), 4);
+});
+
+test('interrupting a catalog after a completed batch only requests outstanding tokens on return', async () => {
+  const controller = new AbortController();
+  const batches = [];
+  mock.method(globalThis, 'fetch', (_, init) => {
+    if (!init.body) return tokensResponse([]);
+    const { tokens } = JSON.parse(init.body);
+    batches.push(tokens);
+    if (batches.length === 2) {
+      controller.abort();
+      throw controller.signal.reason;
+    }
+    return tokensResponse(tokens);
+  });
+  await assert.rejects(resolveTokenInfos(manyTokens, {}, { signal: controller.signal }), { name: 'AbortError' });
+  assert.equal(disk.size, 200);
+  const resumed = await resolveTokenInfos(manyTokens);
+  assert.deepEqual(batches.slice(2).flat(), manyTokens.slice(200));
+  assert.equal(resumed.tokenInfos.size, manyTokens.length);
 });
 
 test('overlapping consumers share cache fills and sparse results expire before successful records', async () => {
