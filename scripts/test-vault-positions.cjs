@@ -587,6 +587,73 @@ test('a borrow plan uses only authorized vaults and becomes unusable after a fai
   assert.equal(liquidity.canSourceLiquidity, false);
 });
 
+test('small token amounts keep the less-than sign and threshold together in narrow cells', () => {
+  const { formatReadableTokenAmount } = require('../src/utils/balance');
+  assert.equal(formatReadableTokenAmount('0.000001'), '<\u00a00.0001');
+  assert.equal(formatReadableTokenAmount(0.001, { minDisplayDecimals: 2 }), '<\u00a00.01');
+  assert.equal(formatReadableTokenAmount(0.0001), '0.0001');
+  assert.equal(formatReadableTokenAmount(0), '0');
+});
+
+test('blacklisted positions are counted before filtering and excluded from balances and yield by default', async (t) => {
+  const { default: useUserPositions, positionKeys } = require('../src/hooks/useUserPositions');
+  const { blacklistedMarkets } = require('../src/utils/markets');
+  const { calculatePortfolioValue, calculatePortfolioAnalytics } = require('../src/utils/portfolio');
+  const { BlacklistedPositionsToggle } = require('../src/features/positions/components/blacklisted-positions-toggle');
+  const { TooltipProvider } = require('../src/components/ui/tooltip');
+  const client = createClient(t);
+  const regular = { chainId: 1, marketUniqueKey: `0x${'cd'.repeat(32)}` };
+  const blocked = { chainId: 1, marketUniqueKey: blacklistedMarkets[0].toUpperCase() };
+  const marketHints = [regular, blocked, { ...blocked, marketUniqueKey: blocked.marketUniqueKey.toLowerCase() }];
+  let result;
+  function Probe() {
+    result = useUserPositions(user, true, undefined, { marketHints, sourceMarketKeysProvided: true });
+    return React.createElement(
+      TooltipProvider,
+      null,
+      React.createElement(BlacklistedPositionsToggle, { count: result.blacklistedPositionCount }),
+    );
+  }
+  const render = () => renderToString(React.createElement(QueryClientProvider, { client }, React.createElement(Probe)));
+  const request = t.mock.method(globalThis, 'fetch', () => assert.fail('Counting hidden markets must not start a provider read'));
+  assert.equal(render(), '');
+  const discovery = client.getQueryCache().find({ queryKey: positionKeys.initialData(user), exact: false });
+  const raw = await discovery.fetch();
+  assert.equal(raw.finalMarketKeys.length, 2);
+  assert.match(render(), /Show 1 blacklisted position"/);
+
+  // A previous balance snapshot may still contain the hidden market during a refresh.
+  const key = [...positionKeys.enhanced(user, { finalMarketKeys: [regular] }, true), {}];
+  const positions = [regular, blocked].map(({ marketUniqueKey }, i) => ({
+    market: {
+      uniqueKey: marketUniqueKey,
+      morphoBlue: { chain: { id: 1 } },
+      irmAddress: user,
+      loanAsset: { address: vault.asset, decimals: 6 },
+      collateralAsset: { address },
+    },
+    state: { supplyAssets: '1000000000', borrowAssets: i ? '300000000' : '0' },
+    earned: i ? '21650000' : '134000',
+    avgCapital: '1000000000',
+    effectiveTime: 86400,
+  }));
+  client.setQueryData(key, { positions, incomplete: false });
+  render();
+  const prices = new Map([[getTokenPriceKey(vault.asset, 1), 1]]);
+  assert.equal(result.data.length, 1);
+  assert.equal(calculatePortfolioValue(result.data, [], prices).total, 1000);
+  assert.equal(calculatePortfolioValue(result.data, [], prices).breakdown.nativeBorrows, 0);
+  assert.ok(calculatePortfolioAnalytics(positions, [], prices).annualizedApy > 50);
+  assert.equal(calculatePortfolioAnalytics(result.data, [], prices).annualizedApy.toFixed(4), '0.0501');
+  assert.equal(discovery.state.data.finalMarketKeys.length, 2);
+  discovery.setData({ finalMarketKeys: [blocked, { ...blocked, chainId: 8453 }] });
+  assert.match(render(), /Show 2 blacklisted positions"/);
+  assert.equal(result.data.length, 0);
+  discovery.setData({ finalMarketKeys: [regular] });
+  assert.equal(render(), '');
+  assert.equal(request.mock.callCount(), 0);
+});
+
 test('legacy wUSDL position reporting uses the original scale without changing current token or visibility settings', () => {
   const { calculatePortfolioValue, calculateDebtBreakdown } = require('../src/utils/portfolio');
   const { groupPositionsByLoanAsset, buildBorrowPositionRows } = require('../src/utils/positions');

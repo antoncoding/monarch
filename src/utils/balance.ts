@@ -64,7 +64,7 @@ export function formatReadableTokenAmount(
   const minDisplayThreshold = 10 ** -minDisplayDecimals;
 
   if (absoluteValue > 0 && absoluteValue < minDisplayThreshold) {
-    return `< ${minDisplayThreshold.toFixed(minDisplayDecimals)}`;
+    return `<\u00a0${minDisplayThreshold.toFixed(minDisplayDecimals)}`;
   }
 
   if (absoluteValue >= 1000) {

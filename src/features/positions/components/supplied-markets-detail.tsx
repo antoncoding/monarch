@@ -15,6 +15,7 @@ import { usePositionChartTransactions } from '@/hooks/usePositionChartTransactio
 import { formatBalance } from '@/utils/balance';
 import { formatTokenAmountPreview } from '@/utils/token-amount-format';
 import type { GroupedPosition, MarketPositionWithEarnings } from '@/utils/types';
+import { PositionActionsDropdown } from './position-actions-dropdown';
 import { AllocationCell } from './allocation-cell';
 import { UserPositionsChart } from './user-positions-chart';
 import { hasActiveSupplyPosition, type PositionSnapshot } from '@/utils/positions';
@@ -123,9 +124,24 @@ function MarketRow({
         className="justify-end px-4 py-3"
         style={{ minWidth: '180px' }}
       >
-        {isOwner ? (
-          <div className="flex items-center justify-end gap-2">
-            {hasActiveSupply && (
+        <div className="flex items-center justify-end gap-2">
+          {isOwner && (
+            <>
+              {hasActiveSupply && (
+                <Button
+                  size="sm"
+                  variant="surface"
+                  onClick={() => {
+                    open('supply', {
+                      market: position.market,
+                      position,
+                      defaultMode: 'withdraw',
+                    });
+                  }}
+                >
+                  Withdraw
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="surface"
@@ -133,29 +149,18 @@ function MarketRow({
                   open('supply', {
                     market: position.market,
                     position,
-                    defaultMode: 'withdraw',
                   });
                 }}
               >
-                Withdraw
+                Supply
               </Button>
-            )}
-            <Button
-              size="sm"
-              variant="surface"
-              onClick={() => {
-                open('supply', {
-                  market: position.market,
-                  position,
-                });
-              }}
-            >
-              Supply
-            </Button>
-          </div>
-        ) : (
-          <span className="block w-full text-right text-xs text-secondary">-</span>
-        )}
+            </>
+          )}
+          <PositionActionsDropdown
+            isOwner={isOwner}
+            market={position.market}
+          />
+        </div>
       </TableCell>
     </TableRow>
   );

@@ -7,14 +7,11 @@ import {
 
 export type SuppliedPositionsViewMode = 'grouped' | 'market';
 
-export const CURRENT_POSITIONS_SETTINGS_VERSION = 3;
-
 type PositionsPreferencesState = {
   showCollateralExposure: boolean;
   showEarningsInUsd: boolean;
   hideClosedPositions: boolean;
   suppliedPositionsViewMode: SuppliedPositionsViewMode;
-  positionsSettingsSeenVersion: number;
   borrowedTableColumnVisibility: BorrowedTableColumnVisibility;
 };
 
@@ -23,7 +20,6 @@ type PositionsPreferencesActions = {
   setShowEarningsInUsd: (show: boolean) => void;
   setHideClosedPositions: (hide: boolean) => void;
   setSuppliedPositionsViewMode: (mode: SuppliedPositionsViewMode) => void;
-  markPositionsSettingsSeen: () => void;
   setBorrowedTableColumnVisibility: (
     visibilityOrUpdater: BorrowedTableColumnVisibility | ((prev: BorrowedTableColumnVisibility) => BorrowedTableColumnVisibility),
   ) => void;
@@ -39,7 +35,6 @@ const DEFAULT_STATE: PositionsPreferencesState = {
   showEarningsInUsd: false,
   hideClosedPositions: true,
   suppliedPositionsViewMode: 'grouped',
-  positionsSettingsSeenVersion: 0,
   borrowedTableColumnVisibility: DEFAULT_BORROWED_TABLE_COLUMN_VISIBILITY,
 };
 
@@ -51,7 +46,6 @@ function normalizePositionsPreferences(state: Partial<PositionsPreferencesState>
     showEarningsInUsd: state.showEarningsInUsd ?? DEFAULT_STATE.showEarningsInUsd,
     hideClosedPositions: state.hideClosedPositions ?? DEFAULT_STATE.hideClosedPositions,
     suppliedPositionsViewMode: state.suppliedPositionsViewMode === 'market' ? 'market' : 'grouped',
-    positionsSettingsSeenVersion: state.positionsSettingsSeenVersion ?? DEFAULT_STATE.positionsSettingsSeenVersion,
     borrowedTableColumnVisibility: {
       ...DEFAULT_BORROWED_TABLE_COLUMN_VISIBILITY,
       ...(state.borrowedTableColumnVisibility ?? {}),
@@ -78,7 +72,6 @@ export const usePositionsPreferences = create<PositionsPreferencesStore>()(
       setShowEarningsInUsd: (show) => set({ showEarningsInUsd: show }),
       setHideClosedPositions: (hide) => set({ hideClosedPositions: hide }),
       setSuppliedPositionsViewMode: (mode) => set({ suppliedPositionsViewMode: mode }),
-      markPositionsSettingsSeen: () => set({ positionsSettingsSeenVersion: CURRENT_POSITIONS_SETTINGS_VERSION }),
       setBorrowedTableColumnVisibility: (visibilityOrUpdater) =>
         set((state) => ({
           borrowedTableColumnVisibility:

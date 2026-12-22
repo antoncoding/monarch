@@ -13,7 +13,8 @@ import { useRouter } from 'next/navigation';
 import { useConnection } from 'wagmi';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import { TbArrowsRightLeft } from 'react-icons/tb';
 import { TokenIcon } from '@/components/shared/token-icon';
 import { NetworkIcon } from '@/components/shared/network-icon';
 import { TooltipContent } from '@/components/shared/tooltip-content';
@@ -21,7 +22,7 @@ import { TableContainerWithHeader } from '@/components/common/table-container-wi
 import { Modal, ModalHeader, ModalBody, ModalFooter } from '@/components/common/Modal';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useResolvedTimeZone } from '@/hooks/useResolvedTimeZone';
-import { CURRENT_POSITIONS_SETTINGS_VERSION, usePositionsPreferences } from '@/stores/usePositionsPreferences';
+import { usePositionsPreferences } from '@/stores/usePositionsPreferences';
 import { usePositionsFilters } from '@/stores/usePositionsFilters';
 import { useAppSettings } from '@/stores/useAppSettings';
 import { useModalStore } from '@/stores/useModalStore';
@@ -230,18 +231,6 @@ function InterestAccruedDisplay({
   );
 }
 
-function NewSettingBadge() {
-  return (
-    <Badge
-      variant="default"
-      className="gap-1 bg-yellow-500/15 px-1.5 py-0.5 text-[10px] text-yellow-600 dark:text-yellow-400"
-    >
-      <RiSparklingFill className="h-3 w-3" />
-      New
-    </Badge>
-  );
-}
-
 function GroupedSupplyRateCell({
   groupedPosition,
   isAprDisplay,
@@ -346,7 +335,7 @@ function SuppliedMarketPositionsTable({
           <TableHead className="w-16">Network</TableHead>
           {showAccount && <TableHead className="w-16">Account</TableHead>}
           <TableHead className="w-[30%]">Market</TableHead>
-          <TableHead>Size</TableHead>
+          <TableHead className="w-40">Size</TableHead>
           <TableHead>{rateLabel} (now)</TableHead>
           <TableHead>
             {rateLabel} ({periodLabel})
@@ -535,8 +524,6 @@ export function SuppliedMorphoBlueGroupedTable({
     setHideClosedPositions,
     suppliedPositionsViewMode,
     setSuppliedPositionsViewMode,
-    positionsSettingsSeenVersion,
-    markPositionsSettingsSeen,
   } = usePositionsPreferences();
   const { isOpen: isSettingsOpen, onOpen: onSettingsOpen, onOpenChange: onSettingsOpenChange } = useDisclosure();
   const { isAprDisplay, showFullRewardAPY } = useAppSettings();
@@ -616,19 +603,6 @@ export function SuppliedMorphoBlueGroupedTable({
     );
   };
 
-  const handleSettingsOpen = () => {
-    onSettingsOpen();
-  };
-
-  const hasNewSettings = positionsSettingsSeenVersion < CURRENT_POSITIONS_SETTINGS_VERSION;
-
-  const handleSettingsOpenChange = (open: boolean) => {
-    if (!open && hasNewSettings) {
-      markPositionsSettingsSeen();
-    }
-    onSettingsOpenChange(open);
-  };
-
   const handleGroupPositionsChange = (groupPositions: boolean) => {
     setSuppliedPositionsViewMode(groupPositions ? 'grouped' : 'market');
   };
@@ -667,17 +641,11 @@ export function SuppliedMorphoBlueGroupedTable({
         <Button
           variant="ghost"
           size="sm"
-          className="relative text-secondary min-w-0 px-2"
-          onClick={handleSettingsOpen}
-          aria-label={hasNewSettings ? 'Market Supplies view settings with new options' : 'Market Supplies view settings'}
+          className="text-secondary min-w-0 px-2"
+          onClick={onSettingsOpen}
+          aria-label="Market Supplies view settings"
         >
           <MixerHorizontalIcon className="h-3.5 w-3.5" />
-          {hasNewSettings && (
-            <span
-              aria-hidden="true"
-              className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[var(--palette-orange)] ring-2 ring-[var(--color-background-secondary)]"
-            />
-          )}
         </Button>
       </Tooltip>
     </>
@@ -852,19 +820,27 @@ export function SuppliedMorphoBlueGroupedTable({
                       <TableCell
                         data-label="Actions"
                         className="justify-center px-4 py-3"
+                        onClick={(event) => event.stopPropagation()}
                       >
                         <div className="flex items-center justify-center gap-2">
                           <PositionActionsDropdown
                             isOwner={isOwner}
-                            onRebalanceClick={() => {
-                              if (!isOwner) return;
-                              openModal('rebalance', {
-                                groupedPosition,
-                                refetch,
-                                isRefetching,
-                              });
-                            }}
-                          />
+                            market={groupedPosition.markets.length === 1 ? groupedPosition.markets[0].market : undefined}
+                          >
+                            <DropdownMenuItem
+                              startContent={<TbArrowsRightLeft className="h-4 w-4" />}
+                              onClick={() => {
+                                if (!isOwner) return;
+                                openModal('rebalance', {
+                                  groupedPosition,
+                                  refetch,
+                                  isRefetching,
+                                });
+                              }}
+                            >
+                              Rebalance
+                            </DropdownMenuItem>
+                          </PositionActionsDropdown>
                           <Tooltip
                             content={
                               <TooltipContent
@@ -948,7 +924,7 @@ export function SuppliedMorphoBlueGroupedTable({
       </TableContainerWithHeader>
       <Modal
         isOpen={isSettingsOpen}
-        onOpenChange={handleSettingsOpenChange}
+        onOpenChange={onSettingsOpenChange}
         size="md"
         backdrop="opaque"
         zIndex="settings"
@@ -971,12 +947,7 @@ export function SuppliedMorphoBlueGroupedTable({
                 helper="Customize what information is shown in the table"
               >
                 <FilterRow
-                  title={
-                    <span className="inline-flex flex-wrap items-center gap-2">
-                      Group Positions
-                      {hasNewSettings && <NewSettingBadge />}
-                    </span>
-                  }
+                  title="Group Positions"
                   description="Group supplies by loan asset; turn off to list each market separately"
                 >
                   <IconSwitch
@@ -996,12 +967,7 @@ export function SuppliedMorphoBlueGroupedTable({
                   />
                 </FilterRow>
                 <FilterRow
-                  title={
-                    <span className="inline-flex flex-wrap items-center gap-2">
-                      Hide Empty Positions
-                      {hasNewSettings && <NewSettingBadge />}
-                    </span>
-                  }
+                  title="Hide Empty Positions"
                   description="Hide exited or emptied market positions from the supply list"
                 >
                   <IconSwitch

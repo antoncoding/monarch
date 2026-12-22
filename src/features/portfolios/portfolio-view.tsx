@@ -48,6 +48,7 @@ type AccountResult = {
   holdingsError: Error | null;
   earningsError: Error | null;
   positions: AccountPosition[];
+  blacklistedPositionCount: number;
   vaults: AccountVault[];
   loading: boolean;
   earningsLoading: boolean;
@@ -101,6 +102,7 @@ function PortfolioAccountLoader({
     period,
     summary.periodStart,
     summary.periodEnd,
+    summary.blacklistedPositionCount,
     summary.isPositionsLoading,
     summary.isEarningsLoading,
     summary.isInterestLoading,
@@ -133,6 +135,7 @@ function PortfolioAccountLoader({
       holdingsError: summary.holdingsError ?? (vaultsQuery.data ? null : vaultsQuery.error),
       earningsError: summary.earningsError ?? vaultApyQuery.error,
       positions: positionsWithAccount,
+      blacklistedPositionCount: summary.blacklistedPositionCount,
       vaults: vaultsWithAccount,
       loading: summary.isPositionsLoading,
       interestLoading: summary.isInterestLoading,
@@ -149,6 +152,7 @@ function PortfolioAccountLoader({
     positionsWithAccount,
     resultSignature,
     summary.actualBlockData,
+    summary.blacklistedPositionCount,
     summary.earningsRangesByChain,
     summary.isEarningsLoading,
     summary.isInterestLoading,
@@ -212,6 +216,7 @@ export default function PortfolioView() {
     .map((account) => results[account.toLowerCase()])
     .filter((result): result is AccountResult => Boolean(result));
   const positions = accountResults.flatMap((result) => result.positions);
+  const blacklistedPositionCount = accountResults.reduce((count, result) => count + result.blacklistedPositionCount, 0);
   const vaults = accountResults.flatMap((result) => result.vaults);
   const loading =
     positionMarketsQuery.isLoading || accountResults.length < accounts.length || accountResults.some((result) => result.loading);
@@ -343,6 +348,7 @@ export default function PortfolioView() {
             <div className="mt-3 pb-4">
               <PortfolioAnalyticsBanner
                 account={accounts[0]}
+                blacklistedPositionCount={blacklistedPositionCount}
                 portfolioName={portfolio.name}
                 portfolioAccounts={accounts}
                 onEditPortfolio={() => open('editPortfolio', { portfolioSlug: portfolio.slug })}
@@ -416,7 +422,9 @@ export default function PortfolioView() {
                   showAccount
                 />
               )}
-              {showEmpty && <EmptyScreen message="No open positions across these accounts." />}
+              {showEmpty && (
+                <EmptyScreen message={blacklistedPositionCount ? 'No visible positions.' : 'No open positions across these accounts.'} />
+              )}
             </div>
           </>
         )}
