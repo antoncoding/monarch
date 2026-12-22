@@ -43,7 +43,7 @@ export const useBlacklistedMarkets = create<BlacklistedMarketsStore>()(
   persist(
     (set, get) => ({
       customBlacklistedMarkets: [],
-      showBlacklistedPositions: true,
+      showBlacklistedPositions: false,
 
       addBlacklistedMarket: (uniqueKey, chainId, reason) => {
         if (get().isCustomBlacklisted(uniqueKey)) {

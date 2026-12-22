@@ -1,12 +1,10 @@
 'use client';
 
-import type React from 'react';
 import { BsArrowDownCircle, BsArrowUpCircle } from 'react-icons/bs';
-import { IoEllipsisVertical } from 'react-icons/io5';
-import { Button } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { useModalStore } from '@/stores/useModalStore';
 import type { MarketPositionWithEarnings } from '@/utils/types';
+import { PositionActionsDropdown } from './position-actions-dropdown';
 
 type SuppliedMarketPositionActionsDropdownProps = {
   position: MarketPositionWithEarnings;
@@ -22,19 +20,8 @@ export function SuppliedMarketPositionActionsDropdown({
   refetch,
 }: SuppliedMarketPositionActionsDropdownProps) {
   const { open } = useModalStore();
-  const canWithdraw = isOwner && isActiveSupply;
-  const canDeposit = isOwner;
-
-  const handleClick = (event: React.MouseEvent) => {
-    event.stopPropagation();
-  };
-
-  const handleKeyDown = (event: React.KeyboardEvent) => {
-    event.stopPropagation();
-  };
-
   const handleWithdrawClick = () => {
-    if (!isOwner) return;
+    if (!isOwner || !isActiveSupply) return;
     open('supply', {
       market: position.market,
       position,
@@ -46,7 +33,7 @@ export function SuppliedMarketPositionActionsDropdown({
   };
 
   const handleDepositClick = () => {
-    if (!canDeposit) return;
+    if (!isOwner) return;
 
     open('supply', {
       market: position.market,
@@ -59,38 +46,23 @@ export function SuppliedMarketPositionActionsDropdown({
   };
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          size="xs"
-          variant="surface"
-          className="text-xs"
-          aria-label="Position actions"
-          onClick={handleClick}
-          onKeyDown={handleKeyDown}
-          disabled={!isOwner}
-        >
-          <IoEllipsisVertical className="h-3 w-3" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem
-          onClick={handleWithdrawClick}
-          startContent={<BsArrowDownCircle className="h-4 w-4" />}
-          disabled={!canWithdraw}
-          className={canWithdraw ? '' : 'cursor-not-allowed opacity-50'}
-        >
-          Withdraw
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onClick={handleDepositClick}
-          startContent={<BsArrowUpCircle className="h-4 w-4" />}
-          disabled={!canDeposit}
-          className={canDeposit ? '' : 'cursor-not-allowed opacity-50'}
-        >
-          Deposit
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <PositionActionsDropdown
+      isOwner={isOwner}
+      market={position.market}
+    >
+      <DropdownMenuItem
+        onClick={handleWithdrawClick}
+        startContent={<BsArrowDownCircle className="h-4 w-4" />}
+        disabled={!isActiveSupply}
+      >
+        Withdraw
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        onClick={handleDepositClick}
+        startContent={<BsArrowUpCircle className="h-4 w-4" />}
+      >
+        Deposit
+      </DropdownMenuItem>
+    </PositionActionsDropdown>
   );
 }

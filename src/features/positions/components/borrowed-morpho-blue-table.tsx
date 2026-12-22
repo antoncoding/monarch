@@ -291,6 +291,7 @@ export function BorrowedMorphoBlueTable({
                     >
                       <div className="flex items-center justify-center">
                         <BorrowPositionActionsDropdown
+                          market={row.market}
                           isOwner={isOwner}
                           isActiveDebt={row.isActiveDebt}
                           onBorrowMoreClick={() => {

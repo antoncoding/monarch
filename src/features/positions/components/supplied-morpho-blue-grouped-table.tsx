@@ -13,6 +13,8 @@ import { useRouter } from 'next/navigation';
 import { useConnection } from 'wagmi';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import { TbArrowsRightLeft } from 'react-icons/tb';
 import { Badge } from '@/components/ui/badge';
 import { TokenIcon } from '@/components/shared/token-icon';
 import { NetworkIcon } from '@/components/shared/network-icon';
@@ -346,7 +348,7 @@ function SuppliedMarketPositionsTable({
           <TableHead className="w-16">Network</TableHead>
           {showAccount && <TableHead className="w-16">Account</TableHead>}
           <TableHead className="w-[30%]">Market</TableHead>
-          <TableHead>Size</TableHead>
+          <TableHead className="w-40">Size</TableHead>
           <TableHead>{rateLabel} (now)</TableHead>
           <TableHead>
             {rateLabel} ({periodLabel})
@@ -852,19 +854,27 @@ export function SuppliedMorphoBlueGroupedTable({
                       <TableCell
                         data-label="Actions"
                         className="justify-center px-4 py-3"
+                        onClick={(event) => event.stopPropagation()}
                       >
                         <div className="flex items-center justify-center gap-2">
                           <PositionActionsDropdown
                             isOwner={isOwner}
-                            onRebalanceClick={() => {
-                              if (!isOwner) return;
-                              openModal('rebalance', {
-                                groupedPosition,
-                                refetch,
-                                isRefetching,
-                              });
-                            }}
-                          />
+                            market={groupedPosition.markets.length === 1 ? groupedPosition.markets[0].market : undefined}
+                          >
+                            <DropdownMenuItem
+                              startContent={<TbArrowsRightLeft className="h-4 w-4" />}
+                              onClick={() => {
+                                if (!isOwner) return;
+                                openModal('rebalance', {
+                                  groupedPosition,
+                                  refetch,
+                                  isRefetching,
+                                });
+                              }}
+                            >
+                              Rebalance
+                            </DropdownMenuItem>
+                          </PositionActionsDropdown>
                           <Tooltip
                             content={
                               <TooltipContent

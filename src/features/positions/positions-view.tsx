@@ -43,6 +43,7 @@ export default function Positions() {
   const {
     isPositionsLoading,
     positions: marketPositions,
+    blacklistedPositionCount,
     periodStart,
     periodEnd,
     endSnapshotsByChain,
@@ -140,6 +141,7 @@ export default function Positions() {
         <div className="mt-3 pb-4">
           <PortfolioAnalyticsBanner
             account={account}
+            blacklistedPositionCount={blacklistedPositionCount}
             accountChainId={accountVaultIdentity?.chainId}
             period={period}
             onPeriodChange={setPeriod}
@@ -245,7 +247,7 @@ export default function Positions() {
           {/* Empty state (only if both finished loading and both empty) */}
           {showEmpty && (
             <EmptyScreen
-              message="No open positions."
+              message={blacklistedPositionCount ? 'No visible positions.' : 'No open positions.'}
               className="mt-10"
             />
           )}

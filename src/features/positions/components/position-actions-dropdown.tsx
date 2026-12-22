@@ -1,52 +1,89 @@
 'use client';
 
-import type React from 'react';
-import { TbArrowsRightLeft } from 'react-icons/tb';
+import { type ReactNode, useState } from 'react';
+import { AiOutlineStop } from 'react-icons/ai';
 import { IoEllipsisVertical } from 'react-icons/io5';
 import { Button } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from '@/components/ui/dropdown-menu';
+import { BlacklistConfirmationModal } from '@/features/markets/components/blacklist-confirmation-modal';
+import { useBlacklistedMarkets } from '@/stores/useBlacklistedMarkets';
+import { useModalStore } from '@/stores/useModalStore';
+import type { Market } from '@/utils/types';
 
 type PositionActionsDropdownProps = {
   isOwner: boolean;
-  onRebalanceClick: () => void;
+  market?: Market;
+  children?: ReactNode;
 };
 
-export function PositionActionsDropdown({ isOwner, onRebalanceClick }: PositionActionsDropdownProps) {
-  const handleClick = (e: React.MouseEvent) => {
-    e.stopPropagation();
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    e.stopPropagation();
-  };
+function BlacklistAction({ market, onBlacklist }: { market?: Market; onBlacklist: () => void }) {
+  const open = useModalStore((state) => state.open);
+  const blacklisted = useBlacklistedMarkets(
+    (state) => market && (state.isDefaultBlacklisted(market.uniqueKey) || state.isCustomBlacklisted(market.uniqueKey)),
+  );
+  // A grouped asset row may represent many markets. Never blacklist the entire group.
+  const manage = !market || blacklisted;
 
   return (
-    <div
-      onClick={handleClick}
-      onKeyDown={handleKeyDown}
-      role="button"
-      tabIndex={-1}
+    <DropdownMenuItem
+      onSelect={
+        manage ? () => open('monarchSettings', { initialCategory: 'preferences', initialDetailView: 'blacklisted-markets' }) : onBlacklist
+      }
+      startContent={<AiOutlineStop className="h-4 w-4" />}
     >
+      {manage ? 'Manage Blacklisted Markets' : 'Blacklist Market'}
+    </DropdownMenuItem>
+  );
+}
+
+export function PositionActionsDropdown({ isOwner, market, children }: PositionActionsDropdownProps) {
+  const [confirming, setConfirming] = useState(false);
+
+  return (
+    <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
             size="xs"
             variant="surface"
             className="text-xs"
-            disabled={!isOwner}
+            aria-label="Position actions"
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => event.stopPropagation()}
           >
             <IoEllipsisVertical className="h-3 w-3" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem
-            onClick={onRebalanceClick}
-            startContent={<TbArrowsRightLeft className="h-4 w-4" />}
-          >
-            Rebalance
-          </DropdownMenuItem>
+        <DropdownMenuContent
+          align="end"
+          onClick={(event) => event.stopPropagation()}
+        >
+          {isOwner && children && (
+            <>
+              {children}
+              <DropdownMenuSeparator />
+            </>
+          )}
+          <BlacklistAction
+            market={market}
+            onBlacklist={() => setConfirming(true)}
+          />
         </DropdownMenuContent>
       </DropdownMenu>
-    </div>
+      {confirming && market && (
+        <BlacklistConfirmationModal
+          isOpen
+          onOpenChange={setConfirming}
+          onConfirm={() => useBlacklistedMarkets.getState().addBlacklistedMarket(market.uniqueKey, market.morphoBlue.chain.id)}
+          market={market}
+        />
+      )}
+    </>
   );
 }

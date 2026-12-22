@@ -205,12 +205,15 @@ const useUserPositions = (
   // discovery, including its REST and transaction-history fallbacks.
   const selectVisibleMarkets = useCallback(
     (data: InitialDataResponse) => {
-      if (showBlacklistedPositions) return data;
+      // Count the account's deduplicated markets before filtering. The eye
+      // must remain available even when every position is hidden.
+      const allowed = data.finalMarketKeys.filter(
+        ({ marketUniqueKey }) => !blacklistedPositionMarketKeys.has(marketUniqueKey.toLowerCase()),
+      );
       return {
         ...data,
-        finalMarketKeys: data.finalMarketKeys.filter(
-          ({ marketUniqueKey }) => !blacklistedPositionMarketKeys.has(marketUniqueKey.toLowerCase()),
-        ),
+        finalMarketKeys: showBlacklistedPositions ? data.finalMarketKeys : allowed,
+        blacklistedPositionCount: data.finalMarketKeys.length - allowed.length,
       };
     },
     [showBlacklistedPositions, blacklistedPositionMarketKeys],
@@ -243,7 +246,7 @@ const useUserPositions = (
     isLoading: isLoadingInitialData,
     isRefetching: isRefetchingInitialData,
     error: initialError,
-  } = useQuery<InitialDataResponse>({
+  } = useQuery<InitialDataResponse, Error, ReturnType<typeof selectVisibleMarkets>>({
     queryKey: [
       ...positionKeys.initialData(user ?? ''),
       showEmpty ? 'include-empty' : 'active-only',
@@ -510,6 +513,7 @@ const useUserPositions = (
 
   return {
     data: visiblePositions,
+    blacklistedPositionCount: initialData?.blacklistedPositionCount ?? 0,
     balancesUpdatedAt,
     balanceError: enhancedError,
     isPlaceholderData,

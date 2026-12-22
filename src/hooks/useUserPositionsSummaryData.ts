@@ -38,6 +38,7 @@ const useUserPositionsSummaryData = (
 
   const {
     data: positions,
+    blacklistedPositionCount,
     refetch: refetchPositions,
     balancesUpdatedAt,
     balanceError,
@@ -348,6 +349,7 @@ const useUserPositionsSummaryData = (
 
   return {
     positions: positionsWithEarnings,
+    blacklistedPositionCount,
     periodStart: selectedRange.startTimestamp,
     periodEnd: requiresEndSnapshot ? selectedRange.endTimestamp : undefined,
     isPositionsLoading: positionsLoading,

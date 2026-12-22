@@ -9,6 +9,7 @@ import type { SupportedNetworks } from '@/utils/networks';
 import { hasSupplyPositionHistory } from '@/utils/positions';
 import { formatVaultAdapterType } from '@/utils/vaults';
 import { BorrowedMorphoBlueTable } from './borrowed-morpho-blue-table';
+import { BlacklistedPositionsToggle } from './blacklisted-positions-toggle';
 import { SuppliedMorphoBlueGroupedTable } from './supplied-morpho-blue-grouped-table';
 
 type AdapterExposureDescriptor = {
@@ -60,6 +61,7 @@ function AdapterExposure({ adapterAddress, adapterType, chainId, period }: Adapt
   const {
     isPositionsLoading,
     positions,
+    blacklistedPositionCount,
     refetch,
     isRefetching,
     isEarningsLoading,
@@ -78,11 +80,14 @@ function AdapterExposure({ adapterAddress, adapterType, chainId, period }: Adapt
 
   return (
     <div className="space-y-3">
-      <AdapterIdentityChip
-        adapterAddress={adapterAddress}
-        adapterType={adapterType}
-        chainId={chainId}
-      />
+      <div className="flex items-center gap-2">
+        <AdapterIdentityChip
+          adapterAddress={adapterAddress}
+          adapterType={adapterType}
+          chainId={chainId}
+        />
+        <BlacklistedPositionsToggle count={blacklistedPositionCount} />
+      </div>
 
       {isPositionsLoading && <ExposureStatus message="Loading..." />}
 
@@ -110,7 +115,7 @@ function AdapterExposure({ adapterAddress, adapterType, chainId, period }: Adapt
         />
       )}
 
-      {showEmpty && <ExposureStatus message="No positions." />}
+      {showEmpty && <ExposureStatus message={blacklistedPositionCount ? 'No visible positions.' : 'No positions.'} />}
     </div>
   );
 }

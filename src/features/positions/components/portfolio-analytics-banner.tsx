@@ -14,11 +14,13 @@ import { formatReadable, formatReadableTokenAmount } from '@/utils/balance';
 import { cn } from '@/utils/components';
 import { type AssetBreakdownItem, formatUsdValue, type PortfolioAnalytics } from '@/utils/portfolio';
 import { AccountVaultInfo } from './account-vault-info';
+import { BlacklistedPositionsToggle } from './blacklisted-positions-toggle';
 import { PositionsPeriodSettingsButton } from './positions-period-settings';
 
 interface PortfolioAnalyticsBannerProps {
   account: string;
   accountChainId?: number;
+  blacklistedPositionCount: number;
   period: EarningsPeriod;
   onPeriodChange: (period: EarningsPeriod) => void;
   rateLabel: string;
@@ -232,6 +234,7 @@ function PortfolioMetricBox({
 
 export function PortfolioAnalyticsBanner({
   account,
+  blacklistedPositionCount,
   accountChainId,
   period,
   onPeriodChange,
@@ -269,6 +272,7 @@ export function PortfolioAnalyticsBanner({
                   accounts={portfolioAccounts}
                   size={20}
                 />
+                <BlacklistedPositionsToggle count={blacklistedPositionCount} />
                 {onEditPortfolio && (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
@@ -306,6 +310,7 @@ export function PortfolioAnalyticsBanner({
                   showBookmark
                   chainId={accountChainId}
                 />
+                <BlacklistedPositionsToggle count={blacklistedPositionCount} />
               </div>
               <AccountVaultInfo account={account as Address} />
             </>

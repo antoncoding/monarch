@@ -105,7 +105,7 @@ export function PreferencesPanel({ onNavigateToDetail }: PreferencesPanelProps) 
         <h3 className="text-xs uppercase text-secondary">Hidden Markets</h3>
         <SettingActionItem
           title="Manage Blacklisted Markets"
-          description="Block specific markets from appearing in your view. Blacklisted markets are completely hidden from all lists."
+          description="Hide specific markets from market lists and choose whether to include them in positions and portfolio totals."
           buttonLabel="Edit"
           onClick={() => onNavigateToDetail?.('blacklisted-markets')}
         />

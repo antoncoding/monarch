@@ -91,7 +91,7 @@ export function BlacklistedMarketsDetail() {
         <h3 className="text-xs uppercase text-secondary">Position Visibility</h3>
         <SettingToggleItem
           title="Show Blacklisted Positions"
-          description="Turn off to ignore blacklisted markets in positions, portfolio APR/APY, and reports."
+          description="Include blacklisted markets in positions, deposits, debt, average APR/APY and reports for all accounts in this browser."
           selected={showBlacklistedPositions}
           onChange={setShowBlacklistedPositions}
           ariaLabel="Toggle blacklisted positions visibility"
