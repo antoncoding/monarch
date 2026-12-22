@@ -369,7 +369,11 @@ function ActionButtons({
     <>
       <SplitActionButton
         label="Supply"
-        icon={<BsArrowUpCircle className="h-4 w-4" />}
+        icon={
+          <span className="hidden min-[375px]:inline-flex">
+            <BsArrowUpCircle className="h-4 w-4" />
+          </span>
+        }
         onClick={onSupplyClick}
         indicator={{ show: hasSupply, tooltip: supplyTooltip }}
         dropdownItems={[
@@ -384,7 +388,11 @@ function ActionButtons({
 
       <SplitActionButton
         label="Borrow"
-        icon={<BsArrowDownLeftCircle className="h-4 w-4" />}
+        icon={
+          <span className="hidden min-[375px]:inline-flex">
+            <BsArrowDownLeftCircle className="h-4 w-4" />
+          </span>
+        }
         onClick={onBorrowClick}
         indicator={{ show: hasBorrowPosition, tooltip: borrowTooltip }}
         dropdownItems={borrowDropdownItems}
@@ -415,7 +423,7 @@ type MarketHeaderProps = {
 function MarketHeaderSkeleton(): React.ReactNode {
   return (
     <div className="mt-6 mb-6 space-y-4">
-      <div className="rounded border border-border bg-surface px-6 py-4 shadow-sm">
+      <div className="rounded border border-border bg-surface px-3 py-4 shadow-sm sm:px-6">
         <div className="flex flex-col gap-6 pb-1 lg:flex-row lg:items-center lg:justify-between">
           {/* LEFT: Market Identity skeleton */}
           <div className="flex items-center gap-4">
@@ -439,8 +447,8 @@ function MarketHeaderSkeleton(): React.ReactNode {
           </div>
 
           {/* RIGHT: Stats + Actions skeleton */}
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-6">
-            <div className="hidden lg:flex items-center gap-6 border-r border-border pr-6">
+          <div className="flex shrink-0 items-center gap-4 xl:gap-6">
+            <div className="hidden items-center gap-4 border-r border-border pr-4 lg:flex xl:gap-6 xl:pr-6">
               <div className="space-y-1.5">
                 <div className="h-3 w-20 animate-pulse rounded bg-hovered" />
                 <div className="h-6 w-16 animate-pulse rounded bg-hovered" />
@@ -455,7 +463,7 @@ function MarketHeaderSkeleton(): React.ReactNode {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1 sm:gap-2">
               <div className="h-8 w-24 animate-pulse rounded bg-hovered" />
               <div className="h-8 w-24 animate-pulse rounded bg-hovered" />
               <div className="h-8 w-6 animate-pulse rounded bg-hovered" />
@@ -646,7 +654,7 @@ export function MarketHeader({
         riskLevel={getRiskLevel(oracleRiskWarnings)}
       />
       {/* Main Header */}
-      <div className="rounded border border-border bg-surface px-6 py-4 shadow-sm">
+      <div className="rounded border border-border bg-surface px-3 py-4 shadow-sm sm:px-6">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
           {/* LEFT: Market Identity */}
           <div className="flex items-center gap-4">
@@ -671,7 +679,7 @@ export function MarketHeader({
             </div>
 
             <div>
-              <div className="flex items-center gap-2 pt-4 text-2xl">
+              <div className="flex items-center gap-2 pt-4 text-2xl [overflow-wrap:anywhere]">
                 {market.loanAsset.symbol}/{market.collateralAsset.symbol}
                 <button
                   type="button"
@@ -702,9 +710,9 @@ export function MarketHeader({
           </div>
 
           {/* RIGHT: Stats + Actions */}
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-6">
+          <div className="flex shrink-0 items-center gap-4 xl:gap-6">
             {/* Key Stats - Hidden on small screens */}
-            <div className="hidden lg:flex items-center gap-6 border-r border-border pr-6">
+            <div className="hidden items-center gap-4 border-r border-border pr-4 lg:flex xl:gap-6 xl:pr-6">
               <div>
                 <p className="text-xs uppercase tracking-wider text-secondary">Supply {rateLabel}</p>
                 <div className="tabular-nums text-lg">
@@ -743,7 +751,7 @@ export function MarketHeader({
             </div>
 
             {/* Action Buttons + Dropdown */}
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1 sm:gap-2">
               <ActionButtons
                 market={market}
                 userPosition={userPosition}
@@ -774,6 +782,7 @@ export function MarketHeader({
                     variant="ghost"
                     size="icon"
                     className="h-8 w-6 min-w-0"
+                    aria-label="More market actions"
                   >
                     <IoEllipsisVertical className="h-4 w-4" />
                   </Button>
