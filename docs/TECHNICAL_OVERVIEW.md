@@ -463,7 +463,7 @@ Fallback Strategy:
 |---------|----------|------------|
 | Ethereum Mainnet | 1 | 12s |
 | Optimism | 10 | 2s |
-| Base | 8453 | 2s |
+| Base | 8453 | 0.2s since [Denim](https://www.base.org/blog/denim), 2s before block 53,556,127 |
 | Polygon | 137 | 2s |
 | Arbitrum | 42161 | 0.25s |
 | Unichain | 130 | 1s |

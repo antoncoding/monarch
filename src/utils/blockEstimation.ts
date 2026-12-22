@@ -1,9 +1,10 @@
 import type { PublicClient } from 'viem';
-import {
-  BLOCK_TIMESTAMP_TOLERANCE_SECONDS,
-  findTimestampedBlock,
-} from './block-timestamp-search';
-import { type SupportedNetworks, getBlocktime } from './networks';
+import { BLOCK_TIMESTAMP_TOLERANCE_SECONDS, findTimestampedBlock } from './block-timestamp-search';
+import { SupportedNetworks, getBlocktime } from './networks';
+
+// First Base mainnet block on the 200 ms schedule, 2026-11-05 18:00:01 UTC.
+// https://basescan.org/block/53556127
+const BASE_DENIM = { blockNumber: 53_556_127, timestamp: 1_793_901_601, previousBlockTime: 2 };
 
 export type BlockWithTimestamp = {
   blockNumber: number;
@@ -37,8 +38,18 @@ export const estimateBlockAtTimestamp = (
   currentBlock: number,
   currentTimestamp: number = Math.floor(Date.now() / 1000),
 ): number => {
+  const blockTime = getBlocktime(chainId);
+  if (chainId === SupportedNetworks.Base) {
+    // Anchor each historical sample at Denim so neither cadence nor local
+    // clock drift shifts the other side of the upgrade. Keep the actual tip.
+    if (targetTimestamp >= currentTimestamp) return currentBlock;
+    const offset = targetTimestamp - BASE_DENIM.timestamp;
+    const secondsPerBlock = offset < 0 ? BASE_DENIM.previousBlockTime : blockTime;
+    const block = BASE_DENIM.blockNumber + Math.ceil(offset / secondsPerBlock);
+    return Math.max(0, Math.min(currentBlock, block));
+  }
+
   const timeDiff = currentTimestamp - targetTimestamp;
-  const blockTime = getBlocktime(chainId); // Use existing utility from networks.ts
   const blockDiff = Math.floor(timeDiff / blockTime);
 
   // Ensure we don't return negative block numbers
