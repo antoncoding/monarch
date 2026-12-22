@@ -225,6 +225,44 @@ test('analytics RPC respects custom endpoints, pauses hidden reads, drops obsole
   assert.equal(request.mock.callCount(), 1);
 });
 
+test('Base supplier charts span the requested dates across Denim with one block read per sample', async () => {
+  const { fetchBlocksWithTimestamps } = require('../src/utils/blockEstimation');
+  const { calculateTimePoints } = require('../src/stores/useMarketDetailChartState');
+  const head = 73_178_810; // 2026-12-21 04:08:57.600 UTC
+  const now = 1_797_826_137;
+  let reads = 0;
+  const client = {
+    async getBlock({ blockNumber }) {
+      reads++;
+      const offset = Number(blockNumber) - 53_556_127;
+      const timestamp = 1_793_901_601 + (offset < 0 ? offset * 2 : Math.floor(offset / 5));
+      return { timestamp: BigInt(timestamp) };
+    },
+  };
+
+  // RPC block timestamps immediately before, at and after the upgrade.
+  // There is no block at 18:00:00 UTC. Use the next block in that case.
+  const boundary = [1_793_901_599, 1_793_901_600, 1_793_901_601, 1_793_901_602];
+  const samples = await fetchBlocksWithTimestamps(client, 8453, boundary, head, now);
+  assert.deepEqual(
+    samples.map((sample) => sample.blockNumber),
+    [53_556_126, 53_556_127, 53_556_127, 53_556_132],
+  );
+
+  for (const timeframe of ['1d', '7d', '30d', '3m', '6m']) {
+    reads = 0;
+    const targets = calculateTimePoints(timeframe, now);
+    const blocks = await fetchBlocksWithTimestamps(client, 8453, targets, head, now);
+    assert.equal(reads, targets.length);
+    assert.equal(blocks.length, targets.length);
+    for (const [index, block] of blocks.entries()) {
+      const delay = block.timestamp - targets[index];
+      assert.ok(delay >= 0 && delay <= 1, `${timeframe} sample ${index} missed its target`);
+    }
+    assert.equal(blocks.at(-1).blockNumber, head);
+  }
+});
+
 const { fetchMorphoMarketRateEnrichments } = require('../src/data-sources/morpho-api/market-rate-fields');
 const { fetchMarketRateEnrichmentWithStatus, getMarketRateEnrichmentKey } = require('../src/utils/market-rate-enrichment');
 

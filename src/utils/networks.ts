@@ -122,7 +122,7 @@ export const networks: NetworkConfig[] = [
       morphoRegistry: '0x5C2531Cbd2cf112Cf687da3Cd536708aDd7DB10a',
       marketAdapterFactory: '0x9a1B378C43BA535cDB89934230F0D3890c51C0EB',
     },
-    blocktime: 2,
+    blocktime: 0.2,
     maxBlockDelay: 5,
     explorerUrl: 'https://basescan.org',
     wrappedNativeToken: '0x4200000000000000000000000000000000000006',
