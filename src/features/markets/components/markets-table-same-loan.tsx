@@ -16,6 +16,7 @@ import { getMetricsKey, type MarketMetrics, useMarketMetricsMap } from '@/hooks/
 import { TrustedByCell } from '@/features/autovault/components/trusted-vault-badges';
 import type { TrustedVault } from '@/constants/vaults/known_vaults';
 import type { MarketV2SupplyingVault } from '@/data-sources/monarch-api/vaults';
+import { MarketQuoteNotice } from '@/components/shared/market-quote-notice';
 import { useFreshMarketsState } from '@/hooks/useFreshMarketsState';
 import { useMarketFilterDependencyStatus } from '@/hooks/useMarketFilterDependencyStatus';
 import { useModal } from '@/hooks/useModal';
@@ -293,21 +294,9 @@ export function MarketsTableWithSameLoanAsset({
   const { label: supplyRateLabel } = useRateLabel({ prefix: 'Supply' });
   const { label: borrowRateLabel } = useRateLabel({ prefix: 'Borrow' });
 
-  // Extract just the Market objects for fresh fetching
   const marketsList = useMemo(() => markets.map((m) => m.market), [markets]);
-
-  // Fetch fresh market state from RPC to get current liquidity/supply data
-  const { markets: freshMarketsList } = useFreshMarketsState(marketsList);
-
-  // Merge fresh market data back into MarketWithSelection
-  const marketsWithFreshState = useMemo(() => {
-    if (!freshMarketsList) return markets;
-
-    return markets.map((m) => {
-      const freshMarket = freshMarketsList.find((fm) => fm.uniqueKey === m.market.uniqueKey);
-      return freshMarket ? { ...m, market: freshMarket } : m;
-    });
-  }, [markets, freshMarketsList]);
+  const { markets: freshMarkets, stale, refetch } = useFreshMarketsState(marketsList);
+  const marketsWithFreshState = useMemo(() => markets.map((m, index) => ({ ...m, market: freshMarkets[index] })), [markets, freshMarkets]);
 
   const { open: openModal } = useModal();
 
@@ -536,6 +525,7 @@ export function MarketsTableWithSameLoanAsset({
 
   return (
     <div className=" space-y-3">
+      <MarketQuoteNotice retry={stale ? () => void refetch({ cancelRefetch: false }) : undefined} />
       {/* Search + Filters + Controls - All on one line */}
       <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap lg:min-w-[800px]">
         <ExpandableSearchInput

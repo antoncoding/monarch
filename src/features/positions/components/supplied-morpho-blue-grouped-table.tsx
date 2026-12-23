@@ -25,7 +25,7 @@ import { useResolvedTimeZone } from '@/hooks/useResolvedTimeZone';
 import { usePositionsPreferences } from '@/stores/usePositionsPreferences';
 import { usePositionsFilters } from '@/stores/usePositionsFilters';
 import { useAppSettings } from '@/stores/useAppSettings';
-import { useModalStore } from '@/stores/useModalStore';
+import { useRebalanceModal } from '@/hooks/useRebalanceModal';
 import { useRateLabel } from '@/hooks/useRateLabel';
 import { useStyledToast } from '@/hooks/useStyledToast';
 import { formatReadable, formatReadableTokenAmount } from '@/utils/balance';
@@ -528,7 +528,6 @@ export function SuppliedMorphoBlueGroupedTable({
   const { isOpen: isSettingsOpen, onOpen: onSettingsOpen, onOpenChange: onSettingsOpenChange } = useDisclosure();
   const { isAprDisplay, showFullRewardAPY } = useAppSettings();
   const { short: rateLabel } = useRateLabel();
-  const { open: openModal } = useModalStore();
   const router = useRouter();
 
   const toast = useStyledToast();
@@ -561,6 +560,7 @@ export function SuppliedMorphoBlueGroupedTable({
       })),
     );
   }, [account, actualBlockData, visiblePositions, endTimestamps]);
+  const openRebalance = useRebalanceModal(processedPositions, account, refetch);
   const marketPositions = useMemo(
     () =>
       [...visiblePositions].sort((a, b) => {
@@ -831,11 +831,7 @@ export function SuppliedMorphoBlueGroupedTable({
                               startContent={<TbArrowsRightLeft className="h-4 w-4" />}
                               onClick={() => {
                                 if (!isOwner) return;
-                                openModal('rebalance', {
-                                  groupedPosition,
-                                  refetch,
-                                  isRefetching,
-                                });
+                                openRebalance(groupedPosition);
                               }}
                             >
                               Rebalance

@@ -3,15 +3,12 @@ import { RebalanceActionRow } from './rebalance-action-row';
 
 type RebalanceActionInputProps = {
   amount: string;
+  pendingDelta: bigint;
   setAmount: (amount: string) => void;
   selectedFromMarketUniqueKey: string;
   selectedToMarketUniqueKey: string;
   groupedPosition: GroupedPosition;
   eligibleMarkets: Market[];
-  token: {
-    address: string;
-    chainId: number;
-  };
   onAddAction: () => void;
   onToMarketClick: () => void;
   onClearToMarket?: () => void;
@@ -19,6 +16,7 @@ type RebalanceActionInputProps = {
 
 export function RebalanceActionInput({
   amount,
+  pendingDelta,
   setAmount,
   selectedFromMarketUniqueKey,
   selectedToMarketUniqueKey,
@@ -43,6 +41,7 @@ export function RebalanceActionInput({
         fromMarket={selectedFromMarket}
         toMarket={selectedToMarket}
         amount={amount}
+        pendingDelta={pendingDelta}
         groupedPosition={groupedPosition}
         onAmountChange={setAmount}
         onToMarketClick={onToMarketClick}

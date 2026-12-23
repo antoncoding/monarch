@@ -1,11 +1,13 @@
-import { addresses, MarketParams } from '@morpho-org/blue-sdk';
+import { addresses, Market as BlueMarket, MarketParams } from '@morpho-org/blue-sdk';
 import { type Address, type PublicClient, isHex, size } from 'viem';
 import morphoAbi from '@/abis/morpho';
 import { morphoIrmAbi } from '@/abis/morpho-irm';
 import type { MonarchMarketRow } from '@/data-sources/monarch-api/markets';
-import { getMorphoAddress } from '@/utils/morpho';
+import { getMarketSpotState } from '@/utils/market-spot-rates';
+import { getBlueMarketParams, getMorphoAddress } from '@/utils/morpho';
 import type { SupportedNetworks } from '@/utils/networks';
-import { getAnalyticsClient } from '@/utils/rpc';
+import type { Market } from '@/utils/types';
+import { getAnalyticsClient, POSITION_MULTICALL_BYTES } from '@/utils/rpc';
 
 // Read the raw totals and stored rate at the same block. Their common lastUpdate
 // is the starting point for the same SDK accrual used by the registry.
@@ -52,4 +54,60 @@ export async function fetchRpcMarketRow(
     fee: String(fee),
     rateAtTarget: String(rateAtTarget),
   };
+}
+
+// Pair each balance with its IRM read. Both calls use 36 bytes, so a batch
+// boundary never separates two halves of a quote, even for large USDC lists.
+export async function fetchMarketBalances(
+  marketIds: string[],
+  network: SupportedNetworks,
+  client: PublicClient,
+  blockNumber?: number,
+  withRates = false,
+) {
+  const adaptiveIrm = withRates ? addresses[network]?.adaptiveCurveIrm : undefined;
+  const address = getMorphoAddress(network) as Address;
+  const contracts = marketIds.flatMap((id) => {
+    const args = [id as Address] as const;
+    const market = { address, abi: morphoAbi, functionName: 'market', args } as const;
+    if (!adaptiveIrm) return [market];
+    return [market, { address: adaptiveIrm, abi: morphoIrmAbi, functionName: 'rateAtTarget', args } as const];
+  });
+  const results = await client.multicall({
+    contracts,
+    allowFailure: true,
+    blockNumber: blockNumber === undefined ? undefined : BigInt(blockNumber),
+    batchSize: adaptiveIrm ? 100 * 72 : POSITION_MULTICALL_BYTES,
+  });
+
+  return marketIds.map((_, i) => {
+    const index = adaptiveIrm ? 2 * i : i;
+    const totals = results[index]?.result;
+    if (!totals || typeof totals === 'bigint') return null;
+    const [totalSupplyAssets, totalSupplyShares, totalBorrowAssets, totalBorrowShares, lastUpdate, fee] = totals;
+    const rate = adaptiveIrm && results[index + 1]?.result;
+    const rateAtTarget = typeof rate === 'bigint' && rate >= 0n ? rate : undefined;
+    return { totalSupplyAssets, totalSupplyShares, totalBorrowAssets, totalBorrowShares, lastUpdate, fee, rateAtTarget };
+  });
+}
+
+export type MarketBalances = NonNullable<Awaited<ReturnType<typeof fetchMarketBalances>>[number]>;
+
+export function getLiveMarketQuote(market: Market, balances: MarketBalances) {
+  const chainId = market.morphoBlue.chain.id;
+  if (
+    balances.rateAtTarget === undefined ||
+    balances.lastUpdate === 0n ||
+    market.irmAddress.toLowerCase() !== addresses[chainId]?.adaptiveCurveIrm?.toLowerCase() ||
+    (market.state.projectedRateAtTarget != null && Number(balances.lastUpdate) < market.state.timestamp)
+  )
+    return;
+  try {
+    const params = getBlueMarketParams(market);
+    if (params.id !== market.uniqueKey.toLowerCase()) return;
+    return getMarketSpotState(new BlueMarket({ params, ...balances }));
+  } catch {
+    // A malformed row must not discard other markets or hide a wallet balance.
+    return;
+  }
 }

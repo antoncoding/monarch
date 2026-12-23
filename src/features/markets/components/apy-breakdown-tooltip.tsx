@@ -23,6 +23,7 @@ type APYBreakdownTooltipProps = {
 type APYCellProps = {
   showCampaignDetails?: boolean;
   valueClassName?: string;
+  previewApy?: number;
   market: Market;
   mode?: RateMode;
 };
@@ -143,7 +144,7 @@ export function APYBreakdownTooltip({ baseAPY, activeCampaigns, children, mode =
   );
 }
 
-export function APYCell({ market, mode = 'supply', showCampaignDetails = false, valueClassName }: APYCellProps) {
+export function APYCell({ market, mode = 'supply', showCampaignDetails = false, valueClassName, previewApy }: APYCellProps) {
   const [campaignsOpen, setCampaignsOpen] = useState(false);
   const { showFullRewardAPY, isAprDisplay } = useAppSettings();
   const { activeCampaigns } = useMarketCampaigns({
@@ -164,17 +165,14 @@ export function APYCell({ market, mode = 'supply', showCampaignDetails = false, 
       }, 0)
     : 0;
 
-  // Convert base rate if APR display is enabled
-  const baseRate = isAprDisplay ? convertApyToApr(baseApyDecimal) * 100 : baseAPY;
-
-  // Net rate: suppliers earn rewards, borrowers are offset by rewards.
-  const fullRate = getFullRate(baseRate, extraRewards, mode);
-  const showRewardsInline = showFullRewardAPY && hasModeRewards;
-  const displayRate = showRewardsInline ? fullRate : baseRate;
+  // Apply the same rate unit and current reward assumptions to both sides of a preview.
+  const rewards = showFullRewardAPY ? extraRewards : 0;
+  const displayRate = (apy: number) => getFullRate((isAprDisplay ? convertApyToApr(apy) : apy) * 100, rewards, mode).toFixed(2);
 
   const rateDisplay = (
     <span className="inline-flex items-center gap-1">
-      <span className={valueClassName}>{displayRate.toFixed(2)}%</span>
+      <span className={valueClassName}>{displayRate(baseApyDecimal)}%</span>
+      {previewApy != null && <span className="whitespace-nowrap">→ {displayRate(previewApy)}%</span>}
       {hasModeRewards && (
         <RiSparklingFill
           className="h-3 w-3"

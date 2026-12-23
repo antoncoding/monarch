@@ -1,15 +1,21 @@
-import type { Market } from '@/utils/types';
-import type { GroupedPosition, RebalanceAction } from '@/utils/types';
+import type { GroupedPosition, Market, RebalanceAction } from '@/utils/types';
 import { RebalanceActionRow } from './rebalance-action-row';
 
 type RebalanceCartProps = {
   rebalanceActions: RebalanceAction[];
+  getPendingDelta: (marketId: string) => bigint;
   groupedPosition: GroupedPosition;
   eligibleMarkets: Market[];
   removeRebalanceAction: (index: number) => void;
 };
 
-export function RebalanceCart({ rebalanceActions, groupedPosition, eligibleMarkets, removeRebalanceAction }: RebalanceCartProps) {
+export function RebalanceCart({
+  rebalanceActions,
+  getPendingDelta,
+  groupedPosition,
+  eligibleMarkets,
+  removeRebalanceAction,
+}: RebalanceCartProps) {
   if (rebalanceActions.length === 0) {
     return <p className="min-h-20 py-4 text-center text-secondary text-sm">No pending actions</p>;
   }
@@ -32,6 +38,7 @@ export function RebalanceCart({ rebalanceActions, groupedPosition, eligibleMarke
               fromMarket={fromMarket}
               toMarket={toMarket}
               amount={action.amount}
+              pendingDelta={getPendingDelta(action.toMarket.uniqueKey)}
               groupedPosition={groupedPosition}
               onRemoveAction={() => removeRebalanceAction(index)}
             />

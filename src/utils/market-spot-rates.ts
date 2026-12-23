@@ -1,22 +1,54 @@
+import type { Market as BlueMarket } from '@morpho-org/blue-sdk';
+import { formatUnits } from 'viem';
 import type { Market } from './types';
+
+// The registry, position snapshots and rebalance all start from the stored
+// balances and target. Accrue once for the quote, keeping the raw simulation inputs.
+export function getMarketSpotState(market: BlueMarket) {
+  const timestamp = BigInt(Math.max(Number(market.lastUpdate), Math.floor(Date.now() / 1000)));
+  const accrued = market.accrueInterest(timestamp);
+  return {
+    supplyAssets: String(market.totalSupplyAssets),
+    supplyShares: String(market.totalSupplyShares),
+    borrowAssets: String(market.totalBorrowAssets),
+    borrowShares: String(market.totalBorrowShares),
+    liquidityAssets: String(market.liquidity),
+    timestamp: Number(market.lastUpdate),
+    fee: Number(formatUnits(market.fee, 18)),
+    rateAtTarget: String(market.rateAtTarget),
+    projectedRateAtTarget: accrued.rateAtTarget?.toString(),
+    utilization: Number(formatUnits(accrued.utilization, 18)),
+    supplyApy: accrued.getSupplyApy(timestamp),
+    borrowApy: accrued.getBorrowApy(timestamp),
+    apyAtTarget: accrued.apyAtTarget ?? 0,
+    ratesAsOf: Number(timestamp),
+  };
+}
+
+// The indexer may project a lagging block later than the RPC read. Compare
+// on-chain updates first, then quote times (the only clock for Morpho API data).
+type QuoteTime = Pick<Market['state'], 'timestamp' | 'ratesAsOf' | 'projectedRateAtTarget'>;
+
+export function isNewerMarketState(next: QuoteTime, current: QuoteTime) {
+  if (!next.ratesAsOf) return false;
+  if (current.projectedRateAtTarget != null && next.projectedRateAtTarget != null && next.timestamp !== current.timestamp) {
+    return next.timestamp > current.timestamp;
+  }
+  return next.ratesAsOf > (current.ratesAsOf ?? 0);
+}
 
 // A market's display rates can refresh independently of registry metadata and
 // transaction balances. Keep the four displayed metrics from one observation.
 export function applyNewerMarketRates(market: Market, other: Market | undefined): Market {
-  const rates = other?.state;
   if (
     !other ||
-    !rates?.ratesAsOf ||
-    rates.ratesAsOf <= (market.state.ratesAsOf ?? 0) ||
-    // Morpho's timestamp is its quote time. Only Monarch's raw snapshots
-    // have comparable last-update timestamps for detecting an indexer lag.
-    (market.state.projectedRateAtTarget != null && rates.projectedRateAtTarget != null && rates.timestamp < market.state.timestamp) ||
     other.morphoBlue.chain.id !== market.morphoBlue.chain.id ||
-    other.uniqueKey.toLowerCase() !== market.uniqueKey.toLowerCase()
-  ) {
+    other.uniqueKey.toLowerCase() !== market.uniqueKey.toLowerCase() ||
+    !isNewerMarketState(other.state, market.state)
+  )
     return market;
-  }
 
+  const rates = other.state;
   return {
     ...market,
     state: {

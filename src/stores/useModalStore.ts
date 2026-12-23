@@ -53,9 +53,9 @@ export type ModalProps = {
 
   // Rebalance
   rebalance: {
+    owner: string;
     groupedPosition: GroupedPosition;
-    refetch: (onSuccess?: () => void) => void;
-    isRefetching: boolean;
+    refetch: () => Promise<void>;
   };
 
   rebalanceMarketSelection: {

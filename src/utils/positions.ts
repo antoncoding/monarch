@@ -1,3 +1,4 @@
+import { fetchMarketBalances, type MarketBalances } from '@/data-sources/rpc/market';
 import { POSITION_MULTICALL_BYTES } from './rpc';
 import { getPositionLoanDecimals, getGroupReportingDecimals, scaleReportingAmount } from '@/utils/markets';
 import { SharesMath } from '@morpho-org/blue-sdk';
@@ -53,6 +54,7 @@ export type PositionMarketOracleInput = {
 export type PositionSnapshotsWithOracleResult = {
   snapshots: Map<string, PositionSnapshot>;
   oraclePrices: Map<string, string | null>;
+  marketBalances: Map<string, MarketBalances>;
 };
 
 export type BorrowPositionRow = {
@@ -159,6 +161,7 @@ export async function fetchPositionsSnapshots(
   chainId: number,
   blockNumber: number | undefined,
   client: PublicClient,
+  marketBalances?: Map<string, MarketBalances>,
 ): Promise<Map<string, PositionSnapshot>> {
   const result = new Map<string, PositionSnapshot>();
 
@@ -215,30 +218,15 @@ export async function fetchPositionsSnapshots(
 
     // Step 2: Multicall to get market data for positions with shares
     if (marketsNeedingData.length > 0) {
-      const marketContracts = marketsNeedingData.map((marketId) => ({
-        address: morphoAddress as `0x${string}`,
-        abi: morphoABI,
-        functionName: 'market' as const,
-        args: [marketId as `0x${string}`],
-      }));
+      const marketResults = await fetchMarketBalances(marketsNeedingData, chainId, client, blockNumber, !!marketBalances);
 
-      const marketResults = await client.multicall({
-        contracts: marketContracts,
-        batchSize: POSITION_MULTICALL_BYTES,
-        allowFailure: true,
-        blockNumber: isLatest ? undefined : BigInt(blockNumber),
-      });
-
-      // Process market results and create final snapshots
-      marketResults.forEach((marketResult, index) => {
+      marketResults.forEach((market, index) => {
         const marketId = marketsNeedingData[index];
         const position = positions.get(marketId);
-
         if (!position) return;
 
-        if (marketResult.status === 'success' && marketResult.result) {
-          const market = arrayToMarket(marketResult.result as readonly bigint[]);
-
+        if (market) {
+          marketBalances?.set(marketId.toLowerCase(), market);
           const supplyAssets = SharesMath.toAssets(position.supplyShares, market.totalSupplyAssets, market.totalSupplyShares, 'Down');
 
           const borrowAssets = SharesMath.toAssets(position.borrowShares, market.totalBorrowAssets, market.totalBorrowShares, 'Up');
@@ -286,13 +274,14 @@ export async function fetchLatestPositionSnapshotsWithOraclePrices(
 ): Promise<PositionSnapshotsWithOracleResult> {
   const snapshots = new Map<string, PositionSnapshot>();
   const oraclePrices = new Map<string, string | null>();
+  const marketBalances = new Map<string, MarketBalances>();
 
   if (markets.length === 0) {
-    return { snapshots, oraclePrices };
+    return { snapshots, oraclePrices, marketBalances };
   }
 
   const marketIds = markets.map((market) => market.marketUniqueKey);
-  const latestSnapshots = await fetchPositionsSnapshots(marketIds, userAddress, chainId, undefined, client);
+  const latestSnapshots = await fetchPositionsSnapshots(marketIds, userAddress, chainId, undefined, client, marketBalances);
 
   latestSnapshots.forEach((snapshot, marketId) => {
     snapshots.set(marketId.toLowerCase(), snapshot);
@@ -300,7 +289,7 @@ export async function fetchLatestPositionSnapshotsWithOraclePrices(
 
   const marketsWithOracle = markets.filter((market) => market.oracleAddress);
   if (marketsWithOracle.length === 0) {
-    return { snapshots, oraclePrices };
+    return { snapshots, oraclePrices, marketBalances };
   }
 
   try {
@@ -327,14 +316,14 @@ export async function fetchLatestPositionSnapshotsWithOraclePrices(
       }
     });
 
-    return { snapshots, oraclePrices };
+    return { snapshots, oraclePrices, marketBalances };
   } catch (error) {
     console.error('Error fetching batched oracle prices:', {
       chainId,
       marketCount: marketsWithOracle.length,
       error,
     });
-    return { snapshots, oraclePrices };
+    return { snapshots, oraclePrices, marketBalances };
   }
 }
 

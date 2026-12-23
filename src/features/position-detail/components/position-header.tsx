@@ -13,7 +13,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { TooltipContent } from '@/components/shared/tooltip-content';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { CollateralIconsDisplay } from '@/features/positions/components/collateral-icons-display';
-import { useModalStore } from '@/stores/useModalStore';
+import { useRebalanceModal } from '@/hooks/useRebalanceModal';
 import { useRateLabel } from '@/hooks/useRateLabel';
 import { useAppSettings } from '@/stores/useAppSettings';
 import { usePortfolioBookmarks } from '@/stores/usePortfolioBookmarks';
@@ -31,8 +31,7 @@ type PositionHeaderProps = {
   allPositions: GroupedPosition[];
   loanAssetAddress: string;
   loanAssetSymbol?: string;
-  onRefetch: () => void;
-  isRefetching: boolean;
+  onRefetch: () => Promise<void>;
   isLoading: boolean;
   isEarningsLoading: boolean;
   periodLabel: string;
@@ -46,7 +45,6 @@ export function PositionHeader({
   loanAssetAddress,
   loanAssetSymbol,
   onRefetch,
-  isRefetching,
   isLoading,
   isEarningsLoading,
   periodLabel,
@@ -55,7 +53,7 @@ export function PositionHeader({
   const { address: connectedAddress } = useConnection();
   const { isAprDisplay } = useAppSettings();
   const { short: rateLabel } = useRateLabel();
-  const { open: openModal } = useModalStore();
+  const openRebalance = useRebalanceModal(allPositions, userAddress, onRefetch);
   const { togglePositionBookmark, isPositionBookmarked } = usePortfolioBookmarks();
   const isOwner = !!connectedAddress && connectedAddress.toLowerCase() === userAddress.toLowerCase();
   const showRebalance = isOwner;
@@ -71,11 +69,7 @@ export function PositionHeader({
 
   const handleRebalanceClick = () => {
     if (!groupedPosition || !isOwner) return;
-    openModal('rebalance', {
-      groupedPosition,
-      refetch: onRefetch,
-      isRefetching,
-    });
+    openRebalance(groupedPosition);
   };
 
   const formattedRate = (() => {

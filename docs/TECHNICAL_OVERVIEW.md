@@ -216,7 +216,8 @@ Market metrics: external data API via `/v1/markets/metrics`
 | Market state (APY, utilization, balances) | Monarch market row + RPC balances; contract multicall on fallback | 30s stale | `useMarketData` |
 | Market detail warnings, vaults and token metadata | Morpho GraphQL | 5 min stale | `useMarketData` |
 | Market historical chart series | Monarch GraphQL → Morpho API | 5 min stale | `useMarketHistoricalData` |
-| User positions | Monarch position discovery/lifetime supply aggregates + on-chain snapshots + targeted market batches | 5 min | `useUserPositions` |
+| User positions | Monarch position discovery/lifetime supply aggregates + on-chain snapshots + targeted market batches | Balances are fresh for 30 seconds. Portfolio views check stale balances on focus. | `useUserPositions` |
+| Manual rebalance and market picker | RPC multicalls for the selected chain and loan asset | Every 30 seconds while visible and on confirmation | `useFreshMarketsState` |
 | User transaction history | Monarch cross-chain activity pages → Morpho fallback for missing adapter histories or an outage | 60s | `useUserTransactionsQuery` |
 | Listed V1 vaults and allocations | Morpho API | On demand for labels and trusted vaults, 30 min stale, no polling or focus/reconnect refresh | `useAllMorphoVaultsQuery` |
 | User V2 vault metadata/holdings | Monarch GraphQL + Morpho REST holder discovery + on-chain enrichment | 60s | `useUserVaultsV2Query` |
@@ -303,7 +304,7 @@ Split: allMarkets vs whitelistedMarkets
 **Position Data Flow:**
 ```
 1. Discover current and exited market keys plus lifetime supply aggregates via Monarch batched `Position` reads; fall back to Morpho API and transaction discovery
-2. Batch live balances and oracle prices by chain in `useUserPositions`.
+2. Batch live balances and oracle prices by chain in `useUserPositions`. Pair each active market's totals with its stored target rate in the same multicall. A missing rate leaves the wallet balance usable.
 3. Combine live balances with market hints and fresh cached details. `fetchMarketShells` batches missing chain and market pairs through Monarch, then Morpho.
 4. Group by loan asset
 5. Calculate all-time earnings from lifetime aggregates plus events strictly after the indexed block/log cursor.
@@ -311,6 +312,8 @@ Split: allMarkets vs whitelistedMarkets
 7. Subtract deposits and add withdrawals to the change in balance. Fetch exact events when a cutoff splits activity or several timestamps affect personal APY. Receipts, incomplete coverage and custom ranges still use transaction history.
 8. Build all-time charts from completed sparse `PositionDailyFlow` buckets, with current balances as the live endpoint
 ```
+
+Manual rebalance and its picker share a query keyed by chain, RPC and sorted market IDs. Only held and selected markets feed back into the detail cache. The SDK accrues interest before applying pending moves. The preview uses the current reward rates and the user's APR or APY preference. Refresh positions after confirmation so a submitted transaction cannot trigger an early read of the old balance.
 
 **Vault Data Flow:**
 ```

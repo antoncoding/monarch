@@ -357,6 +357,16 @@ export function estimateLiquidationRepaidAmount({
   return 0n;
 }
 
+export function getBlueMarketParams(market: Market) {
+  return new BlueMarketParams({
+    loanToken: market.loanAsset.address as Address,
+    collateralToken: market.collateralAsset.address as Address,
+    oracle: market.oracleAddress as Address,
+    irm: market.irmAddress as Address,
+    lltv: BigInt(market.lltv),
+  });
+}
+
 /**
  * Simulates market state changes based on supply and borrow deltas.
  *
@@ -367,26 +377,20 @@ export function estimateLiquidationRepaidAmount({
  */
 export function previewMarketState(market: Market, supplyDelta?: bigint, borrowDelta?: bigint): MarketStatePreview | null {
   try {
-    const params = new BlueMarketParams({
-      loanToken: market.loanAsset.address as Address,
-      collateralToken: market.collateralAsset.address as Address,
-      oracle: market.oracleAddress as Address,
-      irm: market.irmAddress as Address,
-      lltv: BigInt(market.lltv),
-    });
-
     const blueMarket = new BlueMarket({
-      params,
+      params: getBlueMarketParams(market),
       totalSupplyAssets: BigInt(market.state.supplyAssets),
       totalBorrowAssets: BigInt(market.state.borrowAssets),
       totalSupplyShares: BigInt(market.state.supplyShares),
       totalBorrowShares: BigInt(market.state.borrowShares),
-      lastUpdate: BigInt(market.state.timestamp), // not really the last timestamp but doesn't matter.
+      lastUpdate: BigInt(market.state.timestamp),
       rateAtTarget: BigInt(market.state.rateAtTarget),
       fee: BigInt(Math.floor(market.state.fee * 1e18)),
     });
 
-    let updated = blueMarket;
+    // Accrue at the original utilization before applying the user's changes.
+    const timestamp = BigInt(Math.max(market.state.timestamp, market.state.ratesAsOf ?? Math.floor(Date.now() / 1000)));
+    let updated = blueMarket.accrueInterest(timestamp);
 
     // Apply supply delta
     if (supplyDelta && supplyDelta !== 0n) {
@@ -415,8 +419,8 @@ export function previewMarketState(market: Market, supplyDelta?: bigint, borrowD
     }
 
     return {
-      supplyApy: updated.supplyApy,
-      borrowApy: updated.borrowApy,
+      supplyApy: updated.getSupplyApy(timestamp),
+      borrowApy: updated.getBorrowApy(timestamp),
       utilization: Number(updated.utilization) / 1e18,
       totalSupplyAssets: updated.totalSupplyAssets,
       totalBorrowAssets: updated.totalBorrowAssets,

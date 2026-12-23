@@ -1200,6 +1200,166 @@ test('a cached portfolio uses a newer list quote for the same chain without read
   assert.equal(request.mock.callCount(), 0);
 });
 
+test('manual rebalance and its picker share paired quotes, keep good rows on failure and recover together', async (t) => {
+  const { MarketParams, Market, addresses } = require('@morpho-org/blue-sdk');
+  const { useFreshMarketsState } = require('../src/hooks/useFreshMarketsState');
+  const { previewMarketState } = require('../src/utils/morpho');
+  const { decodeFunctionData, encodeFunctionResult, multicall3Abi } = require('viem');
+  const morpho = require('../src/abis/morpho').default;
+  const { morphoIrmAbi } = require('../src/abis/morpho-irm');
+  const now = 1800000000n;
+  t.mock.method(Date, 'now', () => Number(now) * 1000);
+  const params = [1n, 2n].map(
+    (lltv) =>
+      new MarketParams({
+        loanToken: userAddress,
+        collateralToken: userAddress,
+        oracle: userAddress,
+        irm: addresses[1].adaptiveCurveIrm,
+        lltv,
+      }),
+  );
+  const markets = params.map((p) => ({
+    ...marketHints[0].market,
+    uniqueKey: p.id,
+    irmAddress: p.irm,
+    lltv: String(p.lltv),
+    oracleAddress: p.oracle,
+    state: { supplyApy: 0.01, utilization: 0.4, dailySupplyApy: 0.06 },
+  }));
+  let totalBorrowAssets = 970000n;
+  let failure = 'none';
+  const raw = {
+    totalSupplyAssets: 1000000n,
+    totalSupplyShares: 1000000000000n,
+    totalBorrowShares: 970000000000n,
+    lastUpdate: now - 864000n,
+    fee: 0n,
+    rateAtTarget: 1700000000n,
+  };
+  const request = t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(url, 'https://ethereum.invalid');
+    if (failure === 'all') return new Response(null, { status: 503 });
+    const {
+      params: [call],
+      id: requestId,
+    } = JSON.parse(init.body);
+    const {
+      args: [calls],
+    } = decodeFunctionData({ abi: multicall3Abi, data: call.data });
+    assert.equal(calls.length, 4);
+    const results = calls.map(({ callData }, i) => {
+      const abi = i % 2 ? morphoIrmAbi : morpho;
+      const {
+        functionName,
+        args: [key],
+      } = decodeFunctionData({ abi, data: callData });
+      assert.equal(functionName, i % 2 ? 'rateAtTarget' : 'market');
+      assert.equal(key, markets.map((m) => m.uniqueKey).sort()[Math.floor(i / 2)]);
+      if (failure === 'one' && key === params[0].id && i % 2) return { success: false, returnData: '0x' };
+      const result =
+        i % 2
+          ? raw.rateAtTarget
+          : [raw.totalSupplyAssets, raw.totalSupplyShares, totalBorrowAssets, raw.totalBorrowShares, raw.lastUpdate, raw.fee];
+      return { success: true, returnData: encodeFunctionResult({ abi, functionName, result }) };
+    });
+    return Response.json({
+      jsonrpc: '2.0',
+      id: requestId,
+      result: encodeFunctionResult({ abi: multicall3Abi, functionName: 'aggregate3', result: results }),
+    });
+  });
+  const { client, render, query } = observe(t, () => ({
+    modal: useFreshMarketsState(markets),
+    picker: useFreshMarketsState([...markets].reverse()),
+  }));
+  render();
+  const batch = query('fresh-markets-state');
+  assert.equal(client.getQueryCache().findAll({ queryKey: ['fresh-markets-state'] }).length, 1);
+  assert.equal(batch.options.refetchIntervalInBackground, false);
+  assert.equal(batch.options.refetchOnWindowFocus, true);
+  await batch.fetch();
+  const first = render();
+  const live = first.modal.markets[0];
+  const accrued = new Market({ params: params[0], ...raw, totalBorrowAssets }).accrueInterest(now);
+  assert.equal(request.mock.callCount(), 1);
+  assert.deepEqual(first.picker.markets[1], live);
+  assert.equal(live.state.supplyApy, accrued.getSupplyApy(now));
+  assert.equal(live.state.utilization, Number(accrued.utilization) / 1e18);
+  assert.equal(live.state.dailySupplyApy, 0.06);
+  assert.equal(live.state.liquidityAssets, '30000');
+  const after = accrued.supply(10000n, 0n).market;
+  const preview = previewMarketState(live, 10000n);
+  assert.equal(preview.supplyApy, after.getSupplyApy(now));
+  assert.equal(preview.totalSupplyAssets, after.totalSupplyAssets);
+
+  totalBorrowAssets = 800000n;
+  failure = 'one';
+  await batch.fetch();
+  const partial = render();
+  assert.equal(partial.modal.stale, true);
+  assert.deepEqual(partial.modal.markets[0], live);
+  assert.equal(partial.picker.markets[0].state.liquidityAssets, '200000');
+  failure = 'all';
+  await assert.rejects(batch.fetch());
+  assert.deepEqual(render().modal.markets, partial.modal.markets);
+  failure = 'none';
+  await batch.fetch();
+  const recovered = render();
+  assert.equal(recovered.picker.stale, false);
+  assert.equal(recovered.modal.markets[0].state.liquidityAssets, '200000');
+  assert.equal(request.mock.callCount(), 4);
+});
+
+test('the 101st live market starts a new multicall without splitting the balance and rate pair', async (t) => {
+  const { fetchMarketBalances } = require('../src/data-sources/rpc/market');
+  const { getAnalyticsClient } = require('../src/utils/rpc');
+  const { decodeFunctionData, encodeFunctionResult, multicall3Abi } = require('viem');
+  const morpho = require('../src/abis/morpho').default;
+  const { morphoIrmAbi } = require('../src/abis/morpho-irm');
+  const ids = Array.from({ length: 101 }, (_, index) => `0x${String(index).padStart(64, '0')}`);
+  const sizes = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(url, 'https://custom.invalid');
+    const {
+      params: [call],
+      id: requestId,
+    } = JSON.parse(init.body);
+    const {
+      args: [calls],
+    } = decodeFunctionData({ abi: multicall3Abi, data: call.data });
+    sizes.push(calls.length);
+    const result = calls.map(({ callData }, index) => {
+      const abi = index % 2 ? morphoIrmAbi : morpho;
+      const {
+        functionName,
+        args: [key],
+      } = decodeFunctionData({ abi, data: callData });
+      const value = BigInt(key);
+      return {
+        success: true,
+        returnData: encodeFunctionResult({ abi, functionName, result: index % 2 ? value : [value, 0n, 0n, 0n, 1n, 0n] }),
+      };
+    });
+    return Response.json({
+      jsonrpc: '2.0',
+      id: requestId,
+      result: encodeFunctionResult({ abi: multicall3Abi, functionName: 'aggregate3', result }),
+    });
+  });
+  const rpc = getAnalyticsClient(1, 'https://custom.invalid', new AbortController().signal);
+  const balances = await fetchMarketBalances(ids, 1, rpc, undefined, true);
+  assert.deepEqual(sizes, [200, 2]);
+  assert.deepEqual(
+    balances.map((b) => b.totalSupplyAssets),
+    ids.map(BigInt),
+  );
+  assert.deepEqual(
+    balances.map((b) => b.rateAtTarget),
+    ids.map(BigInt),
+  );
+});
+
 test('a partial refresh retains the previous multi-chain portfolio while a confirmed exit removes the row', async (t) => {
   const { render, query } = observe(t, () =>
     useUserPositions(userAddress, false, undefined, { marketHints, sourceMarketKeysProvided: true }),
@@ -1223,7 +1383,10 @@ test('a partial refresh retains the previous multi-chain portfolio while a confi
       functionName,
       result: functionName === 'position' ? [shares, 0n, 0n] : [100n, 100000000n, 0n, 0n, 1n, 0n],
     });
-    const result = encodeFunctionResult({ abi: multicall3Abi, functionName: 'aggregate3', result: [{ success: true, returnData }] });
+    // A failed rate model read must not turn a confirmed balance into a missing position.
+    const results = [{ success: true, returnData }];
+    if (functionName === 'market') results.push({ success: false, returnData: '0x' });
+    const result = encodeFunctionResult({ abi: multicall3Abi, functionName: 'aggregate3', result: results });
     return Response.json({ jsonrpc: '2.0', id: requestId, result });
   });
   render();

@@ -7,7 +7,7 @@ import { useCustomRpcContext } from '@/components/providers/CustomRpcProvider';
 import type { CustomRpcUrls } from '@/stores/useCustomRpc';
 import { useMarketListing } from '@/hooks/queries/useMorphoWhitelistStatusQuery';
 import { isForceUnwhitelisted } from '@/utils/markets';
-import { applyNewerMarketRates, marketQuoteStaleTime } from '@/utils/market-spot-rates';
+import { applyNewerMarketRates, applyNewerMarketRow, marketQuoteStaleTime } from '@/utils/market-spot-rates';
 import { supportsMorphoApi } from '@/config/dataSources';
 import { fetchMonarchMarketRow, resolveMarketRow } from '@/data-sources/monarch-api/markets';
 import { fetchMorphoMarketMetadata, fetchMorphoMarketsByIds } from '@/data-sources/morpho-api/market';
@@ -72,7 +72,7 @@ export const useMarketData = (marketId: string | undefined, network: SupportedNe
   const cachedMarket = useApiResponseCache((state) => (cacheKey ? state.marketDetailsByKey[cacheKey] : undefined));
   const removeCachedMarket = useApiResponseCache((state) => state.removeMarketDetail);
   const { customRpcUrls } = useCustomRpcContext();
-  const setCachedMarket = useApiResponseCache((state) => state.setMarketDetail);
+  const setCachedMarket = useApiResponseCache((state) => state.setMarketDetails);
   const client = useQueryClient();
   // Prices, risk flags and vault discovery refresh independently of live balances.
   const supported = !!uniqueKey && !!network && supportsMorphoApi(network);
@@ -117,23 +117,25 @@ export const useMarketData = (marketId: string | undefined, network: SupportedNe
   });
 
   const pricedMarket = useMemo(() => {
-    if (!data || !metadata.data || !network) return data;
+    if (!data) return data;
+    const market = applyNewerMarketRow(data, cachedMarket?.data);
+    if (!metadata.data || !network) return market;
     const { warnings, supplyingVaults, loanAsset, collateralAsset } = metadata.data;
     const tokenPrices = new Map<string, number>();
     if (loanAsset.price) tokenPrices.set(getTokenPriceKey(loanAsset.address, network), loanAsset.price.usd);
     if (collateralAsset.price) tokenPrices.set(getTokenPriceKey(collateralAsset.address, network), collateralAsset.price.usd);
     const [priced] = applyMarketUsdEnrichment({
-      markets: [data],
-      tokenInputs: collectMarketUsdTokenInputs([data]),
+      markets: [market],
+      tokenInputs: collectMarketUsdTokenInputs([market]),
       tokenPrices,
       directPriceKeys: new Set(tokenPrices.keys()),
     });
     return { ...priced, warnings, supplyingVaults };
-  }, [data, metadata.data, network]);
+  }, [data, cachedMarket?.data, metadata.data, network]);
 
   useEffect(() => {
     if (!cacheKey || !isSuccess || !isFetchedAfterMount || dataUpdatedAt <= (cachedMarket?.updatedAt ?? 0)) return;
-    if (pricedMarket) setCachedMarket(cacheKey, pricedMarket);
+    if (pricedMarket) setCachedMarket([pricedMarket]);
     else if (cachedMarket) removeCachedMarket(cacheKey);
   }, [cacheKey, cachedMarket, pricedMarket, dataUpdatedAt, isFetchedAfterMount, isSuccess, removeCachedMarket, setCachedMarket]);
 

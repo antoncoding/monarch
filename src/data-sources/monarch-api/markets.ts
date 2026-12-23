@@ -1,7 +1,8 @@
 import { Market as BlueMarket, MarketParams as BlueMarketParams } from '@morpho-org/blue-sdk';
-import { formatUnits, type Address, zeroAddress } from 'viem';
+import { type Address, zeroAddress } from 'viem';
 import { buildEnvioMarketsPageQuery, envioMarketByIdQuery, envioMarketsByIdsQuery } from '@/graphql/envio-queries';
 import type { CustomRpcUrls } from '@/stores/useCustomRpc';
+import { getMarketSpotState } from '@/utils/market-spot-rates';
 import { getMarketIdentityKey } from '@/utils/market-identity';
 import { isMarketRegistryEntryAllowed, normalizeMarketUniqueKey } from '@/utils/markets';
 import { getMorphoAddress } from '@/utils/morpho';
@@ -101,32 +102,13 @@ const toMarketState = (market: MonarchMarketRow) => {
     fee,
     rateAtTarget: BigInt(market.rateAtTarget),
   });
-  const effectiveTimestamp = BigInt(Math.max(Number(market.lastUpdate), Math.floor(Date.now() / 1000)));
-
-  // Interest accrues to both sides. The instantaneous rate uses the resulting
-  // utilization, even when no transaction has updated the stored balances.
-  const accrued = blueMarket.accrueInterest(effectiveTimestamp);
-
   return {
-    borrowAssets: market.totalBorrowAssets,
-    supplyAssets: market.totalSupplyAssets,
+    ...getMarketSpotState(blueMarket),
     borrowAssetsUsd: 0,
     supplyAssetsUsd: 0,
-    borrowShares: market.totalBorrowShares,
-    supplyShares: market.totalSupplyShares,
-    liquidityAssets: blueMarket.liquidity.toString(),
     liquidityAssetsUsd: 0,
     collateralAssets: market.collateralAssets,
     collateralAssetsUsd: null,
-    utilization: Number(formatUnits(accrued.utilization, 18)),
-    supplyApy: accrued.getSupplyApy(effectiveTimestamp),
-    borrowApy: accrued.getBorrowApy(effectiveTimestamp),
-    fee: Number(formatUnits(fee, 18)),
-    timestamp: Number(market.lastUpdate),
-    apyAtTarget: accrued.apyAtTarget ?? 0,
-    ratesAsOf: Number(effectiveTimestamp),
-    projectedRateAtTarget: accrued.rateAtTarget?.toString(),
-    rateAtTarget: market.rateAtTarget,
     dailySupplyApy: null,
     dailyBorrowApy: null,
     weeklySupplyApy: null,

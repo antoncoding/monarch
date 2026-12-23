@@ -3,11 +3,10 @@ import { Button } from '@/components/ui/button';
 import { TablePagination } from '@/components/shared/table-pagination';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { MarketIdentity, MarketIdentityMode, MarketIdentityFocus } from '@/features/markets/components/market-identity';
-import { useAppSettings } from '@/stores/useAppSettings';
+import { APYCell } from '@/features/markets/components/apy-breakdown-tooltip';
 import { useRateLabel } from '@/hooks/useRateLabel';
 import { formatReadable } from '@/utils/balance';
 import { previewMarketState } from '@/utils/morpho';
-import { convertApyToApr } from '@/utils/rateMath';
 import type { MarketPosition } from '@/utils/types';
 
 type PositionWithPendingDelta = MarketPosition & { pendingDelta: bigint };
@@ -23,7 +22,6 @@ const PER_PAGE = 5;
 
 export function FromMarketsTable({ positions, selectedMarketUniqueKey, onSelectMarket, onSelectMax }: FromMarketsTableProps) {
   const [currentPage, setCurrentPage] = useState(1);
-  const { isAprDisplay } = useAppSettings();
   const { short: rateLabel } = useRateLabel();
 
   const totalPages = Math.ceil(positions.length / PER_PAGE);
@@ -51,7 +49,7 @@ export function FromMarketsTable({ positions, selectedMarketUniqueKey, onSelectM
             <Table className="table-fixed rounded-sm font-zen text-sm">
               <colgroup>
                 <col className="w-auto" />
-                <col className="w-[120px]" />
+                <col className="w-[150px]" />
                 <col className="w-[120px]" />
                 <col className="w-[220px]" />
               </colgroup>
@@ -99,27 +97,10 @@ export function FromMarketsTable({ positions, selectedMarketUniqueKey, onSelectM
                         </div>
                       </TableCell>
                       <TableCell className="px-4 py-2 text-right">
-                        {apyPreview ? (
-                          <span className="whitespace-nowrap text-sm text-foreground">
-                            <span className="line-through opacity-50">
-                              {formatReadable(
-                                (isAprDisplay ? convertApyToApr(position.market.state.supplyApy) : position.market.state.supplyApy) * 100,
-                              )}
-                              %
-                            </span>
-                            {' → '}
-                            <span>
-                              {formatReadable((isAprDisplay ? convertApyToApr(apyPreview.supplyApy) : apyPreview.supplyApy) * 100)}%
-                            </span>
-                          </span>
-                        ) : (
-                          <span className="whitespace-nowrap text-sm text-foreground">
-                            {formatReadable(
-                              (isAprDisplay ? convertApyToApr(position.market.state.supplyApy) : position.market.state.supplyApy) * 100,
-                            )}
-                            %
-                          </span>
-                        )}
+                        <APYCell
+                          market={position.market}
+                          previewApy={apyPreview?.supplyApy}
+                        />
                       </TableCell>
                       <TableCell className="px-4 py-2 text-right">
                         {apyPreview ? (
