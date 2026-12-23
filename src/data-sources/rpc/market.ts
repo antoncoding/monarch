@@ -3,7 +3,7 @@ import { type Address, type PublicClient, isHex, size } from 'viem';
 import morphoAbi from '@/abis/morpho';
 import { morphoIrmAbi } from '@/abis/morpho-irm';
 import type { MonarchMarketRow } from '@/data-sources/monarch-api/markets';
-import { getMarketSpotState } from '@/utils/market-spot-rates';
+import { getMarketBalanceState, getMarketSpotState } from '@/utils/market-spot-rates';
 import { getBlueMarketParams, getMorphoAddress } from '@/utils/morpho';
 import type { SupportedNetworks } from '@/utils/networks';
 import type { Market } from '@/utils/types';
@@ -95,17 +95,18 @@ export type MarketBalances = NonNullable<Awaited<ReturnType<typeof fetchMarketBa
 
 export function getLiveMarketQuote(market: Market, balances: MarketBalances) {
   const chainId = market.morphoBlue.chain.id;
-  if (
-    balances.rateAtTarget === undefined ||
-    balances.lastUpdate === 0n ||
-    market.irmAddress.toLowerCase() !== addresses[chainId]?.adaptiveCurveIrm?.toLowerCase() ||
-    (market.state.projectedRateAtTarget != null && Number(balances.lastUpdate) < market.state.timestamp)
-  )
+  if (balances.lastUpdate === 0n || (market.state.projectedRateAtTarget != null && Number(balances.lastUpdate) < market.state.timestamp))
     return;
   try {
     const params = getBlueMarketParams(market);
     if (params.id !== market.uniqueKey.toLowerCase()) return;
-    return getMarketSpotState(new BlueMarket({ params, ...balances }));
+    const snapshot = new BlueMarket({ params, ...balances });
+    // Other models still have valid totals. Leave their provider rates and quote time intact.
+    if (market.irmAddress.toLowerCase() !== addresses[chainId]?.adaptiveCurveIrm?.toLowerCase()) {
+      return { ...getMarketBalanceState(snapshot), utilization: Number(snapshot.utilization) / 1e18 };
+    }
+    if (balances.rateAtTarget === undefined) return;
+    return getMarketSpotState(snapshot);
   } catch {
     // A malformed row must not discard other markets or hide a wallet balance.
     return;

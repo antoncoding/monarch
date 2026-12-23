@@ -7,7 +7,7 @@ import { fetchMonarchUserPositionMarketsForNetworks } from '@/data-sources/monar
 import { fetchMorphoUserPositionMarketsForNetworks } from '@/data-sources/morpho-api/positions';
 import { isMarketRegistryEntryAllowed } from '@/utils/markets';
 import { getMarketIdentityKey } from '@/utils/market-identity';
-import { applyNewerMarketRates, applyNewerMarketRow } from '@/utils/market-spot-rates';
+import { applyLiveMarketQuote, applyNewerMarketRates, applyNewerMarketRow } from '@/utils/market-spot-rates';
 import { getMarketDetailCacheKey } from '@/utils/marketDetailCacheKey';
 import { ALL_SUPPORTED_NETWORKS, type SupportedNetworks } from '@/utils/networks';
 import { canRefreshPages, FAILURE_COOLDOWN_MS, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
@@ -392,7 +392,7 @@ const useUserPositions = (
             const key = getMarketIdentityKey(chainId, marketId);
             const market = marketDataMap.get(key);
             const live = market && getLiveMarketQuote(market, balances);
-            if (market && live) marketDataMap.set(key, { ...market, state: { ...market.state, ...live } });
+            if (market && live) marketDataMap.set(key, applyLiveMarketQuote(market, live));
           });
 
           snapshots.forEach((snapshot, marketId) => {

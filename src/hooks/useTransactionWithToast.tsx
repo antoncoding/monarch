@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { toast } from 'react-toastify';
-import { useSendTransaction, useWaitForTransactionReceipt } from 'wagmi';
+import { useQueryClient } from '@tanstack/react-query';
+import type { Hash, TransactionReceipt } from 'viem';
+import { useConfig, useSendTransaction, useWaitForTransactionReceipt } from 'wagmi';
+import { waitForTransactionReceiptQueryOptions } from 'wagmi/query';
 import { StyledToast, TransactionToast } from '@/components/ui/styled-toast';
 import { clearStoredReferralCode, getStoredReferralCode } from '@/utils/referrals';
 import { toUserFacingTransactionErrorMessage } from '@/utils/transaction-errors';
@@ -17,6 +20,7 @@ interface UseTransactionWithToastProps {
   pendingDescription?: string;
   successDescription?: string;
   onSuccess?: () => void;
+  trackAfterClose?: boolean;
 }
 
 const MAX_TOAST_MESSAGE_LENGTH = 160;
@@ -37,21 +41,11 @@ export function useTransactionWithToast({
   pendingDescription,
   successDescription,
   onSuccess,
+  trackAfterClose = false,
 }: UseTransactionWithToastProps) {
-  const { data: hash, mutate: sendTransaction, error: txError, mutateAsync: sendTransactionAsync } = useSendTransaction();
+  const client = useQueryClient();
+  const config = useConfig();
   const handledConfirmationHashRef = useRef<string | null>(null);
-
-  const {
-    data: receipt,
-    isLoading: isConfirming,
-    isSuccess: isConfirmed,
-    isError,
-    error: receiptError,
-  } = useWaitForTransactionReceipt({
-    hash,
-    chainId,
-    confirmations: 0,
-  });
 
   // Use a ref to store the latest onSuccess callback without it being in the dependency array
   // This prevents infinite loops when the callback is recreated on every render
@@ -62,33 +56,15 @@ export function useTransactionWithToast({
     onSuccessRef.current = onSuccess;
   }, [onSuccess]);
 
-  const onClick = useCallback(() => {
-    if (hash) {
-      // if chainId is not supported, use 1
-      const chainIdToUse = chainId ?? 1;
-      window.open(getExplorerTxURL(hash, chainIdToUse as SupportedNetworks), '_blank');
-    }
-  }, [hash, chainId]);
+  const openExplorer = useCallback(
+    (hash?: Hash) => {
+      if (hash) window.open(getExplorerTxURL(hash, (chainId ?? 1) as SupportedNetworks), '_blank');
+    },
+    [chainId],
+  );
 
-  useEffect(() => {
-    if (isConfirming) {
-      toast.loading(
-        <TransactionToast
-          title={pendingText}
-          description={pendingDescription}
-          hash={hash}
-        />,
-        {
-          toastId,
-          onClick,
-          closeButton: true,
-        },
-      );
-    }
-  }, [isConfirming, pendingText, pendingDescription, toastId, onClick, hash]);
-
-  useEffect(() => {
-    if (isConfirmed && hash) {
+  const handleConfirmation = useCallback(
+    (hash: Hash, receipt: TransactionReceipt) => {
       if (handledConfirmationHashRef.current === hash) {
         return;
       }
@@ -103,21 +79,19 @@ export function useTransactionWithToast({
           />
         ),
         type: 'success',
+        onClick: () => openExplorer(hash),
         isLoading: false,
         autoClose: 5000,
-        onClick,
         closeButton: true,
       });
 
-      if (receipt && hash && chainId) {
+      if (chainId) {
         cacheUserTransactionHistoryFromReceipt({
           receipt,
           txHash: hash,
           chainId,
         });
-      }
 
-      if (receipt && hash && chainId) {
         const referralCode = getStoredReferralCode();
         if (referralCode) {
           void fetch('/api/referrals/attribute', {
@@ -137,12 +111,14 @@ export function useTransactionWithToast({
         }
       }
 
-      if (onSuccessRef.current) {
-        onSuccessRef.current();
-      }
-    }
-    if (isError || txError) {
-      const errorMessage = toUserFacingTransactionErrorMessage(txError ?? receiptError, 'Transaction failed');
+      onSuccessRef.current?.();
+    },
+    [chainId, openExplorer, successDescription, successText, toastId],
+  );
+
+  const handleError = useCallback(
+    (error: unknown) => {
+      const errorMessage = toUserFacingTransactionErrorMessage(error, 'Transaction failed');
 
       toast.update(toastId, {
         render: (
@@ -154,11 +130,65 @@ export function useTransactionWithToast({
         type: 'error',
         isLoading: false,
         autoClose: 5000,
-        onClick,
         closeButton: true,
       });
+    },
+    [errorText, toastId],
+  );
+
+  // A mutation continues after its dialog unmounts. For rebalance, let it own
+  // the receipt query and keep the hook below as a passive status observer.
+  const {
+    data: hash,
+    mutate: sendTransaction,
+    error: txError,
+    mutateAsync: sendTransactionAsync,
+  } = useSendTransaction({
+    mutation: {
+      onSuccess: (submittedHash) => {
+        if (!trackAfterClose) return;
+        const options = waitForTransactionReceiptQueryOptions(config, { hash: submittedHash, chainId, confirmations: 0 });
+        void client.fetchQuery(options).then((result) => handleConfirmation(submittedHash, result), handleError);
+      },
+    },
+  });
+
+  const {
+    data: receipt,
+    isLoading: isConfirming,
+    isSuccess: isConfirmed,
+    isError,
+    error: receiptError,
+  } = useWaitForTransactionReceipt({
+    hash,
+    chainId,
+    confirmations: 0,
+    query: { enabled: !trackAfterClose },
+  });
+
+  useEffect(() => {
+    if (isConfirming) {
+      toast.loading(
+        <TransactionToast
+          title={pendingText}
+          description={pendingDescription}
+          hash={hash}
+        />,
+        {
+          toastId,
+          onClick: () => openExplorer(hash),
+          closeButton: true,
+        },
+      );
     }
-  }, [hash, isConfirmed, isError, txError, receiptError, receipt, successText, successDescription, errorText, toastId, onClick, chainId]);
+  }, [isConfirming, pendingText, pendingDescription, toastId, openExplorer, hash]);
+
+  useEffect(() => {
+    if (txError) handleError(txError);
+    if (trackAfterClose) return;
+    if (isConfirmed && hash && receipt) handleConfirmation(hash, receipt);
+    if (isError) handleError(receiptError);
+  }, [hash, isConfirmed, isError, txError, receiptError, receipt, trackAfterClose, handleConfirmation, handleError]);
 
   return { sendTransactionAsync, sendTransaction, isConfirming, isConfirmed };
 }

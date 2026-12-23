@@ -191,6 +191,7 @@ export function useRebalanceExecution({
     errorText,
     chainId,
     onSuccess: handleTxConfirmed,
+    trackAfterClose: true,
   });
 
   const waitForPermit2State = useCallback(async () => {

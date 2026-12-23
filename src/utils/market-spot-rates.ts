@@ -1,12 +1,9 @@
 import type { Market as BlueMarket } from '@morpho-org/blue-sdk';
 import { formatUnits } from 'viem';
+import { computeAssetUsdValue, deriveAssetPriceUsd } from './assetDisplay';
 import type { Market } from './types';
 
-// The registry, position snapshots and rebalance all start from the stored
-// balances and target. Accrue once for the quote, keeping the raw simulation inputs.
-export function getMarketSpotState(market: BlueMarket) {
-  const timestamp = BigInt(Math.max(Number(market.lastUpdate), Math.floor(Date.now() / 1000)));
-  const accrued = market.accrueInterest(timestamp);
+export function getMarketBalanceState(market: BlueMarket) {
   return {
     supplyAssets: String(market.totalSupplyAssets),
     supplyShares: String(market.totalSupplyShares),
@@ -15,6 +12,16 @@ export function getMarketSpotState(market: BlueMarket) {
     liquidityAssets: String(market.liquidity),
     timestamp: Number(market.lastUpdate),
     fee: Number(formatUnits(market.fee, 18)),
+  };
+}
+
+// The registry, position snapshots and rebalance all start from the stored
+// balances and target. Accrue once for the quote, keeping the raw simulation inputs.
+export function getMarketSpotState(market: BlueMarket) {
+  const timestamp = BigInt(Math.max(Number(market.lastUpdate), Math.floor(Date.now() / 1000)));
+  const accrued = market.accrueInterest(timestamp);
+  return {
+    ...getMarketBalanceState(market),
     rateAtTarget: String(market.rateAtTarget),
     projectedRateAtTarget: accrued.rateAtTarget?.toString(),
     utilization: Number(formatUnits(accrued.utilization, 18)),
@@ -22,6 +29,33 @@ export function getMarketSpotState(market: BlueMarket) {
     borrowApy: accrued.getBorrowApy(timestamp),
     apyAtTarget: accrued.apyAtTarget ?? 0,
     ratesAsOf: Number(timestamp),
+  };
+}
+
+// A cached USD total belongs to the previous token amount. Keep the unit
+// price and revalue all three loan-side amounts, or let price enrichment fill them.
+export function applyLiveMarketQuote(
+  market: Market,
+  quote: ReturnType<typeof getMarketBalanceState> | ReturnType<typeof getMarketSpotState>,
+): Market {
+  const {
+    state,
+    loanAsset: { decimals },
+  } = market;
+  const price =
+    deriveAssetPriceUsd(state.supplyAssets, state.supplyAssetsUsd, decimals) ??
+    deriveAssetPriceUsd(state.borrowAssets, state.borrowAssetsUsd, decimals) ??
+    deriveAssetPriceUsd(state.liquidityAssets, state.liquidityAssetsUsd, decimals);
+  return {
+    ...market,
+    hasUSDPrice: market.hasUSDPrice && price != null,
+    state: {
+      ...state,
+      ...quote,
+      supplyAssetsUsd: computeAssetUsdValue(BigInt(quote.supplyAssets), decimals, price) ?? 0,
+      borrowAssetsUsd: computeAssetUsdValue(BigInt(quote.borrowAssets), decimals, price) ?? 0,
+      liquidityAssetsUsd: computeAssetUsdValue(BigInt(quote.liquidityAssets), decimals, price) ?? 0,
+    },
   };
 }
 

@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fetchMarketBalances, getLiveMarketQuote } from '@/data-sources/rpc/market';
 import { useCustomRpc } from '@/stores/useCustomRpc';
-import { isNewerMarketState } from '@/utils/market-spot-rates';
+import { applyLiveMarketQuote, isNewerMarketState } from '@/utils/market-spot-rates';
 import { getAnalyticsClient } from '@/utils/rpc';
 import type { Market } from '@/utils/types';
 
@@ -56,8 +56,9 @@ export function useFreshMarketsState(markets: Market[], enabled = true) {
     if (!enabled || !data) return markets;
     return markets.map((market) => {
       const live = data.quotes.get(market.uniqueKey.toLowerCase());
-      if (!live || market.morphoBlue.chain.id !== chainId || isNewerMarketState(market.state, live)) return market;
-      return { ...market, state: { ...market.state, ...live } };
+      if (!live || market.morphoBlue.chain.id !== chainId) return market;
+      if ('ratesAsOf' in live && isNewerMarketState(market.state, live)) return market;
+      return applyLiveMarketQuote(market, live);
     });
   }, [markets, data, enabled, chainId]);
 

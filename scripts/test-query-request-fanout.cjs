@@ -1200,6 +1200,47 @@ test('a cached portfolio uses a newer list quote for the same chain without read
   assert.equal(request.mock.callCount(), 0);
 });
 
+test('rebalance confirmation runs once even without a mounted receipt observer', async (t) => {
+  const { WagmiProvider, createConfig } = require('wagmi');
+  const { createClient, custom } = require('viem');
+  const { mainnet } = require('viem/chains');
+  const { useTransactionWithToast } = require('../src/hooks/useTransactionWithToast');
+  const receipt = Promise.withResolvers();
+  const wait = t.mock.fn(() => receipt.promise);
+  const confirmed = t.mock.fn();
+  const config = createConfig({
+    chains: [mainnet],
+    ssr: true,
+    client: ({ chain }) =>
+      createClient({
+        chain,
+        transport: custom({ request: () => assert.fail('Unexpected network request') }),
+      }).extend(() => ({ sendTransaction: async () => id, waitForTransactionReceipt: wait })),
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  t.after(() => client.clear());
+  let submit;
+  function Probe() {
+    submit = useTransactionWithToast({
+      toastId: 'rebalance',
+      chainId: 1,
+      trackAfterClose: true,
+      onSuccess: confirmed,
+    }).sendTransactionAsync;
+    return null;
+  }
+  // The server render supplies a mutation but never mounts a receipt effect.
+  renderToString(
+    React.createElement(WagmiProvider, { config }, React.createElement(QueryClientProvider, { client }, React.createElement(Probe))),
+  );
+  await submit({ account: { type: 'local', address: userAddress }, chainId: 1, to: userAddress });
+  assert.equal(wait.mock.callCount(), 1);
+  assert.equal(confirmed.mock.callCount(), 0);
+  receipt.resolve({ transactionHash: id, status: 'success', logs: [] });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(confirmed.mock.callCount(), 1);
+});
+
 test('manual rebalance and its picker share paired quotes, keep good rows on failure and recover together', async (t) => {
   const { MarketParams, Market, addresses } = require('@morpho-org/blue-sdk');
   const { useFreshMarketsState } = require('../src/hooks/useFreshMarketsState');
@@ -1225,7 +1266,19 @@ test('manual rebalance and its picker share paired quotes, keep good rows on fai
     irmAddress: p.irm,
     lltv: String(p.lltv),
     oracleAddress: p.oracle,
-    state: { supplyApy: 0.01, utilization: 0.4, dailySupplyApy: 0.06 },
+    hasUSDPrice: true,
+    state: {
+      supplyApy: 0.01,
+      utilization: 0.4,
+      dailySupplyApy: 0.06,
+      supplyAssets: '500000',
+      borrowAssets: '200000',
+      liquidityAssets: '300000',
+      supplyAssetsUsd: 1,
+      borrowAssetsUsd: 0.4,
+      liquidityAssetsUsd: 0.6,
+      collateralAssetsUsd: 42,
+    },
   }));
   let totalBorrowAssets = 970000n;
   let failure = 'none';
@@ -1288,6 +1341,12 @@ test('manual rebalance and its picker share paired quotes, keep good rows on fai
   assert.equal(live.state.utilization, Number(accrued.utilization) / 1e18);
   assert.equal(live.state.dailySupplyApy, 0.06);
   assert.equal(live.state.liquidityAssets, '30000');
+  // Revalue all loan-side totals at the same $2 unit price without repricing collateral.
+  assert.equal(live.state.supplyAssetsUsd, 2);
+  assert.equal(live.state.borrowAssetsUsd, 1.94);
+  assert.equal(live.state.liquidityAssetsUsd, 0.06);
+  assert.equal(live.state.collateralAssetsUsd, 42);
+  assert.equal(markets[0].state.supplyAssetsUsd, 1);
   const after = accrued.supply(10000n, 0n).market;
   const preview = previewMarketState(live, 10000n);
   assert.equal(preview.supplyApy, after.getSupplyApy(now));
@@ -1311,6 +1370,54 @@ test('manual rebalance and its picker share paired quotes, keep good rows on fai
   assert.equal(request.mock.callCount(), 4);
 });
 
+test('a non-adaptive picker refreshes balances without manufacturing an adaptive rate or flagging an outage', async (t) => {
+  const { MarketParams } = require('@morpho-org/blue-sdk');
+  const { useFreshMarketsState } = require('../src/hooks/useFreshMarketsState');
+  const { encodeFunctionResult, multicall3Abi } = require('viem');
+  const abi = require('../src/abis/morpho').default;
+  const params = new MarketParams({
+    loanToken: userAddress,
+    collateralToken: userAddress,
+    oracle: userAddress,
+    irm: userAddress,
+    lltv: 1n,
+  });
+  const market = {
+    ...marketHints[0].market,
+    uniqueKey: params.id,
+    lltv: '1',
+    oracleAddress: params.oracle,
+    state: { supplyAssets: '100', supplyApy: 0.05, borrowApy: 0.08, ratesAsOf: 100, rateAtTarget: '12' },
+  };
+  t.mock.method(globalThis, 'fetch', async (_, init) => {
+    const { id: requestId } = JSON.parse(init.body);
+    const returnData = encodeFunctionResult({ abi, functionName: 'market', result: [200n, 2000n, 120n, 1200n, 104n, 0n] });
+    const result = encodeFunctionResult({
+      abi: multicall3Abi,
+      functionName: 'aggregate3',
+      result: [
+        { success: true, returnData },
+        { success: false, returnData: '0x' },
+      ],
+    });
+    return Response.json({ jsonrpc: '2.0', id: requestId, result });
+  });
+  const { render, query } = observe(t, () => useFreshMarketsState([market]));
+  render();
+  await query('fresh-markets-state').fetch();
+  const {
+    markets: [fresh],
+    stale,
+  } = render();
+  assert.equal(stale, false);
+  assert.equal(fresh.state.supplyAssets, '200');
+  assert.equal(fresh.state.borrowAssets, '120');
+  assert.equal(fresh.state.liquidityAssets, '80');
+  assert.equal(fresh.state.supplyApy, 0.05);
+  assert.equal(fresh.state.borrowApy, 0.08);
+  assert.equal(fresh.state.rateAtTarget, '12');
+  assert.equal(fresh.state.ratesAsOf, 100);
+});
 test('the 101st live market starts a new multicall without splitting the balance and rate pair', async (t) => {
   const { fetchMarketBalances } = require('../src/data-sources/rpc/market');
   const { getAnalyticsClient } = require('../src/utils/rpc');
