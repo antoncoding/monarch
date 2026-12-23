@@ -1019,6 +1019,11 @@ test('reuses the newer same-market spot quote without moving balances, metadata,
   assert.equal(table.state.liquidityAssets, '11');
   assert.equal(table.state.borrowApy, 0.03);
   assert.equal(table.state.dailySupplyApy, 0.1);
+  // A just-confirmed move can be observed in the same second as a projection
+  // from a lagging indexer. Prefer the snapshot with the later on-chain update.
+  const sameSecond = { ...indexed, state: { ...indexed.state, ratesAsOf: current.state.ratesAsOf } };
+  assert.equal(applyNewerMarketRow(sameSecond, current).state.borrowAssets, '4');
+  assert.equal(applyNewerMarketRow(current, sameSecond), current);
   assert.equal(applyNewerMarketRow(indexed, lagging), indexed);
   assert.equal(applyNewerMarketRow(indexed, { ...current, morphoBlue: { chain: { id: 8453 } } }), indexed);
   const morphoQuote = { ...old, state: { ...old.state, timestamp: 25, ratesAsOf: 25 } };

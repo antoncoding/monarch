@@ -143,8 +143,7 @@ export default function PositionDetailContent({ chainId, loanAssetAddress, userA
             allPositions={allPositions}
             loanAssetAddress={loanAssetAddress}
             loanAssetSymbol={loanAssetSymbol}
-            onRefetch={handleRefetch}
-            isRefetching={isRefetching}
+            onRefetch={refetch}
             isLoading={isLoading}
             isEarningsLoading={isEarningsLoading}
             periodLabel={periodLabel}

@@ -1,5 +1,8 @@
 import { useState, useMemo, useCallback, useEffect, useRef, type ReactNode } from 'react';
-import { CheckIcon } from '@radix-ui/react-icons';
+import { useQueryClient } from '@tanstack/react-query';
+import { MarketQuoteNotice } from '@/components/shared/market-quote-notice';
+import { useFreshMarketsState } from '@/hooks/useFreshMarketsState';
+import { useApiResponseCache } from '@/stores/useApiResponseCache';
 import { RefetchIcon } from '@/components/ui/refetch-icon';
 import { parseUnits, formatUnits } from 'viem';
 import { Button } from '@/components/ui/button';
@@ -44,8 +47,7 @@ type RebalanceModalProps = {
   groupedPosition: GroupedPosition;
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
-  refetch: (onSuccess?: () => void) => void;
-  isRefetching: boolean;
+  refetch: () => Promise<void>;
 };
 
 type RebalanceMode = RebalanceDefaultMode;
@@ -168,7 +170,7 @@ function getSmartConstraintWarning(plan: SmartRebalancePlan | null): { title: st
   };
 }
 
-export function RebalanceModal({ groupedPosition, isOpen, onOpenChange, refetch, isRefetching }: RebalanceModalProps) {
+export function RebalanceModal({ groupedPosition, isOpen, onOpenChange, refetch }: RebalanceModalProps) {
   const [mode, setMode] = useState<RebalanceMode>('smart');
 
   const [selectedFromMarketUniqueKey, setSelectedFromMarketUniqueKey] = useState('');
@@ -183,11 +185,9 @@ export function RebalanceModal({ groupedPosition, isOpen, onOpenChange, refetch,
   const [isSmartCalculating, setIsSmartCalculating] = useState(false);
   const [smartCalculationError, setSmartCalculationError] = useState<string | null>(null);
   const [isManualRefreshing, setIsManualRefreshing] = useState(false);
-  const [isRefreshSynced, setIsRefreshSynced] = useState(false);
 
   const calcIdRef = useRef(0);
   const wasOpenRef = useRef(false);
-  const syncIndicatorTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const smartPlannerEligibleMarketsRef = useRef<Market[]>([]);
 
   const toast = useStyledToast();
@@ -195,20 +195,47 @@ export function RebalanceModal({ groupedPosition, isOpen, onOpenChange, refetch,
   const { short: rateLabel } = useRateLabel();
   const { open: openModal, close: closeModal } = useModalStore();
 
+  const client = useQueryClient();
   const { markets } = useProcessedMarkets();
+  const { chainId, loanAssetAddress } = groupedPosition;
+  const candidates = useMemo(
+    () =>
+      markets.filter(
+        (market) => market.morphoBlue.chain.id === chainId && market.loanAsset.address.toLowerCase() === loanAssetAddress.toLowerCase(),
+      ),
+    [markets, chainId, loanAssetAddress],
+  );
+  const manual = isOpen && mode === 'manual';
+  const { markets: eligibleMarkets, quotes, stale, refetch: refreshQuotes, isFetching } = useFreshMarketsState(candidates, manual);
+  const handleTxSuccess = useCallback(() => {
+    // Submission precedes confirmation. Only now can a new read include the move.
+    void client.invalidateQueries({ queryKey: ['fresh-markets-state', chainId] });
+    void refetch();
+  }, [chainId, client, refetch]);
+
   const {
     rebalanceActions,
     addRebalanceAction,
     removeRebalanceAction,
     executeRebalance,
     isProcessing: isManualProcessing,
-  } = useRebalance(groupedPosition);
+  } = useRebalance(groupedPosition, handleTxSuccess);
 
-  const handleSmartTxSuccess = useCallback(() => {
-    refetch(() => {
-      toast.info('Data refreshed', 'Position data updated after smart rebalance.');
+  // Publish just the held and chosen markets to Positions and detail. A picker
+  // may contain hundreds of rows, which would evict the user's entire cache.
+  useEffect(() => {
+    if (!manual || !quotes) return;
+    const keys = new Set(
+      groupedPosition.markets.filter(({ state }) => BigInt(state.supplyShares) > 0n).map(({ market }) => market.uniqueKey.toLowerCase()),
+    );
+    keys.add(selectedToMarketUniqueKey.toLowerCase());
+    for (const action of rebalanceActions) keys.add(action.toMarket.uniqueKey.toLowerCase());
+    const active = eligibleMarkets.filter((market) => {
+      const key = market.uniqueKey.toLowerCase();
+      return keys.has(key) && quotes.has(key);
     });
-  }, [refetch, toast]);
+    useApiResponseCache.getState().setMarketDetails(active);
+  }, [eligibleMarkets, groupedPosition.markets, manual, quotes, rebalanceActions, selectedToMarketUniqueKey]);
 
   const {
     executeSmartRebalance,
@@ -219,13 +246,7 @@ export function RebalanceModal({ groupedPosition, isOpen, onOpenChange, refetch,
     isFeeCapped: smartFeeIsCapped,
     isFeeReady: isSmartFeeReady,
     estimatedDailyEarningsUsd,
-  } = useSmartRebalance(groupedPosition, smartPlan, handleSmartTxSuccess);
-
-  const eligibleMarkets = useMemo(() => {
-    return markets.filter(
-      (market) => market.loanAsset.address === groupedPosition.loanAssetAddress && market.morphoBlue.chain.id === groupedPosition.chainId,
-    );
-  }, [markets, groupedPosition.loanAssetAddress, groupedPosition.chainId]);
+  } = useSmartRebalance(groupedPosition, smartPlan, handleTxSuccess);
 
   const smartPlannerEligibleMarketsSignature = useMemo(
     () => eligibleMarkets.map(getSmartPlannerMarketSignature).sort().join('|'),
@@ -266,14 +287,6 @@ export function RebalanceModal({ groupedPosition, isOpen, onOpenChange, refetch,
     setSmartPlan(null);
     setSmartCalculationError(null);
   }, [groupedPosition.markets, isOpen, rebalanceDefaultMode]);
-
-  useEffect(() => {
-    return () => {
-      if (syncIndicatorTimeoutRef.current) {
-        clearTimeout(syncIndicatorTimeoutRef.current);
-      }
-    };
-  }, []);
 
   useEffect(() => {
     if (!isOpen || mode !== 'smart') return;
@@ -686,13 +699,9 @@ export function RebalanceModal({ groupedPosition, isOpen, onOpenChange, refetch,
   const getPendingDelta = useCallback(
     (marketUniqueKey: string): bigint => {
       return rebalanceActions.reduce((acc: bigint, action: RebalanceAction) => {
-        if (action.fromMarket.uniqueKey === marketUniqueKey) {
-          return acc - BigInt(action.amount);
-        }
-        if (action.toMarket.uniqueKey === marketUniqueKey) {
-          return acc + BigInt(action.amount);
-        }
-        return acc;
+        const withdrawn = action.fromMarket.uniqueKey === marketUniqueKey ? action.amount : 0n;
+        const supplied = action.toMarket.uniqueKey === marketUniqueKey ? action.amount : 0n;
+        return acc + supplied - withdrawn;
       }, 0n);
     },
     [rebalanceActions],
@@ -814,49 +823,21 @@ export function RebalanceModal({ groupedPosition, isOpen, onOpenChange, refetch,
     validateInputs,
   ]);
 
-  const handleExecuteManualRebalance = useCallback(() => {
-    void (async () => {
-      const ok = await executeRebalance();
-      if (ok) {
-        refetch(() => {
-          toast.info('Data refreshed', 'Position data updated after rebalance.');
-        });
-      }
-    })();
-  }, [executeRebalance, refetch, toast]);
-
   const handleExecuteSmartRebalance = useCallback(() => {
     if (!smartCanExecute) return;
     void executeSmartRebalance(smartSummaryItems);
   }, [executeSmartRebalance, smartCanExecute, smartSummaryItems]);
 
-  const refreshActionLoading = isManualRefreshing || isRefetching;
+  const refreshActionLoading = isManualRefreshing || (manual && isFetching);
 
-  const handleManualRefresh = useCallback(() => {
-    if (refreshActionLoading) return;
-
-    setIsRefreshSynced(false);
+  const handleManualRefresh = useCallback(async () => {
     setIsManualRefreshing(true);
-
-    void Promise.resolve(
-      refetch(() => {
-        if (syncIndicatorTimeoutRef.current) {
-          clearTimeout(syncIndicatorTimeoutRef.current);
-        }
-
-        setIsRefreshSynced(true);
-        syncIndicatorTimeoutRef.current = setTimeout(() => {
-          setIsRefreshSynced(false);
-        }, 1500);
-
-        toast.info('Synced', 'Position data updated', {
-          icon: <span>✓</span>,
-        });
-      }),
-    ).finally(() => {
+    try {
+      await Promise.all([refetch(), manual && candidates.length && refreshQuotes({ cancelRefetch: false })]);
+    } finally {
       setIsManualRefreshing(false);
-    });
-  }, [refetch, refreshActionLoading, toast]);
+    }
+  }, [refetch, manual, candidates.length, refreshQuotes]);
 
   const smartPreviewRows = useMemo<PreviewRow[]>(() => {
     const rows: PreviewRow[] = [
@@ -975,7 +956,7 @@ export function RebalanceModal({ groupedPosition, isOpen, onOpenChange, refetch,
         }
         description={
           mode === 'manual'
-            ? `Move ${groupedPosition.loanAssetSymbol} between markets with explicit actions.`
+            ? `Current ${rateLabel} → estimated ${rateLabel} after all moves. Rates refresh every 30 seconds.`
             : `Auto-compute an optimal ${groupedPosition.loanAssetSymbol} allocation for better yield.`
         }
         mainIcon={
@@ -989,10 +970,10 @@ export function RebalanceModal({ groupedPosition, isOpen, onOpenChange, refetch,
         }
         onClose={() => onOpenChange(false)}
         auxiliaryAction={{
-          icon: isRefreshSynced ? <CheckIcon className="h-3 w-3 text-green-500" /> : <RefetchIcon isLoading={refreshActionLoading} />,
+          icon: <RefetchIcon isLoading={refreshActionLoading} />,
           onClick: () => {
             if (!refreshActionLoading) {
-              handleManualRefresh();
+              void handleManualRefresh();
             }
           },
           ariaLabel: 'Refresh position data',
@@ -1002,15 +983,17 @@ export function RebalanceModal({ groupedPosition, isOpen, onOpenChange, refetch,
       <ModalBody className="gap-4">
         {mode === 'manual' ? (
           <>
+            <MarketQuoteNotice retry={stale ? () => void refreshQuotes({ cancelRefetch: false }) : undefined} />
             <div>
               <p className="mb-2 font-monospace text-[11px] uppercase tracking-[0.12em] text-secondary">From Markets</p>
               <FromMarketsTable
                 positions={groupedPosition.markets
                   .filter((position) => BigInt(position.state.supplyShares) > 0n)
-                  .map((market) => ({
-                    ...market,
-                    pendingDelta: getPendingDelta(market.market.uniqueKey),
-                  }))}
+                  .map((position) => {
+                    const key = position.market.uniqueKey;
+                    const live = quotes?.has(key.toLowerCase()) && marketByKey.get(key);
+                    return { ...position, market: live || position.market, pendingDelta: getPendingDelta(key) };
+                  })}
                 selectedMarketUniqueKey={selectedFromMarketUniqueKey}
                 onSelectMarket={setSelectedFromMarketUniqueKey}
                 onSelectMax={handleMaxSelect}
@@ -1021,15 +1004,12 @@ export function RebalanceModal({ groupedPosition, isOpen, onOpenChange, refetch,
               <p className="mb-2 font-monospace text-[11px] uppercase tracking-[0.12em] text-secondary">Add Action</p>
               <RebalanceActionInput
                 amount={amount}
+                pendingDelta={getPendingDelta(selectedToMarketUniqueKey)}
                 setAmount={setAmount}
                 selectedFromMarketUniqueKey={selectedFromMarketUniqueKey}
                 selectedToMarketUniqueKey={selectedToMarketUniqueKey}
                 groupedPosition={groupedPosition}
                 eligibleMarkets={eligibleMarkets}
-                token={{
-                  address: groupedPosition.loanAssetAddress,
-                  chainId: groupedPosition.chainId,
-                }}
                 onAddAction={handleAddAction}
                 onToMarketClick={() =>
                   openModal('rebalanceMarketSelection', {
@@ -1050,6 +1030,7 @@ export function RebalanceModal({ groupedPosition, isOpen, onOpenChange, refetch,
 
             <RebalanceCart
               rebalanceActions={rebalanceActions}
+              getPendingDelta={getPendingDelta}
               groupedPosition={groupedPosition}
               eligibleMarkets={eligibleMarkets}
               removeRebalanceAction={removeRebalanceAction}
@@ -1240,7 +1221,7 @@ export function RebalanceModal({ groupedPosition, isOpen, onOpenChange, refetch,
         {mode === 'manual' ? (
           <ExecuteTransactionButton
             targetChainId={groupedPosition.chainId}
-            onClick={handleExecuteManualRebalance}
+            onClick={() => void executeRebalance()}
             disabled={rebalanceActions.length === 0}
             isLoading={isManualProcessing}
             variant="primary"

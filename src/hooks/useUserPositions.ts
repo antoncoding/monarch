@@ -1,15 +1,16 @@
 import { useCallback, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Address } from 'viem';
+import { getLiveMarketQuote } from '@/data-sources/rpc/market';
 import { supportsMorphoApi } from '@/config/dataSources';
 import { fetchMonarchUserPositionMarketsForNetworks } from '@/data-sources/monarch-api';
 import { fetchMorphoUserPositionMarketsForNetworks } from '@/data-sources/morpho-api/positions';
 import { isMarketRegistryEntryAllowed } from '@/utils/markets';
 import { getMarketIdentityKey } from '@/utils/market-identity';
-import { applyNewerMarketRates } from '@/utils/market-spot-rates';
+import { applyLiveMarketQuote, applyNewerMarketRates, applyNewerMarketRow } from '@/utils/market-spot-rates';
 import { getMarketDetailCacheKey } from '@/utils/marketDetailCacheKey';
 import { ALL_SUPPORTED_NETWORKS, type SupportedNetworks } from '@/utils/networks';
-import { FAILURE_COOLDOWN_MS, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
+import { canRefreshPages, FAILURE_COOLDOWN_MS, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { fetchLatestPositionSnapshotsWithOraclePrices, type PositionSnapshot, type PositionMarketOracleInput } from '@/utils/positions';
 import { getAnalyticsClient } from '@/utils/rpc';
 import type { Market, MarketPosition, SupplyPositionHistory } from '@/utils/types';
@@ -199,7 +200,7 @@ const useUserPositions = (
   const { customBlacklistedMarkets, showBlacklistedPositions } = useBlacklistedMarkets();
   const chainIdsSignature = chainIds?.join(',') ?? 'all';
   const cachedMarketDetailsByKey = useApiResponseCache((state) => state.marketDetailsByKey);
-  const setCachedMarketDetail = useApiResponseCache((state) => state.setMarketDetail);
+  const setCachedMarketDetails = useApiResponseCache((state) => state.setMarketDetails);
   const blacklistedPositionMarketKeys = useMemo(() => getBlacklistedMarketKeys(customBlacklistedMarkets), [customBlacklistedMarkets]);
   // Visibility is a local preference. Hydration or edits must not restart
   // discovery, including its REST and transaction-history fallbacks.
@@ -366,7 +367,6 @@ const useUserPositions = (
         signal.throwIfAborted();
         for (const [key, market] of fetchedMarkets) {
           marketDataMap.set(key, market);
-          setCachedMarketDetail(getMarketDetailCacheKey(market.morphoBlue.chain.id, market.uniqueKey), market);
         }
       }
 
@@ -381,14 +381,20 @@ const useUserPositions = (
             marketUniqueKey: marketInfo.marketUniqueKey,
             oracleAddress: marketDataMap.get(getMarketIdentityKey(marketInfo.chainId, marketInfo.marketUniqueKey))?.oracleAddress ?? null,
           }));
-          const { snapshots, oraclePrices } = await fetchLatestPositionSnapshotsWithOraclePrices(
+          const { snapshots, oraclePrices, marketBalances } = await fetchLatestPositionSnapshotsWithOraclePrices(
             marketInputs,
             user as Address,
             chainId,
             publicClient,
           );
 
-          // Merge into allSnapshots
+          marketBalances.forEach((balances, marketId) => {
+            const key = getMarketIdentityKey(chainId, marketId);
+            const market = marketDataMap.get(key);
+            const live = market && getLiveMarketQuote(market, balances);
+            if (market && live) marketDataMap.set(key, applyLiveMarketQuote(market, live));
+          });
+
           snapshots.forEach((snapshot, marketId) => {
             allSnapshots.set(getMarketIdentityKey(chainId, marketId), snapshot);
           });
@@ -434,6 +440,8 @@ const useUserPositions = (
         throw new Error('Could not load position balances and market details');
       }
 
+      setCachedMarketDetails(validPositions.map(({ market }) => market));
+
       // Update market cache
       const marketsToCache = validPositions
         .filter((position) => position.market?.uniqueKey && position.market?.morphoBlue?.chain?.id)
@@ -461,6 +469,7 @@ const useUserPositions = (
 
       return previousData;
     },
+    refetchOnWindowFocus: showEmpty && canRefreshPages,
     staleTime: 30_000,
     gcTime: 5 * 60 * 1000,
   });
@@ -491,7 +500,7 @@ const useUserPositions = (
     const quotes = new Map<string, Market>();
     for (const { market } of positions) {
       const key = getMarketDetailCacheKey(market.morphoBlue.chain.id, market.uniqueKey);
-      quotes.set(key, applyNewerMarketRates(market, cachedMarketDetailsByKey[key]?.data));
+      quotes.set(key, applyNewerMarketRow(market, cachedMarketDetailsByKey[key]?.data));
     }
     for (const [, registry] of queryClient.getQueriesData<{ markets: Market[] }>({ queryKey: ['markets'] })) {
       for (const market of registry?.markets ?? []) {

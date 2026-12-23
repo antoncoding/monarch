@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { clearPersistedApiResponses, type CachedApiResponse } from '@/utils/persistedApiResponseCache';
+import { isNewerMarketState } from '@/utils/market-spot-rates';
+import { getMarketDetailCacheKey } from '@/utils/marketDetailCacheKey';
 import type { Market } from '@/utils/types';
 
 type ApiResponseCacheState = {
@@ -10,7 +12,7 @@ type ApiResponseCacheState = {
 type ApiResponseCacheActions = {
   clearCache: () => void;
   removeMarketDetail: (key: string) => void;
-  setMarketDetail: (key: string, data: Market) => void;
+  setMarketDetails: (markets: Market[]) => void;
 };
 
 type ApiResponseCacheStore = ApiResponseCacheState & ApiResponseCacheActions;
@@ -29,7 +31,7 @@ const trimCacheEntries = <T>(entries: Record<string, CachedApiResponse<T>>, maxE
 
 export const useApiResponseCache = create<ApiResponseCacheStore>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       ...DEFAULT_STATE,
 
       clearCache: () => {
@@ -42,16 +44,20 @@ export const useApiResponseCache = create<ApiResponseCacheStore>()(
           delete marketDetailsByKey[key];
           return { marketDetailsByKey };
         }),
-      setMarketDetail: (key, data) =>
-        set((state) => ({
-          marketDetailsByKey: trimCacheEntries(
-            {
-              ...state.marketDetailsByKey,
-              [key]: { data, updatedAt: Date.now() },
-            },
-            MAX_MARKET_DETAILS_CACHE_ENTRIES,
-          ),
-        })),
+      setMarketDetails: (markets) => {
+        const entries = { ...get().marketDetailsByKey };
+        const updatedAt = Date.now();
+        let changed = false;
+        // Don't keep reinserting rows that the same batch would immediately evict.
+        for (const data of markets.slice(0, MAX_MARKET_DETAILS_CACHE_ENTRIES)) {
+          const key = getMarketDetailCacheKey(data.morphoBlue.chain.id, data.uniqueKey);
+          const previous = entries[key]?.data;
+          if (previous && !isNewerMarketState(data.state, previous.state)) continue;
+          changed = true;
+          entries[key] = { data, updatedAt };
+        }
+        if (changed) set({ marketDetailsByKey: trimCacheEntries(entries, MAX_MARKET_DETAILS_CACHE_ENTRIES) });
+      },
     }),
     {
       name: 'monarch_store_apiResponseCache',

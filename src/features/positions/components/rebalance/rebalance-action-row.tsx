@@ -8,7 +8,7 @@ import { useRateLabel } from '@/hooks/useRateLabel';
 import { formatReadable } from '@/utils/balance';
 import { previewMarketState } from '@/utils/morpho';
 import type { GroupedPosition, Market } from '@/utils/types';
-import { ApyPreview } from '../preview/apy-preview';
+import { APYCell } from '@/features/markets/components/apy-breakdown-tooltip';
 import { UtilizationPreview } from '../preview/utilization-preview';
 
 type RebalanceActionRowMode = 'input' | 'display';
@@ -22,6 +22,7 @@ type RebalanceActionRowProps = {
 
   // Amount (string for input mode, bigint for display mode)
   amount: string | bigint;
+  pendingDelta: bigint;
 
   // Common
   groupedPosition: GroupedPosition;
@@ -47,6 +48,7 @@ export function RebalanceActionRow({
   fromMarket,
   toMarket,
   amount,
+  pendingDelta,
   groupedPosition,
   onAmountChange,
   onToMarketClick,
@@ -59,21 +61,16 @@ export function RebalanceActionRow({
 
   // Calculate preview state for the "to" market
   const previewState = useMemo(() => {
-    if (!toMarket || !amount) {
-      return null;
-    }
+    if (!toMarket) return null;
     try {
-      const amountBigInt = typeof amount === 'string' ? parseUnits(amount, groupedPosition.loanAssetDecimals) : amount;
-
-      if (amountBigInt <= 0n) {
-        return null;
-      }
-
-      return previewMarketState(toMarket, amountBigInt, undefined);
+      // Cart amounts already contribute to the net change for this market.
+      const draft = typeof amount === 'string' && amount ? parseUnits(amount, groupedPosition.loanAssetDecimals) : 0n;
+      const delta = pendingDelta + draft;
+      return delta === 0n ? null : previewMarketState(toMarket, delta);
     } catch {
       return null;
     }
-  }, [toMarket, amount, groupedPosition.loanAssetDecimals]);
+  }, [toMarket, amount, pendingDelta, groupedPosition.loanAssetDecimals]);
 
   // Format amount for display
   const rawAmount = typeof amount === 'string' ? amount : formatUnits(amount, groupedPosition.loanAssetDecimals);
@@ -164,9 +161,10 @@ export function RebalanceActionRow({
         <div className="flex items-center gap-1.5">
           <span className="text-[10px] uppercase tracking-wide text-secondary whitespace-nowrap">{rateLabel}</span>
           {toMarket ? (
-            <ApyPreview
-              currentApy={toMarket.state.supplyApy}
-              previewApy={previewState?.supplyApy ?? null}
+            <APYCell
+              market={toMarket}
+              previewApy={previewState?.supplyApy}
+              valueClassName="text-sm text-foreground"
             />
           ) : (
             <span className="inline-block min-w-[60px] whitespace-nowrap text-right text-sm text-foreground">--</span>

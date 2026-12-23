@@ -1,108 +1,66 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { usePublicClient } from 'wagmi';
-import { fetchMarketsSnapshots } from '@/utils/positions';
-import type { SupportedNetworks } from '@/utils/networks';
+import { fetchMarketBalances, getLiveMarketQuote } from '@/data-sources/rpc/market';
+import { useCustomRpc } from '@/stores/useCustomRpc';
+import { applyLiveMarketQuote, isNewerMarketState } from '@/utils/market-spot-rates';
+import { getAnalyticsClient } from '@/utils/rpc';
 import type { Market } from '@/utils/types';
 
-const REFRESH_INTERVAL = 15_000; // 15 seconds
+const REFRESH_INTERVAL = 30_000;
+type Quotes = Map<string, NonNullable<ReturnType<typeof getLiveMarketQuote>>>;
 
-/**
- * Hook to fetch fresh market states using multicall.
- * Works efficiently for both single and multiple markets.
- *
- * @param markets - Array of market objects with potentially stale state
- * @param chainId - Optional chain ID (derived from first market if not provided)
- * @param options - Configuration options
- * @returns Array of markets with fresh state, loading state, and refetch function
- */
-export const useFreshMarketsState = (
-  markets: Market[] | undefined,
-  chainId?: SupportedNetworks,
-  options: {
-    /** Whether to enable periodic refresh while mounted */
-    enableRefresh?: boolean;
-    /** Refresh interval in ms (default: 15000) */
-    refreshInterval?: number;
-  } = {},
-) => {
-  const { enableRefresh = true, refreshInterval = REFRESH_INTERVAL } = options;
-
-  // Derive chainId from first market if not provided
-  const effectiveChainId = chainId ?? (markets?.[0]?.morphoBlue.chain.id as SupportedNetworks | undefined);
-
-  const publicClient = usePublicClient({ chainId: effectiveChainId });
-
-  // Create stable query key from market unique keys
-  const marketKeys = useMemo(
+// A same-loan picker and its parent share the batch even if they sort the rows
+// differently. Keep the query independent of selection, prices and metadata.
+export function useFreshMarketsState(markets: Market[], enabled = true) {
+  const chainId = markets[0]?.morphoBlue.chain.id;
+  const rpcUrl = useCustomRpc((state) => state.customRpcUrls[chainId]);
+  const byId = useMemo(
     () =>
-      markets
-        ?.map((m) => m.uniqueKey)
-        .sort()
-        .join(',') ?? '',
-    [markets],
+      new Map(markets.filter((market) => market.morphoBlue.chain.id === chainId).map((market) => [market.uniqueKey.toLowerCase(), market])),
+    [markets, chainId],
   );
+  const ids = useMemo(() => [...byId.keys()].sort(), [byId]);
 
-  const queryKey = ['fresh-markets-state', effectiveChainId, marketKeys];
-
-  const {
-    data: snapshots,
-    isLoading,
-    error,
-    refetch,
-  } = useQuery({
-    queryKey,
-    queryFn: async () => {
-      if (!markets || markets.length === 0 || !effectiveChainId || !publicClient) {
-        return null;
+  const { data, error, refetch, isFetching } = useQuery({
+    queryKey: ['fresh-markets-state', chainId, rpcUrl, ids],
+    queryFn: async ({ signal, client, queryKey }) => {
+      const rpc = getAnalyticsClient(chainId, rpcUrl, signal);
+      const balances = await fetchMarketBalances(ids, chainId, rpc, undefined, true);
+      signal.throwIfAborted();
+      const previous = client.getQueryData<{ quotes: Quotes }>(queryKey);
+      const quotes = new Map(previous?.quotes);
+      let updated = 0;
+      for (const [i, id] of ids.entries()) {
+        const market = byId.get(id);
+        const totals = balances[i];
+        if (!market || !totals) continue;
+        const live = getLiveMarketQuote(market, totals);
+        if (!live || live.timestamp < (quotes.get(id)?.timestamp ?? 0)) continue;
+        quotes.set(id, live);
+        updated++;
       }
-
-      const snapshotsMap = await fetchMarketsSnapshots(
-        markets.map((market) => market.uniqueKey),
-        effectiveChainId,
-        publicClient,
-      );
-
-      return snapshotsMap;
+      if (!updated) throw new Error('Market quotes unavailable');
+      return { quotes, incomplete: updated < ids.length };
     },
-    enabled: !!markets && markets.length > 0 && !!effectiveChainId && !!publicClient,
-    staleTime: 0, // Always fetch fresh when requested
-    gcTime: 20_000, // Keep in cache for 20 seconds
-    refetchInterval: enableRefresh ? refreshInterval : false,
-    // Use React Query's scheduler so hidden tabs do not keep polling RPC snapshots.
+    enabled: enabled && !!ids.length,
+    staleTime: REFRESH_INTERVAL,
+    gcTime: 5 * 60_000,
+    retry: false,
+    retryOnMount: false,
+    refetchInterval: REFRESH_INTERVAL,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: true,
   });
 
-  // Merge fresh state with market data
   const freshMarkets = useMemo(() => {
-    if (!markets) return undefined;
-    if (!snapshots) return markets;
-
+    if (!enabled || !data) return markets;
     return markets.map((market) => {
-      const snapshot = snapshots.get(market.uniqueKey.toLowerCase());
-      if (!snapshot) return market;
-
-      return {
-        ...market,
-        state: {
-          ...market.state,
-          supplyAssets: snapshot.totalSupplyAssets,
-          supplyShares: snapshot.totalSupplyShares,
-          borrowAssets: snapshot.totalBorrowAssets,
-          borrowShares: snapshot.totalBorrowShares,
-          liquidityAssets: snapshot.liquidityAssets,
-        },
-      };
+      const live = data.quotes.get(market.uniqueKey.toLowerCase());
+      if (!live || market.morphoBlue.chain.id !== chainId) return market;
+      if ('ratesAsOf' in live && isNewerMarketState(market.state, live)) return market;
+      return applyLiveMarketQuote(market, live);
     });
-  }, [markets, snapshots]);
+  }, [markets, data, enabled, chainId]);
 
-  return {
-    markets: freshMarkets,
-    isLoading,
-    error,
-    refetch,
-    /** Whether fresh data has been loaded (snapshots exist) */
-    isFresh: !!snapshots,
-  };
-};
+  return { markets: freshMarkets, quotes: data?.quotes, stale: !!error || !!data?.incomplete, isFetching, refetch };
+}
