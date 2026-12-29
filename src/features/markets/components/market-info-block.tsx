@@ -48,7 +48,7 @@ export function MarketInfoBlock({ market, amount, className }: MarketInfoBlockPr
         </div>
       </div>
       <div className="text-right">
-        <div className="font-mono text-sm">{(market.state.supplyApy * 100).toFixed(2)}%</div>
+        <div className="tabular-nums text-sm">{(market.state.supplyApy * 100).toFixed(2)}%</div>
         <div className="text-xs text-gray-500">Supply APY</div>
       </div>
     </div>

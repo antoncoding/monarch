@@ -270,12 +270,12 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
     setConfirmRemoval(false);
   };
   return (
-    <div className="space-y-3 font-inter">
+    <div className="space-y-3 font-zen">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="flex items-center gap-2 py-0! font-zen text-3xl">
           Markets
           {!loading && (
-            <span className="rounded border border-border bg-surface px-1.5 py-0.5 font-inter text-xs tabular-nums text-secondary">
+            <span className="rounded border border-border bg-surface px-1.5 py-0.5 font-zen text-xs tabular-nums text-secondary">
               {resultCount}
             </span>
           )}
@@ -290,7 +290,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
               value={filters.searchQuery}
               onChange={(e) => filters.setSearchQuery(e.target.value)}
               placeholder="Search markets"
-              className="min-w-0 flex-1 bg-transparent text-[13px] leading-5 outline-none"
+              className="min-w-0 flex-1 bg-transparent text-sm leading-5 outline-none"
             />
             {!filters.searchQuery && <kbd className="rounded border border-border px-1 text-xs text-secondary">/</kbd>}
           </label>
@@ -300,7 +300,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
               size="sm"
               aria-pressed={filters.starredOnly}
               onClick={filters.toggleStarredOnly}
-              className="gap-1.5 text-[13px] leading-5 font-normal"
+              className="gap-1.5 text-sm leading-5 font-normal"
             >
               {filters.starredOnly ? <StarFilledIcon className="text-monarch-primary" /> : <StarIcon />}Starred
             </Button>
@@ -323,7 +323,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
                       : 'Filters'
                 }
                 className={cn(
-                  'h-9 gap-1.5 px-2.5 text-[13px] leading-5 font-normal shadow-none data-[state=open]:border-primary data-[state=open]:bg-primary/10',
+                  'h-9 gap-1.5 px-2.5 text-sm leading-5 font-normal shadow-none data-[state=open]:border-primary data-[state=open]:bg-primary/10',
                   active.length > 0 && 'border-primary bg-primary/10',
                 )}
               >

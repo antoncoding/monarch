@@ -18,7 +18,7 @@ const TooltipContent = React.forwardRef<
       ref={ref}
       sideOffset={sideOffset}
       className={cn(
-        'monarch-flyout z-[3800] max-w-[min(26rem,calc(100vw-1rem))] px-3 py-2 text-sm overflow-hidden origin-[var(--radix-tooltip-content-transform-origin)] rounded-lg bg-surface border border-border font-inter text-primary shadow-lg',
+        'monarch-flyout z-[3800] max-w-[min(26rem,calc(100vw-1rem))] px-3 py-2 text-sm overflow-hidden origin-[var(--radix-tooltip-content-transform-origin)] rounded-lg bg-surface border border-border font-zen text-primary shadow-lg',
         className,
       )}
       {...props}

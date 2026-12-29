@@ -63,13 +63,13 @@ export function ModalHeader({
 
   // Standard layout with title, description, and optional icon
   return (
-    <div className={twMerge('relative font-inter font-normal', paddingClass, className)}>
+    <div className={twMerge('relative font-zen font-normal', paddingClass, className)}>
       <div className={twMerge('flex min-w-0 flex-col gap-2', contentRightPadding)}>
         <div className="flex items-center gap-3 font-zen font-normal text-primary">
           {mainIcon && <div className="flex-shrink-0">{mainIcon}</div>}
           {titleNode}
         </div>
-        {description && <div className={`${descriptionSizeClass} text-secondary font-inter text-normal`}>{description}</div>}
+        {description && <div className={`${descriptionSizeClass} text-secondary font-zen text-normal`}>{description}</div>}
       </div>
       {topRightControls && (
         <div className={`absolute flex items-center gap-2 ${controlPositionClass}`}>

@@ -237,7 +237,7 @@ export function WithdrawCollateralAndRepay({
 
         <div className="mt-5 space-y-3">
           <div className="mb-3 flex items-center justify-between gap-3 px-1">
-            <p className="font-monospace text-xs uppercase tracking-[0.14em] text-secondary">Manage Position</p>
+            <p className="font-zen text-xs uppercase tracking-[0.14em] text-secondary">Manage Position</p>
             <div className="flex items-center gap-2">
               <div className="text-xs text-secondary">Set Target LTV</div>
               <IconSwitch
@@ -254,9 +254,7 @@ export function WithdrawCollateralAndRepay({
           </div>
 
           <div className="rounded border border-white/10 bg-hovered px-3 py-2.5">
-            <p className="mb-1 font-monospace text-[11px] uppercase tracking-[0.12em] text-secondary">
-              Withdraw {market.collateralAsset.symbol}
-            </p>
+            <p className="mb-1 font-zen text-[11px] uppercase tracking-[0.12em] text-secondary">Withdraw {market.collateralAsset.symbol}</p>
             <Input
               decimals={market.collateralAsset.decimals}
               max={maxWithdrawAssets}
@@ -282,7 +280,7 @@ export function WithdrawCollateralAndRepay({
           </div>
 
           <div className="rounded border border-white/10 bg-hovered px-3 py-2.5">
-            <p className="mb-1 font-monospace text-[11px] uppercase tracking-[0.12em] text-secondary">Repay {market.loanAsset.symbol}</p>
+            <p className="mb-1 font-zen text-[11px] uppercase tracking-[0.12em] text-secondary">Repay {market.loanAsset.symbol}</p>
             <Input
               decimals={market.loanAsset.decimals}
               max={maxToRepay}
@@ -310,7 +308,7 @@ export function WithdrawCollateralAndRepay({
 
           {showLtvInput && (
             <div className="rounded border border-white/10 bg-hovered px-3 py-2.5">
-              <p className="mb-1 font-monospace text-[11px] uppercase tracking-[0.12em] text-secondary">Target LTV</p>
+              <p className="mb-1 font-zen text-[11px] uppercase tracking-[0.12em] text-secondary">Target LTV</p>
               <div className="relative min-w-0">
                 <Input
                   decimals={2}

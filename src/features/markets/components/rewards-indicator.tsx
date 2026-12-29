@@ -46,7 +46,7 @@ function RewardSideIcon({ side, size }: { side: RewardSide; size: number }) {
         aria-hidden="true"
       />
       <span
-        className={`absolute -right-0.5 -bottom-0.5 flex items-center justify-center rounded-full border border-background font-monospace font-medium ${config.badgeClassName}`}
+        className={`absolute -right-0.5 -bottom-0.5 flex items-center justify-center rounded-full border border-background font-zen font-medium ${config.badgeClassName}`}
         style={{
           width: badgeSize,
           height: badgeSize,

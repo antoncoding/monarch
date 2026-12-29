@@ -19,7 +19,7 @@ export function MoreVaultsBadge({ count, badgeSize = TRUSTED_BY_ICON_SIZE }: Mor
 
   return (
     <span
-      className="ml-1 inline-flex items-center justify-center font-monospace text-[11px] leading-none text-secondary"
+      className="ml-1 inline-flex items-center justify-center font-zen text-[11px] leading-none text-secondary"
       style={{
         height: badgeSize,
       }}

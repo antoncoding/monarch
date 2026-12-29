@@ -248,7 +248,7 @@ export function PullLiquidityModal({ market, network, onOpenChange, onSuccess }:
                     <button
                       type="button"
                       onClick={() => setPullAmount(maxPullable)}
-                      className="cursor-pointer font-inter text-xs opacity-50 transition hover:opacity-100"
+                      className="cursor-pointer font-zen text-xs opacity-50 transition hover:opacity-100"
                     >
                       Liquidity: {Number(formatUnits(maxPullable, decimals)).toLocaleString(undefined, { maximumFractionDigits: 4 })}{' '}
                       {symbol}

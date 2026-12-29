@@ -105,7 +105,7 @@ export function YieldAnalysisDistribution({ markets, periodLabel, isLoading = fa
   return (
     <Card className="overflow-hidden border border-border bg-surface shadow-sm">
       <div className="flex items-center justify-between border-b border-border/40 px-6 py-3">
-        <h3 className="font-monospace text-xs uppercase text-secondary">Time-weighted Distribution</h3>
+        <h3 className="font-zen text-xs uppercase text-secondary">Time-weighted Distribution</h3>
         <span className="text-xs text-secondary">{periodLabel}</span>
       </div>
       <div className="flex flex-col sm:flex-row items-stretch">

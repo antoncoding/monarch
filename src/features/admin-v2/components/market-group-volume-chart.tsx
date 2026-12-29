@@ -173,7 +173,7 @@ export function MarketGroupVolumeChart({ supplies, borrows, isLoading }: MarketG
   return (
     <Card className="overflow-visible border border-border bg-surface shadow-sm">
       <div className="flex items-center justify-between border-b border-gray-200 px-6 py-3 dark:border-gray-800">
-        <h3 className="font-monospace text-xs uppercase text-secondary">Weekly Volume by Project</h3>
+        <h3 className="font-zen text-xs uppercase text-secondary">Weekly Volume by Project</h3>
       </div>
 
       <div className="relative z-20 w-full overflow-visible">

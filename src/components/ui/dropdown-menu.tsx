@@ -30,7 +30,7 @@ const DropdownMenuSubTrigger = React.forwardRef<
   <DropdownMenuPrimitive.SubTrigger
     ref={ref}
     className={cn(
-      "relative flex cursor-default select-none items-center gap-3 rounded-md px-3 py-2 pr-10 font-inter text-sm text-primary outline-none transition-colors hover:bg-hovered focus:bg-hovered data-[state=open]:bg-hovered [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+      "relative flex cursor-default select-none items-center gap-3 rounded-md px-3 py-2 pr-10 font-zen text-sm font-normal leading-5 text-primary outline-none transition-colors hover:bg-hovered focus:bg-hovered data-[state=open]:bg-hovered [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
       inset && "pl-8",
       className
     )}
@@ -50,7 +50,7 @@ const DropdownMenuSubContent = React.forwardRef<
   <DropdownMenuPrimitive.SubContent
     ref={ref}
     className={cn(
-      "monarch-flyout z-50 min-w-40 origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-hidden rounded-lg border border-border bg-surface p-1.5 font-inter text-primary shadow-lg",
+      "monarch-flyout z-50 min-w-40 origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-hidden rounded-lg border border-border bg-surface p-1.5 font-zen font-normal text-primary shadow-lg",
       className
     )}
     {...props}
@@ -69,7 +69,7 @@ const DropdownMenuContent = React.forwardRef<
       sideOffset={sideOffset}
       className={cn(
         "z-50 min-w-[10rem] max-h-[var(--radix-dropdown-menu-content-available-height)]",
-        "monarch-flyout origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-y-auto overflow-x-hidden rounded-lg bg-surface p-1.5 shadow-lg font-inter",
+        "monarch-flyout origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-y-auto overflow-x-hidden rounded-lg bg-surface p-1.5 shadow-lg font-zen font-normal",
         "border border-border",
         className
       )}
@@ -90,7 +90,7 @@ const DropdownMenuItem = React.forwardRef<
   <DropdownMenuPrimitive.Item
     ref={ref}
     className={cn(
-      "relative flex cursor-pointer select-none items-center gap-3 rounded-md px-3 py-2 text-sm outline-none transition-colors font-inter",
+      "relative flex cursor-pointer select-none items-center gap-3 rounded-md px-3 py-2 text-sm font-normal leading-5 outline-none transition-colors font-zen",
       "text-primary hover:bg-hovered focus:bg-hovered data-[state=checked]:bg-primary/15 motion-reduce:transition-none",
       "data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
       "[&>svg]:size-4 [&>svg]:shrink-0",
@@ -116,7 +116,7 @@ const DropdownMenuCheckboxItem = React.forwardRef<
   <DropdownMenuPrimitive.CheckboxItem
     ref={ref}
     className={cn(
-      "relative flex cursor-pointer select-none items-center gap-3 rounded-md px-3 py-2 text-sm outline-none transition-colors font-inter",
+      "relative flex cursor-pointer select-none items-center gap-3 rounded-md px-3 py-2 text-sm font-normal leading-5 outline-none transition-colors font-zen",
       "text-primary hover:bg-hovered focus:bg-hovered data-[state=checked]:bg-primary/15 motion-reduce:transition-none",
       "data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
       className
@@ -156,7 +156,7 @@ const DropdownMenuRadioItem = React.forwardRef<
   <DropdownMenuPrimitive.RadioItem
     ref={ref}
     className={cn(
-      "relative flex cursor-pointer select-none items-center gap-4 rounded-md px-3 py-2 text-sm outline-none transition-colors font-inter",
+      "relative flex cursor-pointer select-none items-center gap-4 rounded-md px-3 py-2 text-sm font-normal leading-5 outline-none transition-colors font-zen",
       "text-primary hover:bg-hovered focus:bg-hovered data-[state=checked]:bg-primary/15 motion-reduce:transition-none",
       "data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
       !startContent && "pl-8",
@@ -187,7 +187,7 @@ const DropdownMenuLabel = React.forwardRef<
   <DropdownMenuPrimitive.Label
     ref={ref}
     className={cn(
-      "px-4 py-2 text-sm font-normal font-inter text-primary",
+      "px-4 py-2 text-sm font-zen font-normal text-primary",
       inset && "pl-8",
       className
     )}

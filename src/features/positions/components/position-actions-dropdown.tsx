@@ -2,7 +2,7 @@
 
 import { type ReactNode, useState } from 'react';
 import { AiOutlineStop } from 'react-icons/ai';
-import { IoEllipsisVertical } from 'react-icons/io5';
+import { IoEllipsisHorizontal } from 'react-icons/io5';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -50,14 +50,14 @@ export function PositionActionsDropdown({ isOwner, market, children }: PositionA
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
-            size="xs"
-            variant="surface"
-            className="text-xs"
+            size="icon"
+            variant="ghost"
+            className="size-7 text-secondary hover:bg-hovered data-[state=open]:bg-primary/10"
             aria-label="Position actions"
             onClick={(event) => event.stopPropagation()}
             onKeyDown={(event) => event.stopPropagation()}
           >
-            <IoEllipsisVertical className="h-3 w-3" />
+            <IoEllipsisHorizontal className="h-3 w-3" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent

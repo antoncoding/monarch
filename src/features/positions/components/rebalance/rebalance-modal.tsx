@@ -128,7 +128,7 @@ type PreviewRow = {
 function PreviewSection({ title, rows }: { title: string; rows: PreviewRow[] }) {
   return (
     <div className="rounded-lg border border-border bg-hovered px-4 py-3">
-      <p className="mb-2 font-monospace text-[11px] uppercase tracking-[0.12em] text-secondary">{title}</p>
+      <p className="mb-2 font-zen text-[11px] uppercase tracking-[0.12em] text-secondary">{title}</p>
       <div className="space-y-2 text-[13px]">
         {rows.map((row) => (
           <div
@@ -972,7 +972,7 @@ export function RebalanceModal({ groupedPosition, isOpen, onOpenChange, refetch 
           <>
             <MarketQuoteNotice retry={stale ? () => void refreshQuotes({ cancelRefetch: false }) : undefined} />
             <div>
-              <p className="mb-2 font-monospace text-[11px] uppercase tracking-[0.12em] text-secondary">From Markets</p>
+              <p className="mb-2 font-zen text-[11px] uppercase tracking-[0.12em] text-secondary">From Markets</p>
               <FromMarketsTable
                 positions={groupedPosition.markets
                   .filter((position) => BigInt(position.state.supplyShares) > 0n)
@@ -988,7 +988,7 @@ export function RebalanceModal({ groupedPosition, isOpen, onOpenChange, refetch 
             </div>
 
             <div>
-              <p className="mb-2 font-monospace text-[11px] uppercase tracking-[0.12em] text-secondary">Add Action</p>
+              <p className="mb-2 font-zen text-[11px] uppercase tracking-[0.12em] text-secondary">Add Action</p>
               <RebalanceActionInput
                 amount={amount}
                 pendingDelta={getPendingDelta(selectedToMarketUniqueKey)}
@@ -1026,7 +1026,7 @@ export function RebalanceModal({ groupedPosition, isOpen, onOpenChange, refetch 
         ) : (
           <>
             <div className="flex items-center justify-between gap-3">
-              <p className="font-monospace text-[11px] uppercase tracking-[0.12em] text-secondary">Market Allocation</p>
+              <p className="font-zen text-[11px] uppercase tracking-[0.12em] text-secondary">Market Allocation</p>
               {(isSmartCalculating || isSmartConstraintsPending) && (
                 <div className="inline-flex items-center gap-1 text-xs text-secondary">
                   <Spinner size={12} />

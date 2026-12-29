@@ -43,7 +43,7 @@ interface PortfolioAnalyticsBannerProps {
 }
 
 const METRIC_VALUE_CLASS = 'font-zen text-xl font-normal leading-none tabular-nums text-primary';
-const BREAKDOWN_HEADING_CLASS = 'font-monospace text-[10px] uppercase leading-4 tracking-[0.14em] text-secondary';
+const BREAKDOWN_HEADING_CLASS = 'font-zen text-[10px] uppercase leading-4 tracking-[0.14em] text-secondary';
 
 function formatRate(value: number | null): string {
   if (value === null || !Number.isFinite(value)) {
@@ -181,7 +181,7 @@ function PortfolioMetricBox({
   return (
     <div className="flex h-full min-h-[5.5rem] min-w-0 flex-col rounded border border-border bg-surface px-3 py-2.5 shadow-[0_1px_1px_rgb(0_0_0_/_0.025)] dark:shadow-none">
       <div className="flex min-w-0 items-center justify-between gap-2">
-        <span className="truncate font-monospace text-[10px] uppercase leading-4 tracking-[0.14em] text-secondary">{label}</span>
+        <span className="truncate font-zen text-[10px] uppercase leading-4 tracking-[0.14em] text-secondary">{label}</span>
         {breakdown && !isLoading && !error ? (
           <Popover>
             <PopoverTrigger asChild>

@@ -188,7 +188,7 @@ export function VaultWithdrawModal({
               <div>
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-secondary">Withdraw amount</span>
-                  <p className="font-inter text-xs text-secondary">
+                  <p className="font-zen text-xs text-secondary">
                     Max: {formatBalance(maxWithdrawable, assetDecimals).toFixed(4)} {assetSymbol}
                   </p>
                 </div>

@@ -192,7 +192,7 @@ export default function ToolsPage() {
         <div className="flex flex-col gap-6">
           {/* Morpho Blue Authorization Section */}
           <div className="flex flex-col gap-4">
-            <h2 className="text font-monospace text-secondary">Morpho Blue Authorization</h2>
+            <h2 className="font-zen text-secondary">Morpho Blue Authorization</h2>
 
             <div className="bg-surface flex flex-col gap-6 rounded p-6">
               {/* Description */}
@@ -270,7 +270,7 @@ export default function ToolsPage() {
 
           {/* Bundler V2 Asset Sweep Section */}
           <div className="flex flex-col gap-4">
-            <h2 className="text font-monospace text-secondary">Bundler V2 Claim</h2>
+            <h2 className="font-zen text-secondary">Bundler V2 Claim</h2>
 
             <div className="bg-surface flex flex-col gap-6 rounded p-6">
               <div className="flex flex-col gap-2">

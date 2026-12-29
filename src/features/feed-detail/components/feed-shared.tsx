@@ -164,7 +164,7 @@ export function CopyAddressButton({ address }: { address: string }) {
 export function StatTile({ label, value, detail }: { label: string; value: string; detail?: string }) {
   return (
     <div className="flex min-h-[5.75rem] flex-col justify-center rounded border border-border bg-surface px-4 py-3 shadow-sm">
-      <div className="font-monospace text-[11px] uppercase text-secondary">{label}</div>
+      <div className="font-zen text-[11px] uppercase text-secondary">{label}</div>
       <div className="mt-1 text-xl font-medium tabular-nums text-primary">{value}</div>
       {detail && <div className="mt-1 text-xs text-secondary">{detail}</div>}
     </div>

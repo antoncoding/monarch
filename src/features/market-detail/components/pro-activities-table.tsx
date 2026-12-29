@@ -403,7 +403,7 @@ export function ProActivitiesTable({ chainId, market, onSwitchToBasic }: ProActi
 
     return (
       <div className="space-y-3">
-        <p className="font-monospace text-xs uppercase text-secondary">Processed Events</p>
+        <p className="font-zen text-xs uppercase text-secondary">Processed Events</p>
         <div className="space-y-2">
           {eventLegs.map((leg) => {
             const legMeta = legKindMeta[leg.kind];
@@ -496,11 +496,11 @@ export function ProActivitiesTable({ chainId, market, onSwitchToBasic }: ProActi
       <div className="space-y-4">
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="space-y-2">
-            <p className="font-monospace text-xs uppercase text-secondary">From</p>
+            <p className="font-zen text-xs uppercase text-secondary">From</p>
             {renderFlowList(outflows, 'out', `out-${activity.id}`)}
           </div>
           <div className="space-y-2">
-            <p className="font-monospace text-xs uppercase text-secondary">To</p>
+            <p className="font-zen text-xs uppercase text-secondary">To</p>
             {renderFlowList(inflows, 'in', `in-${activity.id}`)}
           </div>
         </div>

@@ -46,7 +46,7 @@ export function FromMarketsTable({ positions, selectedMarketUniqueKey, onSelectM
       ) : (
         <>
           <div className="overflow-x-auto rounded-lg border border-border">
-            <Table className="table-fixed font-inter text-[13px] tabular-nums">
+            <Table className="table-fixed font-zen text-[13px] tabular-nums">
               <colgroup>
                 <col className="w-auto" />
                 <col className="w-[150px]" />

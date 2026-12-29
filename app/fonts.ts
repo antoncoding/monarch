@@ -19,14 +19,6 @@ export const zen = localFont({
   fallback: ['-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'system-ui', 'sans-serif'],
 });
 
-export const inter = localFont({
-  src: '../src/fonts/optimized/Inter-Latin.woff2',
-  display: 'swap',
-  variable: '--font-inter',
-  preload: false,
-  fallback: ['-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'system-ui', 'sans-serif'],
-});
-
 export const monospace = localFont({
   src: '../src/fonts/optimized/VictorMono-Latin.woff2',
   display: 'swap',

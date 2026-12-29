@@ -14,5 +14,5 @@ export function ModalBody({ children, variant = 'standard', className = '' }: Mo
   const paddingClass = isStandard ? 'px-6 pb-6 pt-2' : 'px-6 pb-4 pt-2';
   const gapClass = isStandard ? 'gap-5' : 'gap-4';
 
-  return <div className={twMerge(`flex flex-col ${gapClass} font-inter`, paddingClass, className)}>{children}</div>;
+  return <div className={twMerge(`flex flex-col ${gapClass} font-zen`, paddingClass, className)}>{children}</div>;
 }

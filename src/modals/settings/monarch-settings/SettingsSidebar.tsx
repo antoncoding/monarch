@@ -43,7 +43,7 @@ function CategoryButton({
       <Icon className="h-4 w-4 shrink-0" />
       {!collapsed && (
         <div className="flex items-center gap-1.5">
-          <span className="font-monospace text-[11px] uppercase tracking-wide">{cat.label}</span>
+          <span className="font-zen text-[11px] uppercase tracking-wide">{cat.label}</span>
           {cat.badge && (
             <span className="shrink-0 rounded-sm bg-orange-500/20 px-1.5 py-0.5 text-[9px] font-medium text-orange-500">{cat.badge}</span>
           )}

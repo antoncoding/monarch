@@ -12,7 +12,7 @@ type PreviewSectionHeaderProps = {
 export function PreviewSectionHeader({ title, onRefresh, isRefreshing = false }: PreviewSectionHeaderProps) {
   return (
     <div className="mb-2 flex items-center justify-between gap-2">
-      <p className="font-monospace text-xs uppercase tracking-[0.14em] text-secondary">{title}</p>
+      <p className="font-zen text-xs uppercase tracking-[0.14em] text-secondary">{title}</p>
       {onRefresh && (
         <Tooltip
           content={

@@ -94,7 +94,7 @@ export function VaultDepositModal({
           <div>
             <div className="flex items-center justify-between">
               <span className="opacity-80">Deposit amount</span>
-              <p className="font-inter text-xs opacity-50">
+              <p className="font-zen text-xs opacity-50">
                 Balance: {formatBalance(tokenBalance ?? BigInt(0), assetDecimals)} {assetSymbol}
               </p>
             </div>

@@ -108,7 +108,7 @@ export function ApiKeyConsoleView() {
       <main className="px-4 pb-16 pt-28 font-zen sm:px-6 lg:px-8">
         <section className="mx-auto flex max-w-3xl flex-col gap-5">
           <div className="flex flex-col gap-3 px-5">
-            <div className="flex items-center gap-2 font-monospace text-xs uppercase tracking-[0.18em] text-secondary">
+            <div className="flex items-center gap-2 font-zen text-xs uppercase tracking-[0.18em] text-secondary">
               <RiKey2Line className="h-4 w-4 text-primary" />
               API Access
             </div>

@@ -76,7 +76,7 @@ export function ExpandedMarketDetail({ market, marketMetrics }: ExpandedMarketDe
           </Link>
         </div>
         <div className="mb-1 flex items-start justify-between">
-          <p className="font-inter text-sm opacity-80">Available Liquidity</p>
+          <p className="font-zen text-sm opacity-80">Available Liquidity</p>
           <p className="text-right font-zen text-sm">
             <MarketUsdValue
               assets={market.state.liquidityAssets}
@@ -86,12 +86,12 @@ export function ExpandedMarketDetail({ market, marketMetrics }: ExpandedMarketDe
           </p>
         </div>
         <div className="mb-1 flex items-start justify-between">
-          <p className="font-inter text-sm opacity-80">Utilization Rate</p>
+          <p className="font-zen text-sm opacity-80">Utilization Rate</p>
           <p className="text-right font-zen text-sm">{formatReadable(Number(market.state.utilization * 100))}%</p>
         </div>
         {marketCreatedDisplay && (
           <div className="mb-1 flex items-start justify-between gap-3">
-            <p className="font-inter text-sm opacity-80">Market Created</p>
+            <p className="font-zen text-sm opacity-80">Market Created</p>
             <p className="text-right font-zen text-sm">{marketCreatedDisplay}</p>
           </div>
         )}

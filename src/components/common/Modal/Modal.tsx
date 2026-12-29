@@ -86,7 +86,7 @@ export function Modal({
           className={cn(
             'fixed left-[50%] top-[50%] translate-x-[-50%] translate-y-[-50%]',
             flexibleWidth ? 'max-w-[90vw]' : 'w-[90vw]',
-            'monarch-modal rounded-xl border border-border bg-surface text-primary shadow-xl font-inter focus:outline-none',
+            'monarch-modal rounded-xl border border-border bg-surface text-primary shadow-xl font-zen focus:outline-none',
             zIndexClasses.wrapper,
             !flexibleWidth && SIZE_MAP[size],
             scrollBehavior === 'inside' && 'max-h-[85vh] overflow-y-auto [scrollbar-gutter:stable]',

@@ -228,7 +228,7 @@ export function BorrowedMorphoBlueRowDetail({ row }: BorrowedMorphoBlueRowDetail
       <div className="px-4 py-4">
         <div className="grid gap-6 lg:grid-cols-3">
           <section>
-            <p className="mb-3 font-monospace text-[10px] uppercase tracking-[0.14em] text-secondary">Borrow Rates</p>
+            <p className="mb-3 font-zen text-[10px] uppercase tracking-[0.14em] text-secondary">Borrow Rates</p>
             <MetricRow
               label="1 Day"
               value={renderHistoricalRateValue(resolvedRow.market.state.dailyBorrowApy, isRateEnrichmentPending)}
@@ -240,7 +240,7 @@ export function BorrowedMorphoBlueRowDetail({ row }: BorrowedMorphoBlueRowDetail
           </section>
 
           <section>
-            <p className="mb-3 font-monospace text-[10px] uppercase tracking-[0.14em] text-secondary">Prices</p>
+            <p className="mb-3 font-zen text-[10px] uppercase tracking-[0.14em] text-secondary">Prices</p>
             <MetricRow
               label="Current Price"
               value={currentPrice}
@@ -266,7 +266,7 @@ export function BorrowedMorphoBlueRowDetail({ row }: BorrowedMorphoBlueRowDetail
           </section>
 
           <section>
-            <p className="mb-3 font-monospace text-[10px] uppercase tracking-[0.14em] text-secondary">Risk</p>
+            <p className="mb-3 font-zen text-[10px] uppercase tracking-[0.14em] text-secondary">Risk</p>
             <MetricRow
               label="Loan to Value (LTV)"
               tooltipTitle="Loan to Value (LTV)"

@@ -3,7 +3,7 @@ import { ArrowTopRightIcon } from '@radix-ui/react-icons';
 
 function TableHeading({ title, href }: { title: string; href?: string }) {
   return (
-    <h3 className="font-monospace text-xs uppercase text-secondary">
+    <h3 className="font-zen text-lg font-normal leading-6 text-primary">
       {href ? (
         <Link
           href={href}
@@ -31,9 +31,8 @@ type TableContainerWithHeaderProps = {
  * Standard table container with header section.
  *
  * Provides consistent styling for tables with:
- * - Title on the left (uppercase, monospace font)
+ * - Title on the left, optionally linked
  * - Optional actions on the right (filters, refresh, settings, etc.)
- * - Separator border between header and content
  * - Responsive overflow handling
  *
  * @example
@@ -53,15 +52,15 @@ type TableContainerWithHeaderProps = {
  */
 export function TableContainerWithHeader({ title, titleHref, actions, children, className = '' }: TableContainerWithHeaderProps) {
   return (
-    <div className={`rounded-lg border border-border bg-surface font-inter shadow-sm ${className}`}>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2">
+    <div className={`rounded-lg border border-border bg-surface font-zen ${className}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3 pb-1">
         <TableHeading
           title={title}
           href={titleHref}
         />
         {actions && <div className="flex items-center gap-2">{actions}</div>}
       </div>
-      <div className="overflow-x-auto pb-4">{children}</div>
+      <div className="overflow-x-auto rounded-b-lg">{children}</div>
     </div>
   );
 }
@@ -79,9 +78,7 @@ type TableContainerWithDescriptionProps = {
  * Expanded table container variant with description support.
  *
  * Features:
- * - Larger title with primary color (not secondary)
  * - Description text below title
- * - More vertical padding in header
  * - Actions are vertically centered
  *
  * @example
@@ -102,8 +99,8 @@ export function TableContainerWithDescription({
   className = '',
 }: TableContainerWithDescriptionProps) {
   return (
-    <div className={`rounded-lg border border-border bg-surface font-inter shadow-sm ${className}`}>
-      <div className="flex items-center justify-between border-b border-border px-6 py-4">
+    <div className={`rounded-lg border border-border bg-surface font-zen ${className}`}>
+      <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-1">
         <div className="flex-1">
           <TableHeading
             title={title}
@@ -113,7 +110,7 @@ export function TableContainerWithDescription({
         </div>
         {actions && <div className="flex items-center gap-2 ml-4">{actions}</div>}
       </div>
-      <div className="overflow-x-auto">{children}</div>
+      <div className="overflow-x-auto rounded-b-lg">{children}</div>
     </div>
   );
 }

@@ -234,7 +234,7 @@ export function AddCollateralAndBorrow({
 
           <div className="mt-5 space-y-3">
             <div className="mb-3 flex items-center justify-between gap-3 px-1">
-              <p className="font-monospace text-xs uppercase tracking-[0.14em] text-secondary">Borrow More</p>
+              <p className="font-zen text-xs uppercase tracking-[0.14em] text-secondary">Borrow More</p>
               <div className="flex items-center gap-3">
                 {isWrappedNativeToken(market.collateralAsset.address, market.morphoBlue.chain.id) && (
                   <div className="flex items-center gap-2">
@@ -268,7 +268,7 @@ export function AddCollateralAndBorrow({
             </div>
 
             <div className="rounded border border-white/10 bg-hovered px-3 py-2.5">
-              <p className="mb-1 font-monospace text-[11px] uppercase tracking-[0.12em] text-secondary">
+              <p className="mb-1 font-zen text-[11px] uppercase tracking-[0.12em] text-secondary">
                 Add Collateral {useEth ? getNativeTokenSymbol(market.morphoBlue.chain.id) : market.collateralAsset.symbol}
               </p>
               <Input
@@ -303,7 +303,7 @@ export function AddCollateralAndBorrow({
             </div>
 
             <div className="rounded border border-white/10 bg-hovered px-3 py-2.5">
-              <p className="mb-1 font-monospace text-[11px] uppercase tracking-[0.12em] text-secondary">Borrow {market.loanAsset.symbol}</p>
+              <p className="mb-1 font-zen text-[11px] uppercase tracking-[0.12em] text-secondary">Borrow {market.loanAsset.symbol}</p>
               <Input
                 decimals={market.loanAsset.decimals}
                 setValue={handleBorrowAmountChange}
@@ -343,7 +343,7 @@ export function AddCollateralAndBorrow({
 
             {showLtvInput && (
               <div className="rounded border border-white/10 bg-hovered px-3 py-2.5">
-                <p className="mb-1 font-monospace text-[11px] uppercase tracking-[0.12em] text-secondary">Target LTV</p>
+                <p className="mb-1 font-zen text-[11px] uppercase tracking-[0.12em] text-secondary">Target LTV</p>
                 <div className="relative min-w-0">
                   <Input
                     decimals={2}
