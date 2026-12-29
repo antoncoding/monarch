@@ -131,7 +131,7 @@ export function MarketsTableActions({ onRefresh, refreshState, isTableLoading, i
           }
         >
           <Button
-            aria-label="Toggle table view mode"
+            aria-label="Toggle table width"
             variant="ghost"
             size="sm"
             className="text-secondary min-w-0 px-2"

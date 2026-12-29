@@ -39,7 +39,7 @@ export function ModalHeader({
 }: ModalHeaderProps) {
   const isStandard = variant === 'standard';
   const paddingClass = isStandard ? 'px-6 pt-6 pb-4' : 'px-5 pt-4 pb-3';
-  const titleSizeClass = isStandard ? 'text-xl' : 'text-lg';
+  const titleSizeClass = isStandard ? 'text-2xl' : 'text-lg';
   const descriptionSizeClass = isStandard ? 'text-sm' : 'text-xs';
   const showCloseIcon = Boolean(onClose) && showCloseButton;
   const topRightControls = Boolean(actions || auxiliaryAction || showCloseIcon);
@@ -58,14 +58,14 @@ export function ModalHeader({
 
   // If children are provided, use them directly (for custom layouts)
   if (children) {
-    return <div className={twMerge('flex flex-col gap-1 font-inter', paddingClass, className)}>{children}</div>;
+    return <div className={twMerge('flex flex-col gap-1 font-zen font-normal', paddingClass, className)}>{children}</div>;
   }
 
   // Standard layout with title, description, and optional icon
   return (
     <div className={twMerge('relative font-inter font-normal', paddingClass, className)}>
-      <div className={twMerge('flex min-w-0 flex-col gap-1.5', contentRightPadding)}>
-        <div className="flex items-center gap-3 text-primary font-semibold tracking-tight">
+      <div className={twMerge('flex min-w-0 flex-col gap-2', contentRightPadding)}>
+        <div className="flex items-center gap-3 font-zen font-normal text-primary">
           {mainIcon && <div className="flex-shrink-0">{mainIcon}</div>}
           {titleNode}
         </div>

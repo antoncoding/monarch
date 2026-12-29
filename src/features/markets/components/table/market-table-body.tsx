@@ -1,12 +1,10 @@
 import React, { useMemo } from 'react';
-import Link from 'next/link';
-import { ArrowTopRightIcon, ChevronRightIcon } from '@radix-ui/react-icons';
+import { ChevronRightIcon } from '@radix-ui/react-icons';
 import { GoStarFill, GoStar } from 'react-icons/go';
 import { PulseLoader } from 'react-spinners';
 import { useConnection } from 'wagmi';
 import { TableBody, TableRow, TableCell } from '@/components/ui/table';
 import { RateFormatted } from '@/components/shared/rate-formatted';
-import { TokenIcon } from '@/components/shared/token-icon';
 import { MarketIdBadge } from '@/features/markets/components/market-id-badge';
 import { MarketIndicators } from '@/features/markets/components/market-indicators';
 import { MarketRiskIndicators } from '@/features/markets/components/market-risk-indicators';
@@ -57,7 +55,7 @@ export function MarketTableBody({
   rateEnrichmentPendingChainIds,
   rateEnrichmentLoading,
 }: MarketTableBodyProps) {
-  const { columnVisibility, groupMarketColumns, starredMarkets, starMarket, unstarMarket } = useMarketPreferences();
+  const { columnVisibility, starredMarkets, starMarket, unstarMarket } = useMarketPreferences();
   const discoveryCategories = useMarketFilterPreferences((state) => state.discoveryCategories);
   const { success: toastSuccess } = useStyledToast();
   const { address } = useConnection();
@@ -121,7 +119,7 @@ export function MarketTableBody({
 
   // Calculate colspan for expanded row based on visible columns
   const visibleColumnsCount =
-    (groupMarketColumns ? 7 : 9) + // Pairs replaces Loan, Collateral and LLTV with one cell.
+    9 + // Star, ID, Loan, Collateral, Oracle, LLTV, Risk, Signals, Actions
     (columnVisibility.totalSupply ? 1 : 0) +
     (columnVisibility.totalBorrow ? 1 : 0) +
     (columnVisibility.liquidity ? 1 : 0) +
@@ -224,26 +222,18 @@ export function MarketTableBody({
                   showNetworkIcon
                 />
               </TableCell>
-              {groupMarketColumns ? (
-                <TableCell data-label="Market">
-                  <MarketPair market={item} />
-                </TableCell>
-              ) : (
-                <>
-                  <TDAsset
-                    dataLabel="Loan"
-                    asset={item.loanAsset.address}
-                    chainId={item.morphoBlue.chain.id}
-                    symbol={item.loanAsset.symbol}
-                  />
-                  <TDAsset
-                    dataLabel="Collateral"
-                    asset={item.collateralAsset.address}
-                    chainId={item.morphoBlue.chain.id}
-                    symbol={item.collateralAsset.symbol}
-                  />
-                </>
-              )}
+              <TDAsset
+                dataLabel="Loan"
+                asset={item.loanAsset.address}
+                chainId={item.morphoBlue.chain.id}
+                symbol={item.loanAsset.symbol}
+              />
+              <TDAsset
+                dataLabel="Collateral"
+                asset={item.collateralAsset.address}
+                chainId={item.morphoBlue.chain.id}
+                symbol={item.collateralAsset.symbol}
+              />
               <TableCell
                 data-label="Oracle"
                 className="z-50"
@@ -256,15 +246,13 @@ export function MarketTableBody({
                   />
                 </div>
               </TableCell>
-              {!groupMarketColumns && (
-                <TableCell
-                  data-label="LLTV"
-                  className="z-50"
-                  style={{ minWidth: '60px', padding: 5 }}
-                >
-                  {Number(item.lltv) / 1e16}%
-                </TableCell>
-              )}
+              <TableCell
+                data-label="LLTV"
+                className="z-50"
+                style={{ minWidth: '60px', padding: 5 }}
+              >
+                {Number(item.lltv) / 1e16}%
+              </TableCell>
               {columnVisibility.trustedBy && (
                 <TableCell
                   data-label="Trusted By"
@@ -469,46 +457,5 @@ export function MarketTableBody({
         );
       })}
     </TableBody>
-  );
-}
-
-// The pair opens its market. The rest of the row keeps the normal expansion behavior.
-function MarketPair({ market }: { market: Market }) {
-  const { loanAsset, collateralAsset, morphoBlue, uniqueKey, lltv } = market;
-  const chainId = morphoBlue.chain.id;
-  const name = `${loanAsset.symbol} / ${collateralAsset.symbol}`;
-  return (
-    <Link
-      href={`/market/${chainId}/${uniqueKey}`}
-      prefetch={false}
-      aria-label={`Open ${name}, ${Number(lltv) / 1e16}% LLTV, ${uniqueKey.slice(2, 8)}`}
-      className="group/pair inline-flex min-w-max items-center gap-1.5 whitespace-nowrap rounded-md px-1 py-1 text-primary no-underline transition-colors hover:bg-primary/5 focus-visible:bg-primary/5"
-    >
-      <span className="flex shrink-0 items-center -space-x-1.5">
-        {[loanAsset, collateralAsset].map((token, i) => (
-          <span
-            key={i === 0 ? 'loan' : 'collateral'}
-            className="rounded-full bg-surface ring-1 ring-[var(--color-background-secondary)]"
-          >
-            <TokenIcon
-              address={token.address}
-              symbol={token.symbol}
-              chainId={chainId}
-              width={18}
-              height={18}
-              disableTooltip
-            />
-          </span>
-        ))}
-      </span>
-      <span
-        className="max-w-48 shrink-0 truncate font-medium underline-offset-4 group-hover/pair:underline group-focus-visible/pair:underline"
-        title={name}
-      >
-        {name}
-      </span>
-      <span className="text-xs text-secondary">{Number(lltv) / 1e16}% LLTV</span>
-      <ArrowTopRightIcon className="size-3 shrink-0 text-secondary opacity-0 transition-opacity group-hover/pair:opacity-100 group-focus-visible/pair:opacity-100 motion-reduce:transition-none" />
-    </Link>
   );
 }

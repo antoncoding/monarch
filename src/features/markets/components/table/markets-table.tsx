@@ -1,6 +1,4 @@
 import { useCallback, useState } from 'react';
-import { ArrowDownIcon, ArrowUpIcon, ChevronDownIcon, ColumnsIcon, RowsIcon } from '@radix-ui/react-icons';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { GoStar, GoStarFill } from 'react-icons/go';
 import { Table, TableHeader, TableRow, TableHead } from '@/components/ui/table';
 import { TablePagination } from '@/components/shared/table-pagination';
@@ -15,7 +13,6 @@ import { useTrustedVaultMetadata } from '@/hooks/useTrustedVaultMetadata';
 import { useMarketPreferences } from '@/stores/useMarketPreferences';
 import { useMarketsFilters } from '@/stores/useMarketsFilters';
 import type { Market } from '@/utils/types';
-import { cn } from '@/utils/components';
 import { SortColumn } from '../constants';
 import { MarketTableBody } from './market-table-body';
 import { HTSortable } from './market-table-utils';
@@ -37,12 +34,6 @@ type MarketsTableProps = {
   isMobile: boolean;
 };
 
-const pairSortOptions = [
-  { column: SortColumn.LoanAsset, label: 'Loan' },
-  { column: SortColumn.CollateralAsset, label: 'Collateral' },
-  { column: SortColumn.LLTV, label: 'LLTV' },
-];
-
 function MarketsTable({
   currentPage,
   setCurrentPage,
@@ -60,8 +51,6 @@ function MarketsTable({
 }: MarketsTableProps) {
   const {
     columnVisibility,
-    groupMarketColumns,
-    setAll,
     sortColumn,
     setSortColumn,
     sortDirection,
@@ -109,9 +98,6 @@ function MarketsTable({
     [sortColumn, sortDirection, setSortColumn, setSortDirection],
   );
 
-  const pairSort = pairSortOptions.find((option) => option.column === sortColumn);
-  const sortIcon = sortDirection === 1 ? <ArrowUpIcon /> : <ArrowDownIcon />;
-
   const indexOfLastEntry = currentPage * entriesPerPage;
   const indexOfFirstEntry = indexOfLastEntry - entriesPerPage;
   const currentEntries = markets.slice(indexOfFirstEntry, indexOfLastEntry);
@@ -156,32 +142,7 @@ function MarketsTable({
   return (
     <div className={containerClassName}>
       <TableContainerWithHeader
-        title={
-          <div
-            role="group"
-            aria-label="Market layout"
-            className="inline-flex gap-0.5 rounded-md border border-border bg-hovered p-0.5"
-          >
-            {[
-              { name: 'Columns', icon: ColumnsIcon, grouped: false },
-              { name: 'Pairs', icon: RowsIcon, grouped: true },
-            ].map(({ name, icon: Icon, grouped }) => (
-              <button
-                type="button"
-                key={name}
-                aria-pressed={groupMarketColumns === grouped}
-                onClick={() => setAll({ groupMarketColumns: grouped })}
-                className={cn(
-                  'inline-flex h-7 items-center gap-1.5 rounded-sm px-2.5 text-xs font-medium transition-colors motion-reduce:transition-none',
-                  groupMarketColumns === grouped ? 'bg-surface text-primary shadow-sm' : 'text-secondary hover:bg-primary/5',
-                )}
-              >
-                <Icon className={cn('size-3.5', groupMarketColumns === grouped && 'text-monarch-primary')} />
-                {name}
-              </button>
-            ))}
-          </div>
-        }
+        title="Market overview"
         actions={
           <MarketsTableActions
             onRefresh={onRefresh}
@@ -224,73 +185,28 @@ function MarketsTable({
                   showDirection={false}
                 />
                 <TableHead className="font-normal px-2 py-2 whitespace-nowrap"> ID </TableHead>
-                {groupMarketColumns ? (
-                  <TableHead
-                    className="text-left"
-                    aria-sort={pairSort ? (sortDirection === 1 ? 'ascending' : 'descending') : undefined}
-                  >
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <button
-                          type="button"
-                          aria-label="Sort market pairs"
-                          className="inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 hover:text-primary"
-                        >
-                          Market{' '}
-                          {pairSort ? (
-                            <>
-                              · {pairSort.label}
-                              {sortIcon}
-                            </>
-                          ) : (
-                            <ChevronDownIcon />
-                          )}
-                        </button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent
-                        align="start"
-                        aria-label="Sort market pairs"
-                      >
-                        {pairSortOptions.map(({ column, label }) => (
-                          <DropdownMenuItem
-                            key={column}
-                            onSelect={() => titleOnclick(column)}
-                            endContent={column === sortColumn ? sortIcon : undefined}
-                          >
-                            {label}
-                          </DropdownMenuItem>
-                        ))}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </TableHead>
-                ) : (
-                  <>
-                    <HTSortable
-                      label="Loan"
-                      sortColumn={sortColumn}
-                      titleOnclick={titleOnclick}
-                      sortDirection={sortDirection}
-                      targetColumn={SortColumn.LoanAsset}
-                    />
-                    <HTSortable
-                      label="Collateral"
-                      sortColumn={sortColumn}
-                      titleOnclick={titleOnclick}
-                      sortDirection={sortDirection}
-                      targetColumn={SortColumn.CollateralAsset}
-                    />
-                  </>
-                )}
+                <HTSortable
+                  label="Loan"
+                  sortColumn={sortColumn}
+                  titleOnclick={titleOnclick}
+                  sortDirection={sortDirection}
+                  targetColumn={SortColumn.LoanAsset}
+                />
+                <HTSortable
+                  label="Collateral"
+                  sortColumn={sortColumn}
+                  titleOnclick={titleOnclick}
+                  sortDirection={sortDirection}
+                  targetColumn={SortColumn.CollateralAsset}
+                />
                 <TableHead className="font-normal px-2 py-2 whitespace-nowrap">Oracle</TableHead>
-                {!groupMarketColumns && (
-                  <HTSortable
-                    label="LLTV"
-                    sortColumn={sortColumn}
-                    titleOnclick={titleOnclick}
-                    sortDirection={sortDirection}
-                    targetColumn={SortColumn.LLTV}
-                  />
-                )}
+                <HTSortable
+                  label="LLTV"
+                  sortColumn={sortColumn}
+                  titleOnclick={titleOnclick}
+                  sortDirection={sortDirection}
+                  targetColumn={SortColumn.LLTV}
+                />
                 {columnVisibility.trustedBy && <TableHead className="font-normal px-2 py-2 whitespace-nowrap">Trusted By</TableHead>}
                 {columnVisibility.totalSupply && (
                   <HTSortable

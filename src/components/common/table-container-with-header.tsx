@@ -1,8 +1,7 @@
 import Link from 'next/link';
 import { ArrowTopRightIcon } from '@radix-ui/react-icons';
 
-function TableHeading({ title, href }: { title: React.ReactNode; href?: string }) {
-  if (typeof title !== 'string') return title;
+function TableHeading({ title, href }: { title: string; href?: string }) {
   return (
     <h3 className="font-monospace text-xs uppercase text-secondary">
       {href ? (
@@ -21,7 +20,7 @@ function TableHeading({ title, href }: { title: React.ReactNode; href?: string }
 }
 
 type TableContainerWithHeaderProps = {
-  title: React.ReactNode;
+  title: string;
   titleHref?: string;
   actions?: React.ReactNode;
   children: React.ReactNode;

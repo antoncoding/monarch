@@ -49,7 +49,7 @@ export function ReviewAction({
           aria-label={`Review ${label}`}
           className="space-y-3 rounded-lg border border-border bg-hovered p-4 text-sm"
         >
-          <h3 className="font-semibold">Review {label}</h3>
+          <h3 className="font-zen text-lg font-normal">Review {label}</h3>
           <div className="flex items-baseline justify-between gap-3">
             <span className="text-secondary">Amount</span>
             <strong className="break-all text-right text-lg tabular-nums">
