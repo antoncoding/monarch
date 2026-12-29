@@ -482,7 +482,7 @@ function MarketPair({ market }: { market: Market }) {
       href={`/market/${chainId}/${uniqueKey}`}
       prefetch={false}
       aria-label={`Open ${name}, ${Number(lltv) / 1e16}% LLTV, ${uniqueKey.slice(2, 8)}`}
-      className="group/pair flex items-center gap-2 whitespace-nowrap rounded-md px-1.5 py-1 text-primary no-underline transition-colors hover:bg-primary/5 focus-visible:bg-primary/5"
+      className="group/pair inline-flex min-w-max items-center gap-1.5 whitespace-nowrap rounded-md px-1 py-1 text-primary no-underline transition-colors hover:bg-primary/5 focus-visible:bg-primary/5"
     >
       <span className="flex shrink-0 items-center -space-x-1.5">
         {[loanAsset, collateralAsset].map((token, i) => (
@@ -502,7 +502,7 @@ function MarketPair({ market }: { market: Market }) {
         ))}
       </span>
       <span
-        className="max-w-48 truncate font-medium underline-offset-4 group-hover/pair:underline group-focus-visible/pair:underline"
+        className="max-w-48 shrink-0 truncate font-medium underline-offset-4 group-hover/pair:underline group-focus-visible/pair:underline"
         title={name}
       >
         {name}
