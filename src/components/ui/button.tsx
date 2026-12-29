@@ -6,17 +6,17 @@ import { cn } from '@/utils/index';
 import { Spinner } from './spinner';
 
 const buttonVariants = cva(
-  'relative inline-flex items-center justify-center gap-2 whitespace-nowrap text-sm font-medium transition-[color,background-color,border-color,box-shadow,scale] duration-150 motion-reduce:transition-none motion-reduce:transform-none motion-reduce:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:pointer-events-none disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0',
+  'relative inline-flex items-center justify-center gap-2 whitespace-nowrap text-sm font-normal transition-[color,background-color,border-color,filter,scale] duration-150 motion-reduce:transition-none motion-reduce:transform-none motion-reduce:scale-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:pointer-events-none disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0',
   {
     variants: {
       variant: {
         // For buttons on background areas
         default:
-          'border border-border bg-surface text-foreground hover:bg-hovered shadow-sm active:scale-[0.98] active:brightness-90',
+          'border border-border bg-surface text-foreground hover:bg-hovered active:scale-[0.98] active:brightness-90',
 
         // Primary action button
         primary:
-          'bg-primary text-[#16181a] hover:brightness-105 shadow-sm active:scale-[0.98] active:brightness-95',
+          'bg-primary text-primary-foreground hover:brightness-95 active:scale-[0.98] active:brightness-90',
 
         // For buttons on surface-colored backgrounds (cards, modals, tables)
         surface:

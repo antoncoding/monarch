@@ -52,7 +52,7 @@ export function ReviewAction({
           <h3 className="font-zen text-lg font-normal">Review {label}</h3>
           <div className="flex items-baseline justify-between gap-3">
             <span className="text-secondary">Amount</span>
-            <strong className="break-all text-right text-lg tabular-nums">
+            <strong className="break-all text-right text-lg font-normal tabular-nums">
               {formatUnits(amount, market.loanAsset.decimals)} {symbol ?? market.loanAsset.symbol}
             </strong>
           </div>
