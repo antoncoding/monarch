@@ -128,8 +128,8 @@ function Options({
           <label
             key={id}
             className={cn(
-              'flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] transition-colors hover:bg-hovered focus-within:ring-inset focus-within:ring-1 focus-within:ring-action',
-              selected && 'bg-action/15 font-medium',
+              'flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] transition-colors hover:bg-hovered focus-within:ring-inset focus-within:ring-1 focus-within:ring-primary',
+              selected && 'bg-primary/15 font-medium',
             )}
           >
             {icon}
@@ -155,7 +155,7 @@ function Options({
                 choose();
                 onPick?.();
               }}
-              className="size-3.5 shrink-0 accent-amber-600"
+              className="size-3.5 shrink-0 accent-primary"
             />
           </label>
         ))}
@@ -258,7 +258,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
               )}
             </h1>
             <div className="flex flex-wrap items-center gap-2">
-              <label className="flex h-9 w-[clamp(180px,21vw,290px)] items-center gap-2 rounded-md border border-border bg-surface px-3 focus-within:ring-1 focus-within:ring-action">
+              <label className="flex h-9 w-[clamp(180px,21vw,290px)] items-center gap-2 rounded-md border border-border bg-surface px-3 focus-within:ring-1 focus-within:ring-primary">
                 <MagnifyingGlassIcon className="size-4 shrink-0 text-secondary" />
                 <input
                   type="search"
@@ -279,7 +279,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
                   onClick={filters.toggleStarredOnly}
                   className="gap-1.5 text-[13px]"
                 >
-                  {filters.starredOnly ? <StarFilledIcon className="text-amber-500" /> : <StarIcon />}Starred
+                  {filters.starredOnly ? <StarFilledIcon className="text-monarch-primary" /> : <StarIcon />}Starred
                 </Button>
               )}
               <Popover
@@ -291,15 +291,15 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
                     size="sm"
                     aria-label="Filters"
                     className={cn(
-                      'h-9 px-3 text-[13px] data-[state=open]:border-action data-[state=open]:bg-action/10',
-                      active.length > 0 && 'border-action bg-action/10',
+                      'h-9 px-3 text-[13px] data-[state=open]:border-primary data-[state=open]:bg-primary/10',
+                      active.length > 0 && 'border-primary bg-primary/10',
                     )}
                   >
                     <MixerHorizontalIcon />
                     Filters
                     {affected && (
                       <span
-                        className="size-1.5 rounded-full bg-action"
+                        className="size-1.5 rounded-full bg-primary"
                         title="Some risk checks are unavailable"
                       />
                     )}
@@ -325,7 +325,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
                         <TabsTrigger
                           key={label}
                           value={label}
-                          className="mr-0 flex-1 text-[13px] first:mr-0 after:inset-x-2 data-[state=active]:after:bg-action"
+                          className="mr-0 flex-1 text-[13px] first:mr-0 after:inset-x-2 data-[state=active]:after:bg-primary"
                         >
                           {label}
                         </TabsTrigger>
@@ -341,7 +341,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
                         placeholder="Find an asset"
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
-                        className="mb-2 h-9 w-full rounded-md border border-border bg-hovered px-3 text-[13px] focus-visible:outline-action"
+                        className="mb-2 h-9 w-full rounded-md border border-border bg-hovered px-3 text-[13px] focus-visible:outline-primary"
                       />
                       <div className="flex gap-2">
                         <Options

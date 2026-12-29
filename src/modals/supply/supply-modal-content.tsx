@@ -71,7 +71,7 @@ export function SupplyModalContent({ onClose, market, refetch, onAmountChange }:
     }
   }, [permit2Authorized, useEth, usePermit2Setting, isApproved, approveAndSupply, signAndSupply]);
   const amountInputClassName =
-    'h-12 rounded-md bg-surface px-3 py-2 text-xl font-medium tabular-nums focus-visible:ring-2 focus-visible:ring-action';
+    'h-12 rounded-md bg-surface px-3 py-2 text-xl font-medium tabular-nums focus-visible:ring-2 focus-visible:ring-primary';
 
   return (
     <>

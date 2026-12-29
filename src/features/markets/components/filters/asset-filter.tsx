@@ -99,7 +99,7 @@ export default function AssetFilter({
       <button
         type="button"
         className={cn(
-          'bg-surface flex h-10 items-center gap-2 rounded-sm px-3 shadow-sm transition-all duration-200 hover:bg-hovered',
+          'bg-surface flex h-10 items-center gap-2 rounded-md px-3 shadow-sm transition-all duration-200 hover:bg-hovered',
           'min-w-[120px] max-w-[220px]',
           isOpen && 'min-w-[180px]',
         )}
@@ -127,7 +127,7 @@ export default function AssetFilter({
       </button>
 
       {isOpen && !loading && (
-        <div className="bg-surface absolute z-50 mt-1 w-full min-w-[180px] rounded-sm shadow-lg">
+        <div className="bg-surface absolute z-50 mt-1 w-full min-w-[180px] rounded-lg shadow-lg">
           <input
             aria-label="Search tokens"
             type="text"
@@ -165,7 +165,7 @@ export default function AssetFilter({
             </ul>
             <div className="bg-surface absolute bottom-0 left-0 right-0 p-1.5">
               <button
-                className="hover:bg-main flex w-full items-center justify-between rounded-sm p-1.5 text-xs text-secondary hover:text-normal"
+                className="hover:bg-main flex w-full items-center justify-between rounded-md p-1.5 text-xs text-secondary hover:text-normal"
                 onClick={clearSelection}
                 type="button"
               >

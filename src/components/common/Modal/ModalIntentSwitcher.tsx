@@ -33,7 +33,7 @@ export function ModalIntentSwitcher({ value, options, onValueChange, className }
         <button
           type="button"
           className={cn(
-            'inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-hovered focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action',
+            'inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-hovered focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
             className,
           )}
         >
@@ -54,7 +54,7 @@ export function ModalIntentSwitcher({ value, options, onValueChange, className }
             }}
             endContent={value === option.value && <CheckIcon aria-hidden="true" />}
             aria-current={value === option.value ? 'true' : undefined}
-            className={cn(value === option.value && 'bg-action/15 font-medium')}
+            className={cn(value === option.value && 'bg-primary/15 font-medium')}
           >
             {option.label}
           </DropdownMenuItem>

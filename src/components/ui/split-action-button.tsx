@@ -46,7 +46,7 @@ export function SplitActionButton({
       disabled={disabled}
       className={cn(
         'inline-flex items-center gap-1.5 pl-3 pr-2 py-2 text-sm font-medium transition-all duration-200',
-        'rounded-l-sm rounded-r-none',
+        'rounded-l-md rounded-r-none',
         'bg-surface text-foreground hover:brightness-95',
         'active:scale-[0.98] active:brightness-90 disabled:opacity-50 disabled:pointer-events-none',
       )}
@@ -76,7 +76,7 @@ export function SplitActionButton({
             aria-label={`${label} actions`}
             className={cn(
               'inline-flex items-center justify-center px-1 transition-all duration-200',
-              'rounded-l-none rounded-r-sm',
+              'rounded-l-none rounded-r-md',
               'bg-surface text-foreground hover:brightness-95',
               'border-l border-border/20',
               'active:brightness-90',

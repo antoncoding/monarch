@@ -91,7 +91,7 @@ const DropdownMenuItem = React.forwardRef<
     ref={ref}
     className={cn(
       "relative flex cursor-pointer select-none items-center gap-3 rounded-md px-3 py-2 text-sm outline-none transition-colors font-inter",
-      "text-primary hover:bg-hovered focus:bg-hovered data-[state=checked]:bg-action/15 motion-reduce:transition-none",
+      "text-primary hover:bg-hovered focus:bg-hovered data-[state=checked]:bg-primary/15 motion-reduce:transition-none",
       "data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
       "[&>svg]:size-4 [&>svg]:shrink-0",
       inset && "pl-8",
@@ -117,7 +117,7 @@ const DropdownMenuCheckboxItem = React.forwardRef<
     ref={ref}
     className={cn(
       "relative flex cursor-pointer select-none items-center gap-3 rounded-md px-3 py-2 text-sm outline-none transition-colors font-inter",
-      "text-primary hover:bg-hovered focus:bg-hovered data-[state=checked]:bg-action/15 motion-reduce:transition-none",
+      "text-primary hover:bg-hovered focus:bg-hovered data-[state=checked]:bg-primary/15 motion-reduce:transition-none",
       "data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
       className
     )}
@@ -157,7 +157,7 @@ const DropdownMenuRadioItem = React.forwardRef<
     ref={ref}
     className={cn(
       "relative flex cursor-pointer select-none items-center gap-4 rounded-md px-3 py-2 text-sm outline-none transition-colors font-inter",
-      "text-primary hover:bg-hovered focus:bg-hovered data-[state=checked]:bg-action/15 motion-reduce:transition-none",
+      "text-primary hover:bg-hovered focus:bg-hovered data-[state=checked]:bg-primary/15 motion-reduce:transition-none",
       "data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
       !startContent && "pl-8",
       className

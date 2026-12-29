@@ -61,8 +61,8 @@ export function TokenNetworkDropdown({
           disabled={disabled}
           className={cn(
             triggerVariant === 'inline'
-              ? 'flex h-8 min-w-[108px] max-w-[180px] items-center gap-1 rounded-sm bg-hovered px-2 transition hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-50'
-              : 'flex h-10 min-w-[120px] items-center gap-1.5 rounded-sm bg-hovered px-4 transition hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-50',
+              ? 'flex h-8 min-w-[108px] max-w-[180px] items-center gap-1 rounded-md bg-hovered px-2 transition hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-50'
+              : 'flex h-10 min-w-[120px] items-center gap-1.5 rounded-md bg-hovered px-4 transition hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-50',
             triggerClassName,
           )}
         >

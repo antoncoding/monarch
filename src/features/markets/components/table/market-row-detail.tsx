@@ -1,3 +1,5 @@
+import Link from 'next/link';
+import { ArrowTopRightIcon } from '@radix-ui/react-icons';
 import { Info } from '@/components/Info/info';
 import { MarketUsdValue } from './market-table-utils';
 import { OracleTypeInfo } from '@/features/markets/components/oracle';
@@ -61,7 +63,17 @@ export function ExpandedMarketDetail({ market, marketMetrics }: ExpandedMarketDe
       {/* market info */}
       <div className="lg:w-1/3">
         <div className="mb-1 flex items-start justify-between text-base">
-          <p className="mb-2 font-zen">Market State</p>
+          <Link
+            href={`/market/${market.morphoBlue.chain.id}/${market.uniqueKey}`}
+            prefetch={false}
+            className="mb-2 inline-flex max-w-full items-center gap-1 rounded-md font-medium text-primary no-underline hover:underline focus-visible:underline"
+            aria-label={`Open market ${market.loanAsset.symbol} / ${market.collateralAsset.symbol}`}
+          >
+            <span className="truncate">
+              {market.loanAsset.symbol} / {market.collateralAsset.symbol}
+            </span>
+            <ArrowTopRightIcon className="size-4 shrink-0 text-secondary" />
+          </Link>
         </div>
         <div className="mb-1 flex items-start justify-between">
           <p className="font-inter text-sm opacity-80">Available Liquidity</p>

@@ -91,7 +91,7 @@ export function RiskIndicator({ level, description, mode = 'simple', warningDeta
   return (
     <Tooltip
       content={tooltipContent}
-      className="max-w-[300px] rounded-sm"
+      className="max-w-[300px]"
     >
       <span
         role="img"

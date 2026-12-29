@@ -88,7 +88,7 @@ export function FromMarketsTable({ positions, selectedMarketUniqueKey, onSelectM
                             aria-label={`Use ${position.market.collateralAsset.symbol} market as source`}
                             onChange={() => onSelectMarket(position.market.uniqueKey)}
                             onClick={(e) => e.stopPropagation()}
-                            className="size-3.5 shrink-0 accent-amber-600"
+                            className="size-3.5 shrink-0 accent-primary"
                           />
                           <MarketIdentity
                             market={position.market}

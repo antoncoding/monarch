@@ -15,7 +15,7 @@ export function CompactSearchInput({ value, onChange, placeholder = 'Search...',
   return (
     <div
       className={cn(
-        'bg-surface flex h-10 items-center gap-2 rounded-sm px-3 shadow-sm transition-all duration-200',
+        'bg-surface flex h-10 items-center gap-2 rounded-md px-3 shadow-sm transition-all duration-200',
         'focus-within:ring-1 focus-within:ring-primary/50',
         className,
       )}

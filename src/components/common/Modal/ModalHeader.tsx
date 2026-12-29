@@ -48,7 +48,7 @@ export function ModalHeader({
   const handleAuxiliaryClick = auxiliaryAction?.onClick;
   const handleClose = onClose;
   const iconButtonBaseClass =
-    'flex h-8 w-8 items-center justify-center rounded-md text-secondary transition-colors hover:bg-hovered hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action';
+    'flex h-8 w-8 items-center justify-center rounded-md text-secondary transition-colors hover:bg-hovered hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
   const titleNode =
     typeof title === 'string' ? (
       <span className={`${titleSizeClass} leading-tight`}>{title}</span>

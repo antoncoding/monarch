@@ -39,7 +39,7 @@ export default function DiscoveryFilter() {
         return (
           <label
             key={category}
-            className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-sm hover:bg-hovered has-checked:bg-action/15"
+            className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-sm hover:bg-hovered has-checked:bg-primary/15"
           >
             {CATEGORY_ICONS[category]}
             {MARKET_DISCOVERY_CATEGORY_META[category].label}
@@ -53,7 +53,7 @@ export default function DiscoveryFilter() {
               type="checkbox"
               checked={selected}
               onChange={() => toggleDiscoveryCategory(category)}
-              className="accent-amber-600"
+              className="accent-primary"
             />
           </label>
         );

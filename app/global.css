@@ -9,8 +9,6 @@
   /* Primary colors from tailwind.config.ts */
   --color-primary: #f45f2d;
   --color-monarch-primary: #f45f2d;
-  --color-action: #ffae50;
-  --color-action-foreground: #34200c;
 }
 
 /* Use @theme inline for CSS variables that change based on theme */
@@ -54,10 +52,11 @@
 
 /* Border radius and other theme variables */
 @theme {
-  /* Border radius - restore Tailwind v3 defaults for backward compatibility */
-  --radius-sm: 0.125rem; /* rounded-sm = 2px (v3 default, used for buttons/inputs/filters) */
-  --radius-md: 0.375rem; /* rounded-md = 6px (same in v3/v4) */
-  --radius-lg: 0.5rem; /* rounded-lg = 8px (same in v3/v4) */
+  /* Compact marks, controls, floating surfaces, dialogs. The default rounded utility is 4px. */
+  --radius-sm: 0.125rem;
+  --radius-md: 0.25rem;
+  --radius-lg: 0.375rem;
+  --radius-xl: 0.5rem;
 
   /* Font weights from tailwind.config.ts */
   --font-weight-normal: 400;
@@ -88,7 +87,7 @@
   /* Custom button styles - migrated from tailwind.config.ts plugin */
   button,
   .nextui-button {
-    border-radius: 0.375rem; /* rounded */
+    border-radius: var(--radius-md);
   }
 }
 
@@ -255,7 +254,6 @@
   --border: 214.3 31.8% 91.4%;
   --input: 214.3 31.8% 91.4%;
   --ring: 14 100% 57%;
-  --radius: 0.5rem;
 
   color-scheme: light;
 }
@@ -416,7 +414,7 @@ tbody tr:not(.no-hover-effect tr) {
   border-left: 2px solid transparent;
 }
 
-tbody tr:not(.no-hover-effect tr):hover {
+tbody tr:not(.no-hover-effect tr):where(:not(.table-body-focused, .market-discovery-focused)):hover {
   background-color: var(--palette-bg-hovered);
   border-left: 2px solid transparent;
 }
@@ -433,8 +431,8 @@ tbody tr.market-discovery-focused:hover {
 
 tbody tr.table-body-focused,
 tbody tr.table-body-focused:hover {
-  background-color: color-mix(in srgb, var(--color-action) 12%, var(--color-background-secondary));
-  border-left: 2px solid var(--color-action) !important;
+  background-color: color-mix(in srgb, var(--color-primary) 12%, var(--color-background-secondary));
+  border-left: 2px solid var(--color-primary) !important;
 }
 
 .table-body-focused > .collaps-viewer {
@@ -550,7 +548,7 @@ pre {
   }
 }
 
-/* Radix resolves the origin after collision detection. Keep its positioning intact. */
+/* Animate entry only. Radix can unmount immediately even if reduced motion changes mid-close. */
 @media (prefers-reduced-motion: no-preference) {
   .monarch-flyout:not([data-state="closed"]) {
     animation: surface-enter 145ms cubic-bezier(0.18, 0.88, 0.24, 1);
@@ -564,11 +562,6 @@ pre {
     animation: surface-fade 145ms ease-out;
   }
 
-  .monarch-flyout[data-state="closed"],
-  .monarch-backdrop[data-state="closed"],
-  .monarch-modal[data-state="closed"] {
-    animation: surface-fade 95ms ease-in reverse;
-  }
 }
 
 @keyframes surface-enter {

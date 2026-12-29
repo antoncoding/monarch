@@ -27,7 +27,7 @@ export function Avatar({ address, size = 30, rounded = true }: AvatarProps) {
         alt={`Avatar for ${address}`}
         width={size}
         height={size}
-        style={{ borderRadius: rounded ? '50%' : '5px' }}
+        style={{ borderRadius: rounded ? '50%' : 'var(--radius-md)' }}
         unoptimized
         onError={() => setEffigyErrorAddress(address)}
       />

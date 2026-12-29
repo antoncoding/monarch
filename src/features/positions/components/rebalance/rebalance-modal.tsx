@@ -1128,7 +1128,7 @@ export function RebalanceModal({ groupedPosition, isOpen, onOpenChange, refetch 
                               onChange={(event) => handleMaxAllocationInputChange(row.market.uniqueKey, event.target.value)}
                               onBlur={() => handleMaxAllocationInputBlur(row.market.uniqueKey)}
                               aria-label={`Maximum allocation percentage for ${row.market.collateralAsset.symbol}`}
-                              className="h-8 w-16 rounded-md border border-border bg-surface px-2 text-right text-[13px] focus-visible:outline-action"
+                              className="h-8 w-16 rounded-md border border-border bg-surface px-2 text-right text-[13px] focus-visible:outline-primary"
                             />
                             <button
                               type="button"

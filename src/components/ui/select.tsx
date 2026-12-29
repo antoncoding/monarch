@@ -19,7 +19,7 @@ const SelectTrigger = React.forwardRef<
     ref={ref}
     className={cn(
       'flex h-10 w-full items-center justify-between rounded-md bg-surface px-3 py-2 text-sm text-primary font-inter',
-      'border border-border outline-none focus-visible:ring-2 focus-visible:ring-action',
+      'border border-border outline-none focus-visible:ring-2 focus-visible:ring-primary',
       'disabled:cursor-not-allowed disabled:opacity-50',
       '[&>span]:line-clamp-1',
       className,
@@ -106,7 +106,7 @@ const SelectItem = React.forwardRef<
     ref={ref}
     className={cn(
       'relative flex w-full cursor-pointer select-none items-center rounded-md py-1.5 pl-8 pr-2 text-sm outline-none font-inter',
-      'focus:bg-hovered focus:text-primary data-[state=checked]:bg-action/15 transition-colors motion-reduce:transition-none',
+      'focus:bg-hovered focus:text-primary data-[state=checked]:bg-primary/15 transition-colors motion-reduce:transition-none',
       'data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
       className,
     )}

@@ -22,12 +22,13 @@ export function HTSortable({ label, sortColumn, titleOnclick, sortDirection, tar
   return (
     <TableHead
       className={`px-2 py-1 ${sortingCurrent ? 'text-primary' : ''}`}
+      aria-sort={showDirection && sortingCurrent ? (sortDirection === 1 ? 'ascending' : 'descending') : undefined}
       onClick={() => titleOnclick(targetColumn)}
       style={{ padding: '0.5rem' }}
     >
       <div className="flex items-center justify-center gap-1 font-normal hover:cursor-pointer whitespace-nowrap">
         <div>{label}</div>
-        {showDirection && (sortingCurrent ? sortDirection === 1 ? <ArrowDownIcon /> : <ArrowUpIcon /> : null)}
+        {showDirection && (sortingCurrent ? sortDirection === 1 ? <ArrowUpIcon /> : <ArrowDownIcon /> : null)}
       </div>
     </TableHead>
   );

@@ -53,6 +53,7 @@ type MarketPreferencesState = {
   showKnownTroubledMarkets: boolean;
   columnVisibility: ColumnVisibility;
   tableViewMode: 'compact' | 'expanded';
+  groupMarketColumns: boolean;
 
   // Starred Markets
   starredMarkets: string[]; // Array of market uniqueKeys
@@ -145,6 +146,7 @@ export const useMarketPreferences = create<MarketPreferencesStore>()(
       showKnownTroubledMarkets: false,
       columnVisibility: DEFAULT_COLUMN_VISIBILITY,
       tableViewMode: 'compact',
+      groupMarketColumns: false,
       starredMarkets: [],
       usdMinSupply: DEFAULT_MIN_SUPPLY_USD.toString(),
       usdMinBorrow: '',

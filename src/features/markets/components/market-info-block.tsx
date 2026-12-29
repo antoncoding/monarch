@@ -82,7 +82,6 @@ export function MarketInfoBlockCompact({ market, amount, className }: MarketInfo
           <div className="mt-1 flex items-center gap-2">
             <span className="min-w-[100px] text-xs text-secondary">APY: {(market.state.supplyApy * 100).toFixed(2)}%</span>
             <Tooltip
-              className="rounded-sm"
               content={
                 <div className="flex rounded-sm p-4 opacity-80">
                   <div className="flex w-full gap-4">

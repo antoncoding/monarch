@@ -82,7 +82,7 @@ export function MarketActionsDropdown({ market, position, hasBorrowPosition = fa
             size="icon"
             variant="ghost"
             aria-label={`Actions for ${market.loanAsset.symbol} / ${market.collateralAsset.symbol}`}
-            className="size-7 data-[state=open]:bg-action/15"
+            className="size-7 data-[state=open]:bg-primary/15"
           >
             <IoEllipsisHorizontal className="h-3 w-3" />
           </Button>

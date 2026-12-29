@@ -99,7 +99,7 @@ function HTSortable({
     >
       <div className="flex items-center justify-center gap-1">
         <div>{label}</div>
-        {isSorting && (sortDirection === 1 ? <ArrowDownIcon /> : <ArrowUpIcon />)}
+        {isSorting && (sortDirection === 1 ? <ArrowUpIcon /> : <ArrowDownIcon />)}
       </div>
     </th>
   );

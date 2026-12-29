@@ -85,7 +85,7 @@ export function RebalanceActionRow({
         <div className="flex items-center gap-2">
           <span className="text-xs text-secondary">From</span>
           <div
-            className={`bg-hovered min-w-[140px] rounded-sm border border-gray-200 px-2 py-1.5 dark:border-gray-700 ${
+            className={`bg-hovered min-w-[140px] rounded-md border border-gray-200 px-2 py-1.5 dark:border-gray-700 ${
               fromMarket ? '' : 'border-dashed opacity-60'
             }`}
           >
@@ -112,7 +112,7 @@ export function RebalanceActionRow({
                 <button
                   type="button"
                   onClick={onToMarketClick}
-                  className="bg-hovered min-w-[140px] rounded-sm border border-dashed border-gray-200 px-2 py-1.5 text-left transition-colors hover:border-primary hover:bg-primary/5 dark:border-gray-700 dark:hover:border-primary"
+                  className="bg-hovered min-w-[140px] rounded-md border border-dashed border-gray-200 px-2 py-1.5 text-left transition-colors hover:border-primary hover:bg-primary/5 dark:border-gray-700 dark:hover:border-primary"
                 >
                   {toMarket ? (
                     <MarketIdentity
@@ -139,7 +139,7 @@ export function RebalanceActionRow({
                 )}
               </>
             ) : (
-              <div className="bg-hovered min-w-[140px] rounded-sm border border-gray-200 px-2 py-1.5 dark:border-gray-700">
+              <div className="bg-hovered min-w-[140px] rounded-md border border-gray-200 px-2 py-1.5 dark:border-gray-700">
                 {toMarket ? (
                   <MarketIdentity
                     market={toMarket}
@@ -187,7 +187,7 @@ export function RebalanceActionRow({
 
       {/* Column 3: Amount Input/Display + Button */}
       <div className="flex items-center justify-end gap-2">
-        <div className="bg-hovered relative h-8 rounded-sm">
+        <div className="bg-hovered relative h-8 rounded-md">
           {mode === 'input' ? (
             <>
               <input
@@ -195,7 +195,7 @@ export function RebalanceActionRow({
                 value={displayAmount}
                 onChange={(e) => onAmountChange?.(e.target.value)}
                 placeholder="0.0"
-                className="h-full w-32 rounded-sm bg-transparent px-2 pr-8 text-right text-sm focus:border-primary focus:outline-none"
+                className="h-full w-32 rounded-md bg-transparent px-2 pr-8 text-right text-sm focus:border-primary focus:outline-none"
               />
               <div className="absolute right-2 top-1/2 -translate-y-1/2">
                 <TokenIcon
@@ -239,7 +239,7 @@ export function RebalanceActionRow({
           <button
             type="button"
             onClick={onRemoveAction}
-            className="flex h-8 w-[64px] items-center justify-center rounded-sm p-1.5 text-secondary transition-colors hover:bg-red-500/10 hover:text-red-500"
+            className="flex h-8 w-[64px] items-center justify-center rounded-md p-1.5 text-secondary transition-colors hover:bg-red-500/10 hover:text-red-500"
             aria-label="Remove action"
           >
             <TrashIcon className="h-4 w-4" />

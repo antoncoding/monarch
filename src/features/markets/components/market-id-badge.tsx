@@ -2,8 +2,10 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
+import { ArrowTopRightIcon } from '@radix-ui/react-icons';
 import { LuCopy } from 'react-icons/lu';
 import { Tooltip } from '@/components/ui/tooltip';
+import { cn } from '@/utils/components';
 import { useStyledToast } from '@/hooks/useStyledToast';
 import { getNetworkImg } from '@/utils/networks';
 
@@ -27,7 +29,7 @@ export function MarketIdBadge({ marketId, chainId, showNetworkIcon = false, show
   };
 
   const badge = (
-    <div className="flex cursor-pointer items-center gap-1.5">
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
       {showNetworkIcon && chainImg && (
         <Image
           src={chainImg}
@@ -36,17 +38,15 @@ export function MarketIdBadge({ marketId, chainId, showNetworkIcon = false, show
           height={15}
         />
       )}
-      <span className="rounded bg-gray-100 px-1 py-0.5 font-monospace text-xs underline decoration-dotted decoration-gray-400 underline-offset-2 opacity-70 dark:bg-gray-800 dark:decoration-gray-500">
-        {displayId}
-      </span>
-    </div>
+      <span className={cn('font-monospace text-xs', showLink && 'underline decoration-dotted underline-offset-4')}>{displayId}</span>
+    </span>
   );
 
   if (showLink) {
     const tooltipContent = (
       <div className="flex items-center gap-3">
         <div>
-          <p className="text-xs uppercase tracking-wider text-secondary">Market ID</p>
+          <p className="text-xs uppercase tracking-wider text-secondary">Open market</p>
           <span className="font-monospace text-xs">{`${marketId.slice(0, 10)}...`}</span>
         </div>
         <button
@@ -68,10 +68,12 @@ export function MarketIdBadge({ marketId, chainId, showNetworkIcon = false, show
         <Link
           prefetch={false}
           href={`/market/${chainId}/${marketId}`}
-          className="no-underline"
+          className="group/id inline-flex items-center gap-0.5 rounded-md py-1 text-secondary no-underline transition-colors hover:text-primary focus-visible:text-primary"
+          aria-label={`Open market ${displayId} on chain ${chainId}`}
           onClick={(e) => e.stopPropagation()}
         >
           {badge}
+          <ArrowTopRightIcon className="size-3 opacity-0 transition-opacity group-hover/id:opacity-100 group-focus-visible/id:opacity-100 motion-reduce:transition-none" />
         </Link>
       </Tooltip>
     );

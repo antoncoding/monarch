@@ -62,7 +62,7 @@ export default function ButtonGroup({
     <div
       className={clsx(
         'inline-flex',
-        isCompact ? 'h-10 overflow-hidden rounded-sm bg-surface shadow-sm' : 'rounded shadow-sm',
+        isCompact ? 'h-10 overflow-hidden rounded-md bg-surface shadow-sm' : 'rounded shadow-sm',
       )}
       role="group"
       aria-label={ariaLabel}

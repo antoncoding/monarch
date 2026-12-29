@@ -1,5 +1,28 @@
+import Link from 'next/link';
+import { ArrowTopRightIcon } from '@radix-ui/react-icons';
+
+function TableHeading({ title, href }: { title: React.ReactNode; href?: string }) {
+  if (typeof title !== 'string') return title;
+  return (
+    <h3 className="font-monospace text-xs uppercase text-secondary">
+      {href ? (
+        <Link
+          href={href}
+          className="inline-flex items-center gap-1.5 rounded-md no-underline hover:text-primary hover:underline focus-visible:underline"
+        >
+          {title}
+          <ArrowTopRightIcon className="size-3.5" />
+        </Link>
+      ) : (
+        title
+      )}
+    </h3>
+  );
+}
+
 type TableContainerWithHeaderProps = {
-  title: string;
+  title: React.ReactNode;
+  titleHref?: string;
   actions?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
@@ -29,11 +52,14 @@ type TableContainerWithHeaderProps = {
  *   <Table>...</Table>
  * </TableContainerWithHeader>
  */
-export function TableContainerWithHeader({ title, actions, children, className = '' }: TableContainerWithHeaderProps) {
+export function TableContainerWithHeader({ title, titleHref, actions, children, className = '' }: TableContainerWithHeaderProps) {
   return (
     <div className={`rounded-lg border border-border bg-surface font-inter shadow-sm ${className}`}>
-      <div className="flex items-center justify-between border-b border-border px-6 py-3">
-        <h3 className="font-monospace text-xs uppercase text-secondary">{title}</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2">
+        <TableHeading
+          title={title}
+          href={titleHref}
+        />
         {actions && <div className="flex items-center gap-2">{actions}</div>}
       </div>
       <div className="overflow-x-auto pb-4">{children}</div>
@@ -43,6 +69,7 @@ export function TableContainerWithHeader({ title, actions, children, className =
 
 type TableContainerWithDescriptionProps = {
   title: string;
+  titleHref?: string;
   description?: string;
   actions?: React.ReactNode;
   children: React.ReactNode;
@@ -69,6 +96,7 @@ type TableContainerWithDescriptionProps = {
  */
 export function TableContainerWithDescription({
   title,
+  titleHref,
   description,
   actions,
   children,
@@ -78,8 +106,11 @@ export function TableContainerWithDescription({
     <div className={`rounded-lg border border-border bg-surface font-inter shadow-sm ${className}`}>
       <div className="flex items-center justify-between border-b border-border px-6 py-4">
         <div className="flex-1">
-          <h3 className="mb-1 font-monospace text-xs uppercase text-secondary">{title}</h3>
-          {description && <p className="text-xs text-secondary">{description}</p>}
+          <TableHeading
+            title={title}
+            href={titleHref}
+          />
+          {description && <p className="mt-1 text-xs text-secondary">{description}</p>}
         </div>
         {actions && <div className="flex items-center gap-2 ml-4">{actions}</div>}
       </div>

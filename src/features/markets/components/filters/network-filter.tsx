@@ -60,7 +60,7 @@ export default function NetworkFilter({ setSelectedNetwork, selectedNetwork, var
         <button
           type="button"
           className={cn(
-            'bg-surface flex h-10 items-center gap-2 rounded-sm px-3 shadow-sm transition-all duration-200 hover:bg-hovered',
+            'bg-surface flex h-10 items-center gap-2 rounded-md px-3 shadow-sm transition-all duration-200 hover:bg-hovered',
             'max-w-[200px]',
             isOpen ? 'min-w-[180px]' : 'min-w-[120px]',
           )}
@@ -99,7 +99,7 @@ export default function NetworkFilter({ setSelectedNetwork, selectedNetwork, var
 
         <div
           className={cn(
-            'bg-surface absolute z-50 mt-1 min-w-full rounded-sm shadow-lg transition-all duration-200',
+            'bg-surface absolute z-50 mt-1 min-w-full rounded-lg shadow-lg transition-all duration-200',
             isOpen ? 'visible translate-y-0 opacity-100' : 'invisible -translate-y-2 opacity-0',
           )}
         >
@@ -137,7 +137,7 @@ export default function NetworkFilter({ setSelectedNetwork, selectedNetwork, var
           {selectedNetwork && (
             <div className="bg-surface border-t border-border p-1.5">
               <button
-                className="hover:bg-main flex w-full items-center justify-between rounded-sm p-1.5 text-left text-xs text-secondary transition-colors duration-200 hover:text-normal"
+                className="hover:bg-main flex w-full items-center justify-between rounded-md p-1.5 text-left text-xs text-secondary transition-colors duration-200 hover:text-normal"
                 onClick={clearSelection}
                 type="button"
               >
@@ -158,7 +158,7 @@ export default function NetworkFilter({ setSelectedNetwork, selectedNetwork, var
       ref={dropdownRef}
     >
       <div
-        className={`bg-surface min-w-48 cursor-pointer rounded-sm p-2 shadow-sm transition-all duration-200 hover:bg-gray-200 dark:hover:bg-gray-700 ${
+        className={`bg-surface min-w-48 cursor-pointer rounded-md p-2 shadow-sm transition-all duration-200 hover:bg-gray-200 dark:hover:bg-gray-700 ${
           isOpen ? 'bg-gray-200 dark:bg-gray-700' : ''
         }`}
         role="button"
@@ -191,7 +191,7 @@ export default function NetworkFilter({ setSelectedNetwork, selectedNetwork, var
         </div>
       </div>
       <div
-        className={`bg-surface absolute z-50 mt-1 w-full transform rounded-sm shadow-lg transition-all duration-200 ${
+        className={`bg-surface absolute z-50 mt-1 w-full transform rounded-lg shadow-lg transition-all duration-200 ${
           isOpen ? 'visible translate-y-0 opacity-100' : 'invisible -translate-y-2 opacity-0'
         }`}
       >
@@ -228,7 +228,7 @@ export default function NetworkFilter({ setSelectedNetwork, selectedNetwork, var
           </ul>
           <div className="bg-surface absolute bottom-0 left-0 right-0 border-gray-700 p-2">
             <button
-              className="hover:bg-main flex w-full items-center justify-between rounded-sm p-2 text-left text-xs text-secondary transition-colors duration-200 hover:text-normal"
+              className="hover:bg-main flex w-full items-center justify-between rounded-md p-2 text-left text-xs text-secondary transition-colors duration-200 hover:text-normal"
               onClick={clearSelection}
               type="button"
             >

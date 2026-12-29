@@ -1,12 +1,9 @@
 'use client';
 
 import { useMemo } from 'react';
-import Link from 'next/link';
 import { formatUnits } from 'viem';
-import { ArrowRightIcon } from '@radix-ui/react-icons';
 import { IoIosArrowRoundForward } from 'react-icons/io';
 import { Table, TableHeader, TableBody, TableRow, TableCell, TableHead } from '@/components/ui/table';
-import { Button } from '@/components/ui/button';
 import { TransactionIdentity } from '@/components/shared/transaction-identity';
 import { TableTimestamp } from '@/components/shared/table-timestamp';
 import { TableContainerWithDescription } from '@/components/common/table-container-with-header';
@@ -91,24 +88,10 @@ export function TransactionHistoryPreview({
     return `/positions/${account}`;
   }, [account, viewAllHref]);
 
-  const actions = (
-    <Button
-      asChild
-      variant="ghost"
-      size="sm"
-      className="min-w-0 px-2 text-secondary no-underline hover:text-primary hover:no-underline"
-    >
-      <Link href={historyLink}>
-        Details
-        <ArrowRightIcon className="h-3.5 w-3.5" />
-      </Link>
-    </Button>
-  );
-
   return (
     <TableContainerWithDescription
       title="Recent Activity"
-      actions={actions}
+      titleHref={historyLink}
     >
       <Table className="w-full font-zen">
         <TableHeader>

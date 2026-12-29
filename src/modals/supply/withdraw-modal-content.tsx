@@ -300,7 +300,7 @@ export function WithdrawModalContent({
   );
   const isLoading = isSourceConfirming || isWithdrawConfirming;
   const amountInputClassName =
-    'h-12 rounded-md bg-surface px-3 py-2 text-xl font-medium tabular-nums focus-visible:ring-2 focus-visible:ring-action';
+    'h-12 rounded-md bg-surface px-3 py-2 text-xl font-medium tabular-nums focus-visible:ring-2 focus-visible:ring-primary';
 
   if (!activeMarket) {
     return (
@@ -380,7 +380,7 @@ export function WithdrawModalContent({
                   aria-label="Withdrawal recipient"
                   aria-invalid={invalidRecipient}
                   placeholder="0x…"
-                  className="h-10 w-full rounded border border-border bg-surface px-3 py-2 text-sm focus-visible:outline-action"
+                  className="h-10 w-full rounded border border-border bg-surface px-3 py-2 text-sm focus-visible:outline-primary"
                 />
                 {invalidRecipient && (
                   <p
