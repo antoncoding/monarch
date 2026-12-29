@@ -4,7 +4,8 @@ import { useMemo, useState, type ReactNode } from 'react';
 import Image from 'next/image';
 import { ChevronDownIcon, Cross2Icon, MagnifyingGlassIcon, MixerHorizontalIcon, StarFilledIcon, StarIcon } from '@radix-ui/react-icons';
 import { Button } from '@/components/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { ModalHeader } from '@/components/common/Modal';
+import { Popover, PopoverContent, PopoverPortal, PopoverTrigger } from '@/components/ui/popover';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { GoAlert, GoShield, GoShieldCheck } from 'react-icons/go';
 import { AdvancedMarketFilters, useAdvancedMarketFilters } from '@/features/positions/components/markets-filter-compact';
@@ -305,6 +306,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
             </Button>
           )}
           <Popover
+            modal
             open={open}
             onOpenChange={(value) => (value ? show('Assets') : setOpen(false))}
           >
@@ -344,14 +346,30 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
                 <ChevronDownIcon className={cn('transition-transform motion-reduce:transition-none', open && 'rotate-180')} />
               </Button>
             </PopoverTrigger>
+            <PopoverPortal>
+              <div
+                aria-hidden="true"
+                data-state="open"
+                className="monarch-backdrop pointer-events-auto fixed inset-0 z-[1990] bg-slate-950/30 backdrop-blur-[2px] dark:bg-black/45"
+              />
+            </PopoverPortal>
             <PopoverContent
               aria-label="Market filters"
+              aria-modal="true"
               align="end"
               sideOffset={7}
               collisionPadding={12}
-              className="w-[min(29rem,calc(100vw-24px))] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto p-0"
+              className="z-[2000] flex w-[min(29rem,calc(100vw-24px))] max-h-[var(--radix-popover-content-available-height)] flex-col overflow-hidden rounded-xl p-0 shadow-xl"
             >
+              <ModalHeader
+                variant="compact"
+                title="Market filters"
+                className="shrink-0 px-4 pt-5 pb-2"
+                onClose={() => setOpen(false)}
+                closeButtonAriaLabel="Close filters"
+              />
               <Tabs
+                className="custom-scrollbar min-h-0 scroll-pt-10 overflow-y-auto overscroll-contain"
                 value={tab}
                 onValueChange={show}
               >
@@ -441,7 +459,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
                   <AdvancedMarketFilters controls={controls} />
                 </TabsContent>
               </Tabs>
-              <div className="sticky bottom-0 z-10 border-t border-border bg-surface px-3 py-2.5">
+              <div className="shrink-0 border-t border-border bg-surface px-3 py-2.5">
                 {confirmAll ? (
                   <div className="space-y-2">
                     <p
