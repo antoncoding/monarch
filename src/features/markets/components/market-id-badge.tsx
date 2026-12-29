@@ -51,6 +51,7 @@ export function MarketIdBadge({ marketId, chainId, showNetworkIcon = false, show
         </div>
         <button
           type="button"
+          aria-label="Copy market ID"
           onClick={handleCopy}
           className="rounded-sm p-1 text-secondary transition-colors hover:bg-hovered hover:text-primary"
         >
@@ -61,10 +62,11 @@ export function MarketIdBadge({ marketId, chainId, showNetworkIcon = false, show
 
     return (
       <Tooltip
-        delay={1000}
+        delay={220}
         content={tooltipContent}
       >
         <Link
+          prefetch={false}
           href={`/market/${chainId}/${marketId}`}
           className="no-underline"
           onClick={(e) => e.stopPropagation()}

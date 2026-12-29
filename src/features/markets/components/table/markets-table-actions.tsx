@@ -10,7 +10,6 @@ import { TbArrowAutofitWidth } from 'react-icons/tb';
 import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
 import { TooltipContent } from '@/components/shared/tooltip-content';
-import { MarketFilter } from '@/features/positions/components/markets-filter-compact';
 import { useModal } from '@/hooks/useModal';
 import type { MarketRefreshState, MarketUpdate } from '@/hooks/useFilteredMarkets';
 import { useResolvedTimeZone } from '@/hooks/useResolvedTimeZone';
@@ -116,8 +115,6 @@ export function MarketsTableActions({ onRefresh, refreshState, isTableLoading, i
           </Button>
         </span>
       </Tooltip>
-
-      <MarketFilter />
 
       {!isMobile && (
         <Tooltip

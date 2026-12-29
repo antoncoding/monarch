@@ -31,7 +31,7 @@ export function RebalanceCart({
         return (
           <div
             key={index}
-            className="rounded-sm border border-gray-200 bg-gray-50/50 p-3 dark:border-gray-700 dark:bg-gray-800/50"
+            className="rounded-lg border border-border bg-hovered p-3"
           >
             <RebalanceActionRow
               mode="display"

@@ -1,4 +1,6 @@
 import React, { useMemo } from 'react';
+import Link from 'next/link';
+import { ArrowTopRightIcon, ChevronRightIcon } from '@radix-ui/react-icons';
 import { GoStarFill, GoStar } from 'react-icons/go';
 import { PulseLoader } from 'react-spinners';
 import { useConnection } from 'wagmi';
@@ -79,15 +81,13 @@ export function MarketTableBody({
     [currentEntries],
   );
   const { data: userPositions } = useUserPositions(address, false, currentChainIds);
-  const borrowPositionByMarket = useMemo(() => {
-    const nextMap = new Map<string, boolean>();
-    for (const position of userPositions) {
-      if (hasBorrowSidePosition(position)) {
-        nextMap.set(getMarketIdentityKey(position.market.morphoBlue.chain.id, position.market.uniqueKey), true);
-      }
-    }
-    return nextMap;
-  }, [userPositions]);
+  const positionsByMarket = useMemo(
+    () =>
+      new Map(
+        userPositions.map((position) => [getMarketIdentityKey(position.market.morphoBlue.chain.id, position.market.uniqueKey), position]),
+      ),
+    [userPositions],
+  );
 
   const quoteClassName = isUpdatingQuotes ? 'market-value-updating' : undefined;
   const renderRateLoading = () => (
@@ -140,6 +140,10 @@ export function MarketTableBody({
     <TableBody className="text-sm">
       {currentEntries.map((item) => {
         const isStared = starredMarkets.includes(item.uniqueKey);
+        const rowId = getMarketIdentityKey(item.morphoBlue.chain.id, item.uniqueKey);
+        const position = positionsByMarket.get(rowId);
+        const expanded = rowId === expandedRowId;
+        const toggleRow = () => setExpandedRowId(expanded ? null : rowId);
         const marketKey = getMetricsKey(item.morphoBlue.chain.id, item.uniqueKey);
         const metrics = metricsMap.get(marketKey);
         const discoveryFlags = flagsByMarket.get(marketKey) ?? [];
@@ -158,39 +162,55 @@ export function MarketTableBody({
         const isDiscoveryFocused = activeMarketDiscoveryCategories.size > 0;
 
         return (
-          <React.Fragment key={item.uniqueKey}>
+          <React.Fragment key={rowId}>
             <TableRow
-              onClick={() => {
-                setExpandedRowId(item.uniqueKey === expandedRowId ? null : item.uniqueKey);
+              onClick={(e) => {
+                if (e.target instanceof Element && e.target.closest('button,a,input,[role="button"]')) return;
+                toggleRow();
               }}
-              className={cn(
-                'hover:cursor-pointer',
-                item.uniqueKey === expandedRowId && 'table-body-focused',
-                isDiscoveryFocused && 'market-discovery-focused',
-              )}
+              className={cn('hover:cursor-pointer', expanded && 'table-body-focused', isDiscoveryFocused && 'market-discovery-focused')}
             >
               <TableCell
                 data-label=""
                 className="z-50"
                 style={{ minWidth: '40px' }}
               >
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (isStared) {
-                      unstarMarket(item.uniqueKey);
-                      toastSuccess('Market unstarred', 'Removed from favorites');
-                    } else {
-                      starMarket(item.uniqueKey);
-                      toastSuccess('Market starred', 'Added to favorites');
-                    }
-                  }}
-                >
-                  <p className="text-lg text-orange-500 group-hover:opacity-100">
-                    {isStared ? <GoStarFill size={15} /> : <GoStar size={15} />}
-                  </p>
-                </button>
+                <div className="flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    className="rounded-md p-1 text-secondary hover:text-primary"
+                    aria-expanded={expanded}
+                    aria-label={`${expanded ? 'Collapse' : 'Expand'} ${item.loanAsset.symbol} / ${item.collateralAsset.symbol}`}
+                    onClick={toggleRow}
+                  >
+                    <ChevronRightIcon className={cn('transition-transform motion-reduce:transition-none', expanded && 'rotate-90')} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={isStared}
+                    aria-label={`Star ${item.loanAsset.symbol} / ${item.collateralAsset.symbol}`}
+                    className="p-1 text-secondary hover:text-amber-600"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (isStared) {
+                        unstarMarket(item.uniqueKey);
+                        toastSuccess('Market unstarred', 'Removed from favorites');
+                      } else {
+                        starMarket(item.uniqueKey);
+                        toastSuccess('Market starred', 'Added to favorites');
+                      }
+                    }}
+                  >
+                    {isStared ? (
+                      <GoStarFill
+                        className="text-amber-500"
+                        size={15}
+                      />
+                    ) : (
+                      <GoStar size={15} />
+                    )}
+                  </button>
+                </div>
               </TableCell>
               <TableCell
                 data-label="ID"
@@ -395,7 +415,7 @@ export function MarketTableBody({
               <TableCell
                 data-label="Indicators"
                 className="z-50"
-                style={{ maxWidth: '40px', padding: 0 }}
+                style={{ padding: 0 }}
               >
                 <MarketIndicators
                   market={item}
@@ -410,15 +430,24 @@ export function MarketTableBody({
                 data-label="Actions"
                 className="justify-center px-4 py-3"
               >
-                <div className="flex items-center justify-center">
+                <div className="flex items-center justify-center gap-1">
+                  <Link
+                    href={`/market/${item.morphoBlue.chain.id}/${item.uniqueKey}`}
+                    prefetch={false}
+                    className="inline-flex items-center whitespace-nowrap rounded px-1 py-1 text-xs font-medium text-primary no-underline hover:underline"
+                    aria-label={`Details for ${item.loanAsset.symbol} / ${item.collateralAsset.symbol}`}
+                  >
+                    Details <ArrowTopRightIcon className="size-3 text-secondary" />
+                  </Link>
                   <MarketActionsDropdown
                     market={item}
-                    hasBorrowPosition={borrowPositionByMarket.get(getMarketIdentityKey(item.morphoBlue.chain.id, item.uniqueKey)) ?? false}
+                    position={position}
+                    hasBorrowPosition={position ? hasBorrowSidePosition(position) : false}
                   />
                 </div>
               </TableCell>
             </TableRow>
-            {expandedRowId === item.uniqueKey && (
+            {expanded && (
               <TableRow className="table-body-focused">
                 <TableCell
                   className="collaps-viewer bg-hovered p-0"

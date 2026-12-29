@@ -8,7 +8,7 @@ import { formatBalance } from '@/utils/balance';
 import { getNativeTokenSymbol } from '@/utils/networks';
 import { isWrappedNativeToken } from '@/utils/tokens';
 import type { Market } from '@/utils/types';
-import { ExecuteTransactionButton } from '@/components/ui/ExecuteTransactionButton';
+import { ReviewAction } from './review-action';
 import { useModal } from '@/hooks/useModal';
 import { RiSparklingFill } from 'react-icons/ri';
 import { MONARCH_PRIMARY } from '@/constants/chartColors';
@@ -70,115 +70,112 @@ export function SupplyModalContent({ onClose, market, refetch, onAmountChange }:
       void signAndSupply();
     }
   }, [permit2Authorized, useEth, usePermit2Setting, isApproved, approveAndSupply, signAndSupply]);
-  const amountInputClassName = 'h-10 rounded bg-surface px-3 py-2 text-base font-medium tabular-nums';
+  const amountInputClassName =
+    'h-12 rounded-md bg-surface px-3 py-2 text-xl font-medium tabular-nums focus-visible:ring-2 focus-visible:ring-action';
 
   return (
     <>
       {!transaction?.isModalVisible && (
         <div className="flex flex-col">
-          <div className="mt-5 space-y-3">
-            <div className="mb-3 flex items-center justify-end gap-3 px-1">
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() =>
-                    openModal('bridgeSwap', {
-                      defaultTargetToken: {
-                        address: market.loanAsset.address,
-                        symbol: market.loanAsset.symbol,
-                        chainId: market.morphoBlue.chain.id,
-                        decimals: market.loanAsset.decimals,
-                      },
-                    })
-                  }
-                  className="inline-flex items-center gap-1 text-xs text-secondary transition hover:opacity-70"
-                >
-                  <span>Swap to {market.loanAsset.symbol}</span>
-                  <RiSparklingFill
-                    className="h-3 w-3"
-                    color={MONARCH_PRIMARY}
-                  />
-                </button>
-                {isWrappedNativeToken(market.loanAsset.address, market.morphoBlue.chain.id) && (
-                  <div className="flex items-center gap-2">
-                    <div className="text-xs text-secondary">Use {getNativeTokenSymbol(market.morphoBlue.chain.id)}</div>
-                    <IconSwitch
-                      size="sm"
-                      selected={useEth}
-                      onChange={setUseEth}
-                      thumbIcon={null}
-                      classNames={{
-                        wrapper: 'w-9 h-4 mr-0',
-                        thumb: 'w-3 h-3',
-                      }}
+          <ReviewAction
+            market={market}
+            action="Supply"
+            amount={supplyAmount}
+            symbol={useEth ? getNativeTokenSymbol(market.morphoBlue.chain.id) : market.loanAsset.symbol}
+            disabled={inputError !== null || !supplyAmount || supplyAmount > (useEth ? (ethBalance ?? 0n) : (tokenBalance ?? 0n))}
+            isLoading={isLoadingPermit2 || supplyPending}
+            onConfirm={handleSupply}
+          >
+            <div className="space-y-3">
+              <div className="mb-3 flex items-center justify-end gap-3 px-1">
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openModal('bridgeSwap', {
+                        defaultTargetToken: {
+                          address: market.loanAsset.address,
+                          symbol: market.loanAsset.symbol,
+                          chainId: market.morphoBlue.chain.id,
+                          decimals: market.loanAsset.decimals,
+                        },
+                      })
+                    }
+                    className="inline-flex items-center gap-1 text-xs text-secondary transition hover:opacity-70"
+                  >
+                    <span>Swap to {market.loanAsset.symbol}</span>
+                    <RiSparklingFill
+                      className="h-3 w-3"
+                      color={MONARCH_PRIMARY}
                     />
-                  </div>
+                  </button>
+                  {isWrappedNativeToken(market.loanAsset.address, market.morphoBlue.chain.id) && (
+                    <div className="flex items-center gap-2">
+                      <div className="text-xs text-secondary">Use {getNativeTokenSymbol(market.morphoBlue.chain.id)}</div>
+                      <IconSwitch
+                        size="sm"
+                        selected={useEth}
+                        onChange={setUseEth}
+                        thumbIcon={null}
+                        classNames={{
+                          wrapper: 'w-9 h-4 mr-0',
+                          thumb: 'w-3 h-3',
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-border bg-hovered px-3 py-2.5">
+                <p className="mb-1 text-xs font-medium text-secondary">Amount</p>
+                <Input
+                  ariaLabel="Supply amount"
+                  decimals={market.loanAsset.decimals}
+                  max={useEth ? (ethBalance ?? 0n) : (tokenBalance ?? 0n)}
+                  setValue={handleSupplyAmountChange}
+                  setError={(error: string | null) => {
+                    if (typeof error === 'string' && !error.includes("You don't have any supplied assets")) {
+                      setInputError(error);
+                    } else {
+                      setInputError(null);
+                    }
+                  }}
+                  exceedMaxErrMessage={
+                    supplyAmount && supplyAmount > (useEth ? (ethBalance ?? 0n) : (tokenBalance ?? 0n)) ? 'Insufficient Balance' : undefined
+                  }
+                  value={supplyAmount}
+                  inputClassName={amountInputClassName}
+                  endAdornment={
+                    <TokenIcon
+                      address={market.loanAsset.address}
+                      chainId={market.morphoBlue.chain.id}
+                      symbol={market.loanAsset.symbol}
+                      width={16}
+                      height={16}
+                    />
+                  }
+                />
+                <div className="mt-1 flex items-center justify-end gap-2 text-xs text-secondary">
+                  <p>
+                    Balance: {useEth ? formatBalance(ethBalance ?? 0n, 18) : formatBalance(tokenBalance ?? 0n, market.loanAsset.decimals)}{' '}
+                    {useEth ? getNativeTokenSymbol(market.morphoBlue.chain.id) : market.loanAsset.symbol}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void refetchBalance()}
+                    className="opacity-50 transition hover:opacity-100"
+                    aria-label="Refetch balance"
+                  >
+                    <RefetchIcon isLoading={isRefetchingBalance} />
+                  </button>
+                </div>
+                {inputError && !inputError.includes("You don't have any supplied assets") && (
+                  <p className="mt-1 text-right text-xs text-red-500 transition-opacity duration-200 ease-in-out">{inputError}</p>
                 )}
               </div>
             </div>
-
-            <div className="rounded border border-white/10 bg-hovered px-3 py-2.5">
-              <p className="mb-1 font-monospace text-[11px] uppercase tracking-[0.12em] text-secondary">Supply {market.loanAsset.symbol}</p>
-              <Input
-                decimals={market.loanAsset.decimals}
-                max={useEth ? (ethBalance ?? 0n) : (tokenBalance ?? 0n)}
-                setValue={handleSupplyAmountChange}
-                setError={(error: string | null) => {
-                  if (typeof error === 'string' && !error.includes("You don't have any supplied assets")) {
-                    setInputError(error);
-                  } else {
-                    setInputError(null);
-                  }
-                }}
-                exceedMaxErrMessage={
-                  supplyAmount && supplyAmount > (useEth ? (ethBalance ?? 0n) : (tokenBalance ?? 0n)) ? 'Insufficient Balance' : undefined
-                }
-                value={supplyAmount}
-                inputClassName={amountInputClassName}
-                endAdornment={
-                  <TokenIcon
-                    address={market.loanAsset.address}
-                    chainId={market.morphoBlue.chain.id}
-                    symbol={market.loanAsset.symbol}
-                    width={16}
-                    height={16}
-                  />
-                }
-              />
-              <div className="mt-1 flex items-center justify-end gap-2 text-xs text-secondary">
-                <p>
-                  Balance: {useEth ? formatBalance(ethBalance ?? 0n, 18) : formatBalance(tokenBalance ?? 0n, market.loanAsset.decimals)}{' '}
-                  {useEth ? getNativeTokenSymbol(market.morphoBlue.chain.id) : market.loanAsset.symbol}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => void refetchBalance()}
-                  className="opacity-50 transition hover:opacity-100"
-                  aria-label="Refetch balance"
-                >
-                  <RefetchIcon isLoading={isRefetchingBalance} />
-                </button>
-              </div>
-              {inputError && !inputError.includes("You don't have any supplied assets") && (
-                <p className="mt-1 text-right text-xs text-red-500 transition-opacity duration-200 ease-in-out">{inputError}</p>
-              )}
-            </div>
-          </div>
-
-          <div className="mt-4">
-            <div className="flex justify-end">
-              <ExecuteTransactionButton
-                targetChainId={market.morphoBlue.chain.id}
-                onClick={handleSupply}
-                isLoading={isLoadingPermit2 || supplyPending}
-                disabled={inputError !== null || !supplyAmount}
-                variant="primary"
-                className="min-w-32"
-              >
-                Supply
-              </ExecuteTransactionButton>
-            </div>
-          </div>
+          </ReviewAction>
         </div>
       )}
     </>

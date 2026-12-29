@@ -3,8 +3,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import { GoPlusCircle } from 'react-icons/go';
 import { FiShield, FiZap } from 'react-icons/fi';
-import { GearIcon } from '@radix-ui/react-icons';
-import { ChevronDownIcon } from '@radix-ui/react-icons';
+import { ChevronDownIcon, ChevronRightIcon, GearIcon } from '@radix-ui/react-icons';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import type { Address } from 'viem';
 import { useConnection } from 'wagmi';
@@ -16,7 +16,7 @@ import { useWalletModal } from '@/components/providers/WalletModalProvider';
 import { useUserVaultsV2Query } from '@/hooks/queries/useUserVaultsV2Query';
 import { useTokensQuery } from '@/hooks/queries/useTokensQuery';
 import { formatCompactTokenAmount } from '@/utils/token-amount-format';
-import { getNetworkName } from '@/utils/networks';
+import { getNetworkImg, getNetworkName } from '@/utils/networks';
 import { getDeployedVaults } from '@/utils/vault-storage';
 import { getMonarchVaultHref } from '@/utils/vaults';
 import { DeploymentModal } from './components/deployment/deployment-modal';
@@ -134,21 +134,47 @@ export default function AutovaultListContent() {
   const vaultsLoading = userVaultsQuery.isLoading;
   const primaryVault = mergedVaults[0] ?? null;
 
-  const getVaultSecondaryLabel = (vault: VaultListItem): string => {
+  const vaultAmount = (vault: VaultListItem) => {
     const token = vault.asset ? findToken(vault.asset, vault.networkId) : undefined;
-    const amountLabel =
-      token && vault.totalAssets !== undefined ? `${formatCompactTokenAmount(vault.totalAssets, token.decimals)} ${token.symbol}` : null;
-    const networkLabel = getNetworkName(vault.networkId) ?? `Chain ${vault.networkId}`;
+    if (token && vault.totalAssets !== undefined) return `${formatCompactTokenAmount(vault.totalAssets, token.decimals)} ${token.symbol}`;
+    return token?.symbol ?? 'Indexing';
+  };
 
-    if (amountLabel) {
-      return `${amountLabel} · ${networkLabel}`;
-    }
-
-    if (token?.symbol) {
-      return `${token.symbol} · ${networkLabel}`;
-    }
-
-    return `${networkLabel} · Indexing`;
+  const renderVaultInfo = (vault: VaultListItem) => {
+    const network = getNetworkName(vault.networkId) ?? `Chain ${vault.networkId}`;
+    const logo = getNetworkImg(vault.networkId);
+    return (
+      <span className="flex min-w-0 items-center gap-3">
+        <span title={network}>
+          {logo ? (
+            <Image
+              src={logo}
+              width={18}
+              height={18}
+              alt={network}
+              className="shrink-0 rounded-full"
+            />
+          ) : (
+            network
+          )}
+        </span>
+        <span className="flex min-w-0 flex-col gap-0.5 text-left">
+          <span
+            className="truncate font-medium"
+            title={getVaultLabel(vault)}
+          >
+            {getVaultLabel(vault)}
+          </span>
+          <span
+            className="truncate text-xs text-secondary tabular-nums"
+            title={vault.address}
+          >
+            {(vault.name?.trim() || vault.symbol?.trim()) && `${vault.address.slice(0, 6)}…${vault.address.slice(-4)} · `}
+            {vaultAmount(vault)}
+          </span>
+        </span>
+      </span>
+    );
   };
 
   return (
@@ -214,51 +240,34 @@ export default function AutovaultListContent() {
                       />
                       <div className="ml-3 flex min-w-0 flex-col items-start text-left leading-tight">
                         <span className="truncate">Manage {getVaultLabel(primaryVault)}</span>
-                        <span className="truncate text-[11px] opacity-80">{getVaultSecondaryLabel(primaryVault)}</span>
+                        <span className="truncate text-[11px] opacity-80">
+                          {vaultAmount(primaryVault)} · {getNetworkName(primaryVault.networkId) ?? `Chain ${primaryVault.networkId}`}
+                        </span>
                       </div>
                     </Button>
                   )}
 
-                  {/* Multiple vaults - show dropdown */}
-                  {hasMultipleVaults && primaryVault && (
+                  {hasMultipleVaults && (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button
                           variant="primary"
                           size="lg"
-                          className="font-zen h-auto px-6 py-3"
                         >
-                          <Avatar
-                            address={primaryVault.address as `0x${string}`}
-                            size={20}
-                          />
-                          <div className="ml-3 flex min-w-0 flex-col items-start text-left leading-tight">
-                            <span className="truncate">Manage {getVaultLabel(primaryVault)}</span>
-                            <span className="truncate text-[11px] opacity-80">{`${getVaultSecondaryLabel(primaryVault)} · ${mergedVaults.length} vaults`}</span>
-                          </div>
-                          <ChevronDownIcon className="ml-2 h-4 w-4" />
+                          Manage vaults <ChevronDownIcon />
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent
-                        align="center"
-                        className="min-w-72"
+                        align="start"
+                        className="w-80 max-w-[calc(100vw-2rem)]"
                       >
                         {mergedVaults.map((vault) => (
                           <DropdownMenuItem
                             key={`${vault.networkId}-${vault.address}`}
-                            onClick={() => handleManageVault(vault.address, vault.networkId)}
-                            className="cursor-pointer"
-                            startContent={
-                              <Avatar
-                                address={vault.address as `0x${string}`}
-                                size={16}
-                              />
-                            }
+                            onSelect={() => handleManageVault(vault.address, vault.networkId)}
+                            endContent={<ChevronRightIcon className="text-secondary" />}
                           >
-                            <div className="flex min-w-0 flex-col">
-                              <span className="truncate">{getVaultLabel(vault)}</span>
-                              <span className="truncate text-[11px] text-secondary">{getVaultSecondaryLabel(vault)}</span>
-                            </div>
+                            {renderVaultInfo(vault)}
                           </DropdownMenuItem>
                         ))}
                       </DropdownMenuContent>

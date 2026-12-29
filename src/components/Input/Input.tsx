@@ -15,6 +15,7 @@ type InputProps = {
   error?: string | null; // optional error message to render below the input
   endAdornment?: React.ReactNode;
   inputClassName?: string;
+  ariaLabel?: string;
   debounceSetValueMs?: number;
   onEmpty?: () => void;
 };
@@ -38,6 +39,7 @@ export default function Input({
   error,
   endAdornment,
   inputClassName,
+  ariaLabel,
   debounceSetValueMs = 0,
   onEmpty,
 }: InputProps): JSX.Element {
@@ -169,6 +171,7 @@ export default function Input({
       <div className="relative">
         <input
           type="text"
+          aria-label={ariaLabel}
           inputMode="decimal"
           lang="en-US"
           value={inputAmount}
@@ -187,7 +190,7 @@ export default function Input({
           <button
             type="button"
             onClick={handleMax}
-            className={`bg-surface absolute top-1/2 -translate-y-1/2 transform rounded p-1 text-sm text-secondary opacity-80 duration-300 ease-in-out hover:scale-105 hover:opacity-100 ${
+            className={`bg-surface absolute top-1/2 -translate-y-1/2 transform rounded p-1 text-sm text-secondary opacity-80 transition-colors duration-150 hover:text-primary hover:opacity-100 motion-reduce:transition-none ${
               endAdornment == null ? 'right-2' : 'right-9'
             }`}
           >

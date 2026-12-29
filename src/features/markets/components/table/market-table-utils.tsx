@@ -35,7 +35,7 @@ export function HTSortable({ label, sortColumn, titleOnclick, sortDirection, tar
 
 export function TDAsset({ asset, chainId, symbol, dataLabel }: { asset: string; chainId: number; symbol: string; dataLabel?: string }) {
   const showFullTokenSymbols = useAppSettings((state) => state.showFullTokenSymbols);
-  const displayedSymbol = showFullTokenSymbols || symbol.length <= 5 ? symbol : `${symbol.slice(0, 5)}...`;
+  const displayedSymbol = showFullTokenSymbols || symbol.length <= 8 ? symbol : `${symbol.slice(0, 7)}…`;
 
   return (
     <TableCell
@@ -53,6 +53,7 @@ export function TDAsset({ asset, chainId, symbol, dataLabel }: { asset: string; 
           renderTrigger={(icon) => (
             <a
               className="group flex items-center gap-1 no-underline hover:underline"
+              title={symbol}
               href={getAssetURL(asset, chainId)}
               target="_blank"
               onClick={(e) => e.stopPropagation()}

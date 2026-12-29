@@ -2468,6 +2468,46 @@ test('market balances remain visible before pricing, with a peg estimate or a mi
   assert.equal(quoted.markets[1].hasUSDPrice, true);
 });
 
+test('asset counts use guarded markets and keep alternative loans available on the selected chain', (t) => {
+  const { useFilteredMarkets } = require('../src/hooks/useFilteredMarkets');
+  const { useMarketPreferences } = require('../src/stores/useMarketPreferences');
+  const { useMarketFilterPreferences } = require('../src/stores/useMarketFilterPreferences');
+  const { toChainAssetKey } = require('../src/utils/chain-asset-key');
+  // Server rendering reads Zustand's initial snapshot.
+  const preferences = useMarketPreferences.getInitialState();
+  const selections = useMarketFilterPreferences.getInitialState();
+  const previous = { ...preferences };
+  const original = { ...selections };
+  t.after(() => {
+    Object.assign(preferences, previous);
+    Object.assign(selections, original);
+  });
+  Object.assign(preferences, { includeUnknownTokens: true, showUnknownOracle: true, showLockedMarkets: false });
+  const other = `0x${'be'.repeat(20)}`;
+  Object.assign(selections, { selectedNetwork: 1, selectedLoanAssets: [toChainAssetKey(userAddress, 1)] });
+  const { client, render } = observe(t, useFilteredMarkets);
+  render();
+  const sample = (key, address, supplyApy = 0.04, chain = 1) => ({
+    ...marketHints[0].market,
+    uniqueKey: `0x${key.repeat(32)}`,
+    morphoBlue: { chain: { id: chain } },
+    loanAsset: { address, symbol: 'TEST', decimals: 6 },
+    collateralAsset: { address: other, symbol: 'COLL', decimals: 6 },
+    state: { supplyAssets: '1000000', supplyApy },
+  });
+  const markets = [sample('13', userAddress), sample('14', other), sample('15', userAddress, 50), sample('16', userAddress, 0.04, 8453)];
+  const registry = client.getQueryCache().find({ queryKey: ['markets'], exact: false });
+  registry.setData({ markets, robinhoodRows: [], tokenMetadataUnavailable: false });
+  const result = render();
+  assert.deepEqual(result.assetCandidates.map((m) => m.uniqueKey).sort(), [markets[0].uniqueKey, markets[1].uniqueKey]);
+  assert.deepEqual(
+    result.markets.map((m) => m.uniqueKey),
+    [markets[0].uniqueKey],
+  );
+  selections.selectedCollaterals = [toChainAssetKey(other, 8453)];
+  assert.equal(render().markets.length, 0);
+});
+
 test('Markets keeps price failures out of the list banner and distinguishes a failed list refresh from a failed price refresh', async (t) => {
   const { useFilteredMarkets } = require('../src/hooks/useFilteredMarkets');
   const { client, render, query } = observe(t, useFilteredMarkets);

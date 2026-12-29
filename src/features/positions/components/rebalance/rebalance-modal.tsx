@@ -13,7 +13,6 @@ import { Spinner } from '@/components/ui/spinner';
 import { TokenIcon } from '@/components/shared/token-icon';
 import { TooltipContent as SharedTooltipContent } from '@/components/shared/tooltip-content';
 import { ExecuteTransactionButton } from '@/components/ui/ExecuteTransactionButton';
-import { Badge } from '@/components/ui/badge';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useModalStore } from '@/stores/useModalStore';
 import { useProcessedMarkets } from '@/hooks/useProcessedMarkets';
@@ -34,7 +33,6 @@ import type { TransactionSummaryItem } from '@/stores/useTransactionProcessStore
 import type { SupportedNetworks } from '@/utils/networks';
 import { formatTokenAmountPreview } from '@/hooks/leverage/math';
 import { REBALANCE_FEE_CEILING_USD } from '@/config/fees';
-import { RiSparklingFill } from 'react-icons/ri';
 import { FiTrash2 } from 'react-icons/fi';
 import { AllocationCell } from '../allocation-cell';
 import { FromMarketsTable } from '../from-markets-table';
@@ -129,9 +127,9 @@ type PreviewRow = {
 
 function PreviewSection({ title, rows }: { title: string; rows: PreviewRow[] }) {
   return (
-    <div className="rounded border border-white/10 bg-hovered px-3 py-2.5">
+    <div className="rounded-lg border border-border bg-hovered px-4 py-3">
       <p className="mb-2 font-monospace text-[11px] uppercase tracking-[0.12em] text-secondary">{title}</p>
-      <div className="space-y-1 text-xs">
+      <div className="space-y-2 text-[13px]">
         {rows.map((row) => (
           <div
             key={row.id}
@@ -931,33 +929,22 @@ export function RebalanceModal({ groupedPosition, isOpen, onOpenChange, refetch 
       isOpen={isOpen}
       onOpenChange={onOpenChange}
       isDismissable={false}
+      title={mode === 'smart' ? 'Smart Rebalance' : 'Manual Rebalance'}
       flexibleWidth
       className="w-[95vw] max-w-[1080px]"
     >
       <ModalHeader
         title={
-          <div className="flex items-center gap-2">
-            <ModalIntentSwitcher
-              value={mode}
-              options={modeOptions}
-              onValueChange={(nextMode) => setMode(nextMode as RebalanceMode)}
-              className="text-2xl"
-            />
-            {mode === 'smart' && (
-              <Badge
-                variant="default"
-                className="inline-flex items-center gap-1"
-              >
-                <RiSparklingFill className="h-3 w-3 text-yellow-400" />
-                New
-              </Badge>
-            )}
-          </div>
+          <ModalIntentSwitcher
+            value={mode}
+            options={modeOptions}
+            onValueChange={(nextMode) => setMode(nextMode as RebalanceMode)}
+          />
         }
         description={
           mode === 'manual'
             ? `Current ${rateLabel} → estimated ${rateLabel} after all moves. Rates refresh every 30 seconds.`
-            : `Auto-compute an optimal ${groupedPosition.loanAssetSymbol} allocation for better yield.`
+            : `Compare current and target ${groupedPosition.loanAssetSymbol} allocations. Set a limit to 0% to request an exit.`
         }
         mainIcon={
           <TokenIcon
@@ -1048,14 +1035,14 @@ export function RebalanceModal({ groupedPosition, isOpen, onOpenChange, refetch 
               )}
             </div>
             <div className="overflow-x-auto rounded-lg border border-border/60">
-              <table className="w-full text-xs">
+              <table className="w-full text-[13px] tabular-nums [&_th]:whitespace-nowrap [&_th]:text-xs [&_td:not(:first-child)]:whitespace-nowrap">
                 <thead>
-                  <tr className="border-b bg-surface text-left text-secondary">
+                  <tr className="border-b border-border bg-hovered text-left text-secondary">
                     <th className="px-2 py-1.5 font-medium">Market</th>
-                    <th className="px-2 py-1.5 text-right font-medium">Current Allocation</th>
-                    <th className="px-2 py-1.5 text-right font-medium">Final Allocation</th>
-                    <th className="px-2 py-1.5 text-right font-medium">Delta</th>
-                    <th className="px-2 py-1.5 text-right font-medium">Post {rateLabel}</th>
+                    <th className="px-2 py-1.5 text-right font-medium">Current</th>
+                    <th className="px-2 py-1.5 text-right font-medium">Target</th>
+                    <th className="px-2 py-1.5 text-right font-medium">Change</th>
+                    <th className="px-2 py-1.5 text-right font-medium">Est. {rateLabel}</th>
                     <th className="px-2 py-1.5 text-right font-medium">Max %</th>
                   </tr>
                 </thead>
@@ -1117,7 +1104,13 @@ export function RebalanceModal({ groupedPosition, isOpen, onOpenChange, refetch 
                         </td>
                         <td className="px-2 py-2 text-right">
                           <span
-                            className={row.amountDelta > 0n ? 'text-green-600' : row.amountDelta < 0n ? 'text-red-500' : 'text-secondary'}
+                            className={
+                              row.amountDelta > 0n
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : row.amountDelta < 0n
+                                  ? 'text-primary'
+                                  : 'text-secondary'
+                            }
                           >
                             {row.amountDelta > 0n ? '+' : ''}
                             {fmtAmount(row.amountDelta)}
@@ -1134,15 +1127,17 @@ export function RebalanceModal({ groupedPosition, isOpen, onOpenChange, refetch 
                               value={maxAllocationValue}
                               onChange={(event) => handleMaxAllocationInputChange(row.market.uniqueKey, event.target.value)}
                               onBlur={() => handleMaxAllocationInputBlur(row.market.uniqueKey)}
-                              className="h-7 w-16 rounded-sm border border-border bg-background px-1.5 text-right text-xs"
+                              aria-label={`Maximum allocation percentage for ${row.market.collateralAsset.symbol}`}
+                              className="h-8 w-16 rounded-md border border-border bg-surface px-2 text-right text-[13px] focus-visible:outline-action"
                             />
                             <button
                               type="button"
-                              aria-label="Delete market from smart rebalance"
+                              aria-label={`${row.currentAmount > 0n ? 'Set 0% limit for' : 'Remove'} ${row.market.collateralAsset.symbol}`}
+                              title={row.currentAmount > 0n ? 'Set the maximum allocation to 0%' : 'Remove this market'}
                               onClick={() => handleDeleteSmartMarket(row.market.uniqueKey)}
-                              className="inline-flex h-7 w-7 items-center justify-center rounded-sm border border-border/60 text-secondary transition hover:text-red-500"
+                              className="inline-flex h-8 w-14 items-center justify-center rounded-md text-xs text-secondary transition-colors hover:bg-hovered hover:text-primary"
                             >
-                              <FiTrash2 className="h-3.5 w-3.5" />
+                              {row.currentAmount > 0n ? 'Exit' : <FiTrash2 className="h-3.5 w-3.5" />}
                             </button>
                           </div>
                         </td>
@@ -1209,11 +1204,11 @@ export function RebalanceModal({ groupedPosition, isOpen, onOpenChange, refetch 
         )}
       </ModalBody>
 
-      <ModalFooter className="mx-2">
+      <ModalFooter>
         <Button
           variant="default"
           onClick={() => onOpenChange(false)}
-          className="rounded-sm p-4 px-10 font-zen text-secondary duration-200 ease-in-out hover:scale-105"
+          className="mr-auto text-secondary"
         >
           Cancel
         </Button>
@@ -1225,7 +1220,7 @@ export function RebalanceModal({ groupedPosition, isOpen, onOpenChange, refetch 
             disabled={rebalanceActions.length === 0}
             isLoading={isManualProcessing}
             variant="primary"
-            className="rounded-sm p-4 px-10 font-zen text-white duration-200 ease-in-out hover:scale-105 disabled:opacity-50"
+            className="px-6"
           >
             Execute Rebalance
           </ExecuteTransactionButton>
@@ -1236,7 +1231,7 @@ export function RebalanceModal({ groupedPosition, isOpen, onOpenChange, refetch 
             disabled={!smartCanExecute}
             isLoading={isSmartProcessing}
             variant="primary"
-            className="rounded-sm p-4 px-10 font-zen text-white duration-200 ease-in-out hover:scale-105 disabled:opacity-50"
+            className="px-6"
           >
             {isSmartWithdrawOnly ? 'Batch Withdraw' : 'Smart Rebalance'}
           </ExecuteTransactionButton>

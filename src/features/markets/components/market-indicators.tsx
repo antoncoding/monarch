@@ -21,7 +21,7 @@ import type { Market } from '@/utils/types';
 import { RewardsIndicator } from '@/features/markets/components/rewards-indicator';
 import { getMarketPriceBadDebtWarning } from '@/features/markets/utils/market-price-debt-risk';
 
-const ICON_SIZE = 14;
+const ICON_SIZE = 13;
 
 const WINDOW_LABELS: Record<FlowTimeWindow, string> = {
   '1h': '1 Hour',
@@ -120,7 +120,7 @@ export function MarketIndicators({
   const warningLevel = alertWarning ? 'alert' : warnings.length > 0 ? 'warning' : null;
 
   return (
-    <div className="flex items-center justify-center gap-2">
+    <div className="flex items-center justify-center gap-1.5">
       {isStared && (
         <Tooltip
           content={

@@ -31,11 +31,7 @@ export function RebalanceActionInput({
   const selectedToMarket = eligibleMarkets.find((m) => m.uniqueKey === selectedToMarketUniqueKey);
 
   return (
-    <div className="mb-4 rounded-sm border border-gray-200 bg-gray-50/50 p-3 dark:border-gray-700 dark:bg-gray-800/50">
-      <div className="mb-2 flex items-center gap-2 text-xs text-secondary">
-        <span>Add Rebalance Action</span>
-      </div>
-
+    <div className="mb-4 rounded-lg border border-border bg-hovered p-3">
       <RebalanceActionRow
         mode="input"
         fromMarket={selectedFromMarket}

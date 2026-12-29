@@ -55,12 +55,12 @@ const levelToStyle = (level: 'green' | 'yellow' | 'red') => {
     case 'green':
       return {
         text: 'text-green-700 dark:text-green-300',
-        bar: 'bg-green-500',
+        bar: 'bg-emerald-700 dark:bg-emerald-400',
       };
     case 'yellow':
       return {
         text: 'text-yellow-700 dark:text-yellow-300',
-        bar: 'bg-yellow-500',
+        bar: 'bg-amber-500',
       };
     case 'red':
       return {
@@ -70,7 +70,7 @@ const levelToStyle = (level: 'green' | 'yellow' | 'red') => {
     default:
       return {
         text: 'text-green-700 dark:text-green-300',
-        bar: 'bg-green-500',
+        bar: 'bg-emerald-700 dark:bg-emerald-400',
       };
   }
 };
@@ -93,9 +93,13 @@ export function RiskIndicator({ level, description, mode = 'simple', warningDeta
       content={tooltipContent}
       className="max-w-[300px] rounded-sm"
     >
-      <div className="gap flex">
-        <div className={`h-4 w-[4px] ${styles.bar}`} />
-      </div>
+      <span
+        role="img"
+        aria-label={description}
+        className="flex h-6 w-1.5 items-center justify-center"
+      >
+        <span className={`h-3 w-[3px] rounded-full ${styles.bar}`} />
+      </span>
     </Tooltip>
   );
 }

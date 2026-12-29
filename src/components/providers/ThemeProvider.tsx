@@ -13,7 +13,12 @@ export function ThemeProviders({ children }: { children: React.ReactNode }) {
       disableTransitionOnChange
       themes={['light', 'dark']}
     >
-      <TooltipProvider delayDuration={200}>{children}</TooltipProvider>
+      <TooltipProvider
+        delayDuration={200}
+        skipDelayDuration={350}
+      >
+        {children}
+      </TooltipProvider>
       <ThemedToastContainer />
     </NextThemesProvider>
   );

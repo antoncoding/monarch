@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { GoFilter, GoGear, GoShield, GoShieldCheck, GoStar } from 'react-icons/go';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -21,6 +21,7 @@ import { formatReadable } from '@/utils/balance';
 import { parseNumericThreshold } from '@/utils/markets';
 
 type MarketFilterProps = {
+  renderTrigger?: (open: () => void, affected: boolean) => ReactNode;
   className?: string;
   variant?: 'ghost' | 'button';
   zIndex?: ModalZIndex;
@@ -59,7 +60,7 @@ function GuardTitle({ label, guard }: { label: string; guard: MarketFilterGuardS
   );
 }
 
-export function MarketFilter({ className, variant = 'ghost', zIndex = 'settings' }: MarketFilterProps) {
+export function MarketFilter({ renderTrigger, className, variant = 'ghost', zIndex = 'settings' }: MarketFilterProps) {
   const { isOpen, onOpen, onOpenChange, onClose } = useDisclosure();
   const { open: openModal } = useModal();
 
@@ -113,36 +114,41 @@ export function MarketFilter({ className, variant = 'ghost', zIndex = 'settings'
   const formatThreshold = (value: string) => `>= $${formatReadable(parseNumericThreshold(value))}`;
   return (
     <div className={className}>
-      <Tooltip
-        content={
-          <TooltipContent
-            title="Filters"
-            detail={hasAffectedGuards ? 'Some active filters cannot be fully checked' : 'Toggle market filters and risk guards'}
-            icon={<GoFilter size={14} />}
-          />
-        }
-      >
-        <Button
-          variant={isButtonVariant ? 'default' : 'ghost'}
-          size={isButtonVariant ? 'md' : 'sm'}
-          className={isButtonVariant ? 'relative w-10 min-w-10 px-0' : 'relative min-w-0 px-2 text-secondary'}
-          aria-label="Market filters"
-          onClick={onOpen}
-        >
-          <GoFilter
-            size={isButtonVariant ? 16 : 14}
-            style={{ color: hasActiveFilters ? MONARCH_PRIMARY : undefined }}
-          />
-          {hasAffectedGuards && (
-            <span
-              className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full"
-              style={{ backgroundColor: MONARCH_PRIMARY }}
+      {renderTrigger ? (
+        renderTrigger(onOpen, hasAffectedGuards)
+      ) : (
+        <Tooltip
+          content={
+            <TooltipContent
+              title="Filters"
+              detail={hasAffectedGuards ? 'Some active filters cannot be fully checked' : 'Toggle market filters and risk guards'}
+              icon={<GoFilter size={14} />}
             />
-          )}
-        </Button>
-      </Tooltip>
+          }
+        >
+          <Button
+            variant={isButtonVariant ? 'default' : 'ghost'}
+            size={isButtonVariant ? 'md' : 'sm'}
+            className={isButtonVariant ? 'relative w-10 min-w-10 px-0' : 'relative min-w-0 px-2 text-secondary'}
+            aria-label="Market filters"
+            onClick={onOpen}
+          >
+            <GoFilter
+              size={isButtonVariant ? 16 : 14}
+              style={{ color: hasActiveFilters ? MONARCH_PRIMARY : undefined }}
+            />
+            {hasAffectedGuards && (
+              <span
+                className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full"
+                style={{ backgroundColor: MONARCH_PRIMARY }}
+              />
+            )}
+          </Button>
+        </Tooltip>
+      )}
 
       <Modal
+        title="Market filters"
         isOpen={isOpen}
         onOpenChange={onOpenChange}
         size="md"
@@ -350,7 +356,7 @@ export function MarketFilter({ className, variant = 'ghost', zIndex = 'settings'
             </ModalBody>
             <ModalFooter className="justify-end">
               <Button
-                color="primary"
+                variant="primary"
                 size="sm"
                 onClick={close}
               >

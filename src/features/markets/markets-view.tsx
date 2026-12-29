@@ -3,7 +3,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { Chain } from 'viem';
 
 import Header from '@/components/layout/header/Header';
-import { Breadcrumbs } from '@/components/shared/breadcrumbs';
 import { parseMarketFilterUrlState } from '@/features/markets/market-filter-url-state';
 import { useFilteredMarkets } from '@/hooks/useFilteredMarkets';
 import { useTokensQuery } from '@/hooks/queries/useTokensQuery';
@@ -30,6 +29,7 @@ export default function Markets() {
   const {
     markets,
     rawMarkets,
+    assetCandidates,
     marketDataNotices,
     rateEnrichmentPendingChainIds,
     rateEnrichmentLoading,
@@ -175,7 +175,11 @@ export default function Markets() {
   // Add keyboard shortcut for search
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key === 'f') {
+      if (event.target instanceof Element && event.target.closest('input, textarea, [contenteditable=true], [role=dialog]')) return;
+      if (
+        ((event.ctrlKey || event.metaKey) && event.key === 'f') ||
+        (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey)
+      ) {
         event.preventDefault();
         const searchInput = document.getElementById('market-search-input');
         if (searchInput) {
@@ -201,46 +205,20 @@ export default function Markets() {
     }
   }, [refetch, toast]);
 
-  const handleClearAll = useCallback(() => {
-    persistedFilters.reset();
-    filters.resetFilters();
-  }, [filters, persistedFilters]);
-
   return (
     <>
       <div className="flex w-full flex-col justify-between font-zen">
         <Header />
       </div>
-      <div className="container">
-        <div className="mt-6 min-h-10 flex items-center">
-          <Breadcrumbs
-            items={[
-              { label: 'Market', href: '/markets' },
-              { label: 'All Markets', isCurrent: true },
-            ]}
-          />
-        </div>
-
-        <div className="pt-2">
-          <CompactFilterBar
-            searchQuery={filters.searchQuery}
-            onSearch={filters.setSearchQuery}
-            selectedNetwork={persistedFilters.selectedNetwork}
-            setSelectedNetwork={persistedFilters.setSelectedNetwork}
-            selectedLoanAssets={persistedFilters.selectedLoanAssets}
-            setSelectedLoanAssets={persistedFilters.setSelectedLoanAssets}
-            loanAssetItems={uniqueLoanAssets}
-            selectedCollaterals={persistedFilters.selectedCollaterals}
-            setSelectedCollaterals={persistedFilters.setSelectedCollaterals}
-            collateralItems={uniqueCollaterals}
-            selectedOracles={filters.selectedOracles}
-            setSelectedOracles={filters.setSelectedOracles}
-            selectedDiscoveryCategories={persistedFilters.discoveryCategories}
-            loading={loading}
-            onClearAll={handleClearAll}
-          />
-          <MarketFilterDependencyBanner notices={marketDataNotices} />
-        </div>
+      <div className="container mt-7 mb-4">
+        <CompactFilterBar
+          assetCandidates={assetCandidates}
+          resultCount={markets.length}
+          loanAssetItems={uniqueLoanAssets}
+          collateralItems={uniqueCollaterals}
+          loading={loading}
+        />
+        <MarketFilterDependencyBanner notices={marketDataNotices} />
       </div>
 
       {/* Table Section - force full width while loading, preserve expanded/compact behavior after load */}

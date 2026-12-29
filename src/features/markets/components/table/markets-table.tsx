@@ -117,7 +117,7 @@ function MarketsTable({
   ]
     .filter((value): value is string => Boolean(value))
     .join(' ');
-  const tableClassNames = ['responsive', tableClassName].filter((value): value is string => Boolean(value)).join(' ');
+  const tableClassNames = ['responsive market-directory', tableClassName].filter((value): value is string => Boolean(value)).join(' ');
 
   // Determine empty state hint based on active filters
   const getEmptyStateHint = () => {
@@ -142,7 +142,7 @@ function MarketsTable({
   return (
     <div className={containerClassName}>
       <TableContainerWithHeader
-        title=""
+        title="Market overview"
         actions={
           <MarketsTableActions
             onRefresh={onRefresh}
@@ -337,7 +337,7 @@ function MarketsTable({
                   style={{ padding: '0.35rem 0.8rem' }}
                 >
                   {' '}
-                  Indicators{' '}
+                  Signals{' '}
                 </TableHead>
                 <TableHead
                   className="font-normal px-2 py-2 whitespace-nowrap"

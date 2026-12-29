@@ -33,6 +33,7 @@ export type MarketUpdate = {
 type UseFilteredMarketsResult = {
   markets: Market[];
   rawMarkets: Market[] | undefined;
+  assetCandidates: Market[];
   marketDataNotices: MarketDataNotice[];
   rateEnrichmentPendingChainIds: Set<number>;
   rateEnrichmentLoading: boolean;
@@ -197,7 +198,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     defer: true,
   });
 
-  const filteredCandidates = useMemo(() => {
+  const assetCandidates = useMemo(() => {
     // Morpho fallback markets start unwhitelisted until metadata overlays them.
     // If a chain has no whitelist signal, keep it visible and let filters run.
     let filteredMarkets = showUnwhitelistedMarkets
@@ -210,8 +211,6 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
       showUnknownTokens: preferences.includeUnknownTokens,
       showUnknownOracle: preferences.showUnknownOracle || shouldWaitForOracleMetadata,
       showLockedMarkets: preferences.showLockedMarkets,
-      selectedCollaterals: persistedFilters.selectedCollaterals,
-      selectedLoanAssets: persistedFilters.selectedLoanAssets,
       selectedOracles: shouldWaitForOracleMetadata ? [] : filters.selectedOracles,
       usdFilters: {
         minSupply: {
@@ -249,7 +248,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     }
 
     // Starred markets filter
-    if (filters.starredOnly && preferences.starredMarkets.length > 0) {
+    if (filters.starredOnly) {
       const starredSet = new Set(preferences.starredMarkets);
       filteredMarkets = filteredMarkets.filter((market) => starredSet.has(market.uniqueKey));
     }
@@ -261,13 +260,23 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     showUnwhitelistedMarkets,
     whitelistChainIds,
     filters,
-    persistedFilters,
+    persistedFilters.selectedNetwork,
     preferences,
     findToken,
     officialTrendingKeys,
     customTagKeys,
     oracleMetadataMap,
   ]);
+
+  // The asset picker counts compatible pairs after all visibility guards and non-asset filters.
+  const filteredCandidates = useMemo(
+    () =>
+      filterMarkets(assetCandidates, {
+        selectedCollaterals: persistedFilters.selectedCollaterals,
+        selectedLoanAssets: persistedFilters.selectedLoanAssets,
+      }),
+    [assetCandidates, persistedFilters.selectedCollaterals, persistedFilters.selectedLoanAssets],
+  );
 
   const sortedCandidates = useMemo(() => {
     if (filteredCandidates.length === 0) {
@@ -463,6 +472,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
   return {
     markets,
     rawMarkets,
+    assetCandidates,
     marketDataNotices,
     rateEnrichmentPendingChainIds: shouldEnableRateEnrichment ? rateEnrichmentPendingChainIds : EMPTY_PENDING_CHAIN_IDS,
     rateEnrichmentLoading,

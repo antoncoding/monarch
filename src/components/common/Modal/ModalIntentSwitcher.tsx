@@ -1,4 +1,4 @@
-import { ChevronDownIcon } from '@radix-ui/react-icons';
+import { CheckIcon, ChevronDownIcon } from '@radix-ui/react-icons';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { cn } from '@/utils/components';
 
@@ -33,7 +33,7 @@ export function ModalIntentSwitcher({ value, options, onValueChange, className }
         <button
           type="button"
           className={cn(
-            'inline-flex cursor-pointer items-center gap-1 rounded-sm px-1 py-0.5 text-left transition-colors hover:bg-hovered focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/60',
+            'inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-hovered focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action',
             className,
           )}
         >
@@ -43,14 +43,18 @@ export function ModalIntentSwitcher({ value, options, onValueChange, className }
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="start"
-        className="z-[3600] min-w-[11rem] p-1"
+        className="z-[3600] min-w-[11.5rem] p-1"
       >
         {options.map((option) => (
           <DropdownMenuItem
             key={option.value}
             disabled={option.disabled}
-            onClick={() => onValueChange(option.value)}
-            className={cn(value === option.value && 'bg-hovered')}
+            onSelect={() => {
+              if (value !== option.value) onValueChange(option.value);
+            }}
+            endContent={value === option.value && <CheckIcon aria-hidden="true" />}
+            aria-current={value === option.value ? 'true' : undefined}
+            className={cn(value === option.value && 'bg-action/15 font-medium')}
           >
             {option.label}
           </DropdownMenuItem>

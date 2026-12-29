@@ -31,8 +31,8 @@ type TableContainerWithHeaderProps = {
  */
 export function TableContainerWithHeader({ title, actions, children, className = '' }: TableContainerWithHeaderProps) {
   return (
-    <div className={`rounded border border-border bg-surface font-zen shadow-sm ${className}`}>
-      <div className="flex items-center justify-between border-b border-gray-200 dark:border-gray-800 px-6 py-3">
+    <div className={`rounded-lg border border-border bg-surface font-inter shadow-sm ${className}`}>
+      <div className="flex items-center justify-between border-b border-border px-6 py-3">
         <h3 className="font-monospace text-xs uppercase text-secondary">{title}</h3>
         {actions && <div className="flex items-center gap-2">{actions}</div>}
       </div>
@@ -75,8 +75,8 @@ export function TableContainerWithDescription({
   className = '',
 }: TableContainerWithDescriptionProps) {
   return (
-    <div className={`rounded border border-border bg-surface font-zen shadow-sm ${className}`}>
-      <div className="flex items-center justify-between border-b border-gray-200 dark:border-gray-800 px-6 py-4">
+    <div className={`rounded-lg border border-border bg-surface font-inter shadow-sm ${className}`}>
+      <div className="flex items-center justify-between border-b border-border px-6 py-4">
         <div className="flex-1">
           <h3 className="mb-1 font-monospace text-xs uppercase text-secondary">{title}</h3>
           {description && <p className="text-xs text-secondary">{description}</p>}

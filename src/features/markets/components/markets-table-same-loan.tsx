@@ -140,7 +140,7 @@ function MarketRow({
 
   return (
     <tr
-      className={`cursor-pointer transition-colors hover:bg-surface-dark ${isSelected ? 'bg-primary/5' : ''}`}
+      className={`cursor-pointer transition-colors hover:bg-surface-dark ${isSelected ? 'table-body-focused' : ''}`}
       onClick={(e) => {
         // Don't toggle if clicking on input
         if ((e.target as HTMLElement).tagName !== 'INPUT') {
