@@ -225,20 +225,20 @@ export function FeedEntry({ feed, chainId, feedSnapshotsByAddress, isSnapshotPen
       >
         {isConstantFeed ? (
           <div className="flex min-w-0 flex-1 items-center gap-1">
-            <span className="text-xs font-medium">Scalar</span>
+            <span className="text-xs font-normal">Scalar</span>
           </div>
         ) : showAssetPair ? (
           <div className="flex min-w-0 flex-1 items-center gap-1">
-            <span className="max-w-[2.5rem] truncate whitespace-nowrap text-xs font-medium">{baseAsset}</span>
+            <span className="max-w-[2.5rem] truncate whitespace-nowrap text-xs font-normal">{baseAsset}</span>
             <IoIosSwap
               className="flex-shrink-0 text-xs text-gray-500"
               size={10}
             />
-            <span className="max-w-[2.5rem] truncate whitespace-nowrap text-xs font-medium">{quoteAsset}</span>
+            <span className="max-w-[2.5rem] truncate whitespace-nowrap text-xs font-normal">{quoteAsset}</span>
           </div>
         ) : (
           <div className="flex min-w-0 flex-1 items-center gap-1">
-            <span className="text-xs font-medium text-gray-500">Unknown Feed</span>
+            <span className="text-xs font-normal text-gray-500">Unknown Feed</span>
           </div>
         )}
 

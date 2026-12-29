@@ -40,7 +40,7 @@ export function GeneralFeedTooltip({ feed, chainId, feedFreshness }: GeneralFeed
           </div>
         )}
         {isMonarchVerified && <MonarchVerifiedIcon size={16} />}
-        <div className="font-zen font-bold">{tooltipTitle}</div>
+        <div className="font-zen font-normal">{tooltipTitle}</div>
       </div>
 
       {(isMonarchVerified || feed.noAdmin) && (
@@ -67,7 +67,7 @@ export function GeneralFeedTooltip({ feed, chainId, feedFreshness }: GeneralFeed
 
       {/* Feed pair name */}
       <div className="flex items-center gap-2">
-        <div className="font-zen text-base font-semibold text-gray-800 dark:text-gray-200">
+        <div className="font-zen text-base font-normal text-gray-800 dark:text-gray-200">
           {baseAsset} / {quoteAsset}
         </div>
       </div>
@@ -79,13 +79,13 @@ export function GeneralFeedTooltip({ feed, chainId, feedFreshness }: GeneralFeed
           {feed.builtBy && (
             <div className="flex justify-between gap-4">
               <span className="text-gray-600 dark:text-gray-400">Built by:</span>
-              <span className="font-medium text-gray-800 dark:text-gray-200">{feed.builtBy}</span>
+              <span className="font-normal text-gray-800 dark:text-gray-200">{feed.builtBy}</span>
             </div>
           )}
           {feed.noAdmin && (
             <div className="flex justify-between gap-4">
               <span className="text-gray-600 dark:text-gray-400">Admin:</span>
-              <span className="font-medium text-gray-800 dark:text-gray-200">No admin controls</span>
+              <span className="font-normal text-gray-800 dark:text-gray-200">No admin controls</span>
             </div>
           )}
         </div>
@@ -102,13 +102,13 @@ export function GeneralFeedTooltip({ feed, chainId, feedFreshness }: GeneralFeed
 
       {/* External Links */}
       <div className="border-t border-gray-200/30 pt-3 dark:border-gray-600/20">
-        <div className="mb-2 font-zen text-sm font-medium text-gray-700 dark:text-gray-300">View on:</div>
+        <div className="mb-2 font-zen text-sm font-normal text-gray-700 dark:text-gray-300">View on:</div>
         <div className="flex items-center gap-2">
           <Link
             href={getExplorerURL(feed.address as Address, chainId)}
             target="_blank"
             rel="noopener noreferrer"
-            className="bg-hovered flex items-center gap-1 rounded-sm px-3 py-2 text-xs font-medium text-primary no-underline transition-all duration-200 hover:bg-opacity-80"
+            className="bg-hovered flex items-center gap-1 rounded-sm px-3 py-2 text-xs font-normal text-primary no-underline transition-all duration-200 hover:bg-opacity-80"
           >
             <Image
               src={etherscanLogo}

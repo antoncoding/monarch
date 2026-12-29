@@ -31,12 +31,12 @@ export function VaultEntry({ vault, chainId }: VaultEntryProps): JSX.Element {
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex min-w-0 flex-1 items-center gap-1">
-          <span className="max-w-[2.5rem] truncate whitespace-nowrap text-xs font-medium">{baseAsset}</span>
+          <span className="max-w-[2.5rem] truncate whitespace-nowrap text-xs font-normal">{baseAsset}</span>
           <LuArrowRight
             className="flex-shrink-0 text-gray-500"
             size={10}
           />
-          <span className="max-w-[2.5rem] truncate whitespace-nowrap text-xs font-medium">{quoteAsset}</span>
+          <span className="max-w-[2.5rem] truncate whitespace-nowrap text-xs font-normal">{quoteAsset}</span>
         </div>
         <div className="flex flex-shrink-0 items-center gap-1">
           <LuLayers

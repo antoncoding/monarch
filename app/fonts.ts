@@ -1,18 +1,8 @@
 import localFont from 'next/font/local';
 
 export const zen = localFont({
-  src: [
-    {
-      path: '../src/fonts/optimized/ZenKakuGothicNew-Regular-Latin.woff2',
-      weight: '400',
-      style: 'normal',
-    },
-    {
-      path: '../src/fonts/optimized/ZenKakuGothicNew-Bold-Latin.woff2',
-      weight: '700',
-      style: 'normal',
-    },
-  ],
+  src: '../src/fonts/optimized/ZenKakuGothicNew-Regular-Latin.woff2',
+  weight: '400',
   display: 'swap',
   variable: '--font-zen',
   preload: false,

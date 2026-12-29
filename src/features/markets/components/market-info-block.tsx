@@ -89,7 +89,7 @@ export function MarketInfoBlockCompact({ market, amount, className }: MarketInfo
                       <MdOutlineWaterDrop className="text-primary" />
                     </div>
                     <div className="flex flex-col gap-1">
-                      <div className="font-zen font-bold">Market Liquidity</div>
+                      <div className="font-zen font-normal">Market Liquidity</div>
                       <div className="font-zen text-sm">
                         • Available: {formatReadable(formatBalance(market.state.liquidityAssets, market.loanAsset.decimals))}{' '}
                         {market.loanAsset.symbol}

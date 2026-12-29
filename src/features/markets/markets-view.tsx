@@ -222,7 +222,7 @@ export default function Markets() {
       </div>
 
       {/* Table Section - force full width while loading, preserve expanded/compact behavior after load */}
-      <div className={shouldUseFullWidthTableLayout ? 'container mt-2' : 'mt-2'}>
+      <div className={shouldUseFullWidthTableLayout ? '@container container mt-2' : '@container mt-2'}>
         <div className={shouldUseFullWidthTableLayout ? 'w-full' : 'flex justify-center'}>
           <MarketsTable
             currentPage={currentPage}
@@ -234,7 +234,7 @@ export default function Markets() {
             marketUpdate={marketUpdate}
             rateEnrichmentPendingChainIds={rateEnrichmentPendingChainIds}
             rateEnrichmentLoading={rateEnrichmentLoading}
-            className={shouldUseFullWidthTableLayout ? 'w-full' : 'w-fit'}
+            className={shouldUseFullWidthTableLayout ? 'w-full' : 'w-fit max-w-full'}
             tableClassName={shouldUseFullWidthTableLayout ? 'w-full min-w-full' : 'w-fit'}
             onRefresh={handleRefresh}
             isMobile={isMobile}

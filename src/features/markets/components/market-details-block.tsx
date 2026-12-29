@@ -174,7 +174,7 @@ export function MarketDetailsBlock({
                   <span>
                     <span className="line-through opacity-50">{getRate()}%</span>
                     {' → '}
-                    <span className="font-semibold">{getPreviewRate()}%</span> {rateLabel}
+                    <span className="font-normal">{getPreviewRate()}%</span> {rateLabel}
                   </span>
                 )}
                 <span>·</span>
@@ -221,9 +221,9 @@ export function MarketDetailsBlock({
                         {mode === 'supply' ? 'Supply' : 'Borrow'} {rateLabel}:
                       </p>
                       {previewState === null ? (
-                        <p className="text-right text-sm font-bold">{getRate()}%</p>
+                        <p className="text-right text-sm font-normal">{getRate()}%</p>
                       ) : (
-                        <p className="text-right text-sm font-bold">
+                        <p className="text-right text-sm font-normal">
                           <span className="line-through opacity-50">{getRate()}%</span>
                           {' → '}
                           <span>{getPreviewRate()}%</span>
@@ -234,7 +234,7 @@ export function MarketDetailsBlock({
                       <div className="flex items-start justify-between">
                         <p className="flex items-center gap-1 font-zen text-sm opacity-50">Extra Rewards:</p>
                         <div className="flex items-center gap-1">
-                          <p className="text-right text-sm font-bold text-primary">
+                          <p className="text-right text-sm font-normal text-primary">
                             {rewardSign}
                             {modeCampaigns.reduce((sum, c) => sum + c.apr, 0).toFixed(2)}%
                           </p>

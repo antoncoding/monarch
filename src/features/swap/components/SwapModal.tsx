@@ -297,7 +297,7 @@ export function SwapModal({ isOpen, onClose, defaultTargetToken }: SwapModalProp
         title="Swap"
         description={targetToken ? `Swap to ${targetToken.symbol} via Velora` : 'Swap tokens via Velora'}
         mainIcon={
-          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary">V</div>
+          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/15 text-xs font-normal text-primary">V</div>
         }
       />
 

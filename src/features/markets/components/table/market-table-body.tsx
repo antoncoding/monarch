@@ -444,7 +444,7 @@ export function MarketTableBody({
                   className="collaps-viewer bg-hovered p-0"
                   colSpan={visibleColumnsCount}
                 >
-                  <div className="p-4">
+                  <div className="sticky left-0 max-w-[100cqi] p-4">
                     <ExpandedMarketDetail
                       market={item}
                       marketMetrics={metrics ?? null}

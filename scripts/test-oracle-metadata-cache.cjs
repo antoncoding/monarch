@@ -68,3 +68,22 @@ test('market details distinguish loading and unavailable metadata from a custom 
   assert.match(unavailable, /Oracle metadata unavailable/);
   assert.doesNotMatch(unavailable, /Custom Oracle|custom oracle implementation/);
 });
+
+test('an expanded row keeps market state, navigation and warnings visible while the oracle loads', () => {
+  const { ExpandedMarketDetail } = require('../src/features/markets/components/table/market-row-detail');
+  const market = {
+    uniqueKey: `0x${'ab'.repeat(32)}`,
+    morphoBlue: { chain: { id: 1 } },
+    loanAsset: { symbol: 'USDC' },
+    collateralAsset: { symbol: 'cbBTC' },
+    oracleAddress,
+    warnings: [],
+    state: { liquidityAssets: '0', utilization: 1.12 },
+  };
+  const html = render(React.createElement(ExpandedMarketDetail, { market }));
+  assert.match(html, /Loading oracle/);
+  assert.match(html, /<h3[^>]*>Market state<\/h3>/);
+  assert.ok(html.includes(`href="/market/1/${market.uniqueKey}"`));
+  assert.match(html, />Open market</);
+  assert.match(html, /borrowed assets exceed supplied assets/);
+});
