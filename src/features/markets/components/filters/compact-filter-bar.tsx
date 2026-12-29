@@ -6,7 +6,9 @@ import { ChevronDownIcon, Cross2Icon, MagnifyingGlassIcon, MixerHorizontalIcon, 
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { MarketFilter } from '@/features/positions/components/markets-filter-compact';
+import { GoAlert, GoShield, GoShieldCheck } from 'react-icons/go';
+import { AdvancedMarketFilters, useAdvancedMarketFilters } from '@/features/positions/components/markets-filter-compact';
+import { useAppSettings } from '@/stores/useAppSettings';
 import { MARKET_DISCOVERY_CATEGORY_META } from '@/features/markets/market-discovery';
 import { getMarketFilterAssetSelectionKey, type MarketFilterAsset } from '@/features/markets/market-filter-selection';
 import { useMarketFilterPreferences } from '@/stores/useMarketFilterPreferences';
@@ -168,6 +170,9 @@ function Options({
 export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralItems, loading, resultCount }: FilterProps) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState('Assets');
+  const [confirmAll, setConfirmAll] = useState(false);
+  const controls = useAdvancedMarketFilters(true);
+
   const [query, setQuery] = useState('');
   const prefs = useMarketFilterPreferences();
   const filters = useMarketsFilters();
@@ -239,236 +244,320 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
   const active = groups
     .map((group) => ({ ...group, items: group.items.filter((option) => option.selected) }))
     .filter((group) => group.items.length);
+  const hasFilters = active.length > 0 || controls.active || filters.searchQuery.trim().length > 0;
+  const guardStatus = `${controls.guardCount} risk guard${controls.guardCount === 1 ? '' : 's'} enabled`;
   const show = (next: string) => {
+    setConfirmAll(false);
     setTab(next);
     setQuery('');
     setOpen(true);
   };
+  const showAll = () => {
+    // This is an explicit opt-out. Clearing individual chips never changes visibility guards.
+    prefs.reset();
+    filters.resetFilters();
+    useMarketPreferences.getState().setAll({
+      includeUnknownTokens: true,
+      showUnknownOracle: true,
+      showLockedMarkets: true,
+      showKnownTroubledMarkets: true,
+      minSupplyEnabled: false,
+      minBorrowEnabled: false,
+      minLiquidityEnabled: false,
+    });
+    useAppSettings.getState().setShowUnwhitelistedMarkets(true);
+    setConfirmAll(false);
+  };
   return (
-    <MarketFilter
-      renderTrigger={(advanced, affected) => (
-        <div className="space-y-3 font-inter">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h1 className="flex items-center gap-2 py-0! font-zen text-3xl">
-              Markets
-              {!loading && (
-                <span className="rounded border border-border bg-surface px-1.5 py-0.5 font-inter text-xs tabular-nums text-secondary">
-                  {resultCount}
-                </span>
-              )}
-            </h1>
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="flex h-9 w-[clamp(180px,21vw,290px)] items-center gap-2 rounded-md border border-border bg-surface px-3 focus-within:ring-1 focus-within:ring-primary">
-                <MagnifyingGlassIcon className="size-4 shrink-0 text-secondary" />
-                <input
-                  type="search"
-                  id="market-search-input"
-                  aria-label="Search markets"
-                  value={filters.searchQuery}
-                  onChange={(e) => filters.setSearchQuery(e.target.value)}
-                  placeholder="Search markets"
-                  className="min-w-0 flex-1 bg-transparent text-[13px] outline-none"
-                />
-                {!filters.searchQuery && <kbd className="rounded border border-border px-1 text-xs text-secondary">/</kbd>}
-              </label>
-              {(hasStars || filters.starredOnly) && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-pressed={filters.starredOnly}
-                  onClick={filters.toggleStarredOnly}
-                  className="gap-1.5 text-[13px]"
-                >
-                  {filters.starredOnly ? <StarFilledIcon className="text-monarch-primary" /> : <StarIcon />}Starred
-                </Button>
-              )}
-              <Popover
-                open={open}
-                onOpenChange={(value) => (value ? show('Assets') : setOpen(false))}
+    <div className="space-y-3 font-inter">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="flex items-center gap-2 py-0! font-zen text-3xl">
+          Markets
+          {!loading && (
+            <span className="rounded border border-border bg-surface px-1.5 py-0.5 font-inter text-xs tabular-nums text-secondary">
+              {resultCount}
+            </span>
+          )}
+        </h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex h-9 w-[clamp(180px,21vw,290px)] items-center gap-2 rounded-md border border-border bg-surface px-3 focus-within:ring-1 focus-within:ring-primary">
+            <MagnifyingGlassIcon className="size-4 shrink-0 text-secondary" />
+            <input
+              type="search"
+              id="market-search-input"
+              aria-label="Search markets"
+              value={filters.searchQuery}
+              onChange={(e) => filters.setSearchQuery(e.target.value)}
+              placeholder="Search markets"
+              className="min-w-0 flex-1 bg-transparent text-[13px] outline-none"
+            />
+            {!filters.searchQuery && <kbd className="rounded border border-border px-1 text-xs text-secondary">/</kbd>}
+          </label>
+          {(hasStars || filters.starredOnly) && (
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-pressed={filters.starredOnly}
+              onClick={filters.toggleStarredOnly}
+              className="gap-1.5 text-[13px]"
+            >
+              {filters.starredOnly ? <StarFilledIcon className="text-monarch-primary" /> : <StarIcon />}Starred
+            </Button>
+          )}
+          <Popover
+            open={open}
+            onOpenChange={(value) => (value ? show('Assets') : setOpen(false))}
+          >
+            <PopoverTrigger asChild>
+              <Button
+                size="sm"
+                aria-label="Filters"
+                aria-description={`${hasFilters ? 'Filters active' : 'No filters enabled'}. ${guardStatus}.${controls.hasAffectedGuards ? ' Some checks are incomplete.' : ''}`}
+                title={
+                  controls.hasAffectedGuards
+                    ? 'Some risk checks are incomplete'
+                    : hasFilters
+                      ? `Filters active · ${guardStatus}`
+                      : 'Filters'
+                }
+                className={cn(
+                  'h-9 px-3 text-[13px] data-[state=open]:border-primary data-[state=open]:bg-primary/10',
+                  active.length > 0 && 'border-primary bg-primary/10',
+                )}
               >
-                <PopoverTrigger asChild>
-                  <Button
-                    size="sm"
-                    aria-label="Filters"
-                    className={cn(
-                      'h-9 px-3 text-[13px] data-[state=open]:border-primary data-[state=open]:bg-primary/10',
-                      active.length > 0 && 'border-primary bg-primary/10',
-                    )}
-                  >
-                    <MixerHorizontalIcon />
-                    Filters
-                    {affected && (
-                      <span
-                        className="size-1.5 rounded-full bg-primary"
-                        title="Some risk checks are unavailable"
-                      />
-                    )}
-                    <ChevronDownIcon className={cn('transition-transform motion-reduce:transition-none', open && 'rotate-180')} />
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent
-                  aria-label="Market filters"
-                  align="end"
-                  sideOffset={7}
-                  collisionPadding={12}
-                  className="w-[min(28rem,calc(100vw-24px))] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto p-0"
+                <span className="relative">
+                  <MixerHorizontalIcon className={cn(hasFilters && 'text-monarch-primary')} />
+                  {hasFilters && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-primary ring-1 ring-[var(--color-background-secondary)]"
+                    />
+                  )}
+                </span>
+                Filters
+                {controls.hasAffectedGuards && (
+                  <GoAlert
+                    className="text-amber-600"
+                    aria-label="Some risk checks are incomplete"
+                  />
+                )}
+                <ChevronDownIcon className={cn('transition-transform motion-reduce:transition-none', open && 'rotate-180')} />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent
+              aria-label="Market filters"
+              align="end"
+              sideOffset={7}
+              collisionPadding={12}
+              className="w-[min(29rem,calc(100vw-24px))] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto p-0"
+            >
+              <Tabs
+                value={tab}
+                onValueChange={show}
+              >
+                <TabsList
+                  aria-label="Filter group"
+                  className="sticky top-0 z-10 bg-surface px-1.5"
                 >
-                  <Tabs
-                    value={tab}
-                    onValueChange={setTab}
-                  >
-                    <TabsList
-                      aria-label="Filter group"
-                      className="px-2"
+                  {['Assets', 'Network', 'Oracle', 'Discovery', 'Advanced'].map((label) => (
+                    <TabsTrigger
+                      key={label}
+                      value={label}
+                      className="mr-0 flex-1 text-[13px] first:mr-0 after:inset-x-2 data-[state=active]:after:bg-primary"
                     >
-                      {['Assets', 'Network', 'Oracle', 'Discovery'].map((label) => (
-                        <TabsTrigger
-                          key={label}
-                          value={label}
-                          className="mr-0 flex-1 text-[13px] first:mr-0 after:inset-x-2 data-[state=active]:after:bg-primary"
-                        >
-                          {label}
-                        </TabsTrigger>
-                      ))}
-                    </TabsList>
-                    <TabsContent
-                      value="Assets"
-                      className="mt-0 p-3"
-                    >
-                      <input
-                        type="search"
-                        aria-label="Find an asset"
-                        placeholder="Find an asset"
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                        className="mb-2 h-9 w-full rounded-md border border-border bg-hovered px-3 text-[13px] focus-visible:outline-primary"
-                      />
-                      <div className="flex gap-2">
-                        <Options
-                          title="Loan"
-                          options={loans}
-                          query={query}
-                          onPick={() => setQuery('')}
-                          loading={loading}
-                          clear={() => setSelectedLoanAssets([])}
+                      {label}
+                      {label === 'Advanced' && controls.active && (
+                        <span
+                          aria-hidden="true"
+                          className="ml-1 size-1 rounded-full bg-primary"
                         />
-                        <div className="border-l border-border" />
-                        <Options
-                          title="Collateral"
-                          options={collateral}
-                          query={query}
-                          onPick={() => setQuery('')}
-                          loading={loading}
-                          clear={() => setSelectedCollaterals([])}
-                        />
-                      </div>
-                    </TabsContent>
-                    <TabsContent
-                      value="Network"
-                      className="mt-0 p-3"
+                      )}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+                <TabsContent
+                  value="Assets"
+                  className="mt-0 p-3"
+                >
+                  <input
+                    type="search"
+                    aria-label="Find an asset"
+                    placeholder="Find an asset"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    className="mb-2 h-9 w-full rounded-md border border-border bg-hovered px-3 text-[13px] focus-visible:outline-primary"
+                  />
+                  <div className="flex gap-2">
+                    <Options
+                      title="Loan"
+                      options={loans}
+                      query={query}
+                      onPick={() => setQuery('')}
+                      loading={loading}
+                      clear={() => setSelectedLoanAssets([])}
+                    />
+                    <div className="border-l border-border" />
+                    <Options
+                      title="Collateral"
+                      options={collateral}
+                      query={query}
+                      onPick={() => setQuery('')}
+                      loading={loading}
+                      clear={() => setSelectedCollaterals([])}
+                    />
+                  </div>
+                </TabsContent>
+                <TabsContent
+                  value="Network"
+                  className="mt-0 p-3"
+                >
+                  <Options
+                    radio
+                    title="Network"
+                    options={chains}
+                    clear={() => prefs.setSelectedNetwork(null)}
+                  />
+                </TabsContent>
+                <TabsContent
+                  value="Oracle"
+                  className="mt-0 p-3"
+                >
+                  <Options
+                    title="Oracle"
+                    options={oracles}
+                    clear={() => filters.setSelectedOracles([])}
+                  />
+                </TabsContent>
+                <TabsContent
+                  value="Discovery"
+                  className="mt-0 p-3"
+                >
+                  <DiscoveryFilter />
+                </TabsContent>
+                <TabsContent
+                  value="Advanced"
+                  className="mt-0 px-4 py-2"
+                >
+                  <AdvancedMarketFilters controls={controls} />
+                </TabsContent>
+              </Tabs>
+              <div className="sticky bottom-0 z-10 border-t border-border bg-surface px-3 py-2.5">
+                {confirmAll ? (
+                  <div className="space-y-2">
+                    <p
+                      role="alert"
+                      className="text-xs leading-relaxed text-secondary"
                     >
-                      <Options
-                        radio
-                        title="Network"
-                        options={chains}
-                        clear={() => prefs.setSelectedNetwork(null)}
-                      />
-                    </TabsContent>
-                    <TabsContent
-                      value="Oracle"
-                      className="mt-0 p-3"
-                    >
-                      <Options
-                        title="Oracle"
-                        options={oracles}
-                        clear={() => filters.setSelectedOracles([])}
-                      />
-                    </TabsContent>
-                    <TabsContent
-                      value="Discovery"
-                      className="mt-0 p-3"
-                    >
-                      <DiscoveryFilter />
-                    </TabsContent>
-                  </Tabs>
-                  <div className="sticky bottom-0 flex items-center justify-between gap-2 border-t border-border bg-surface p-3">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setOpen(false);
-                        advanced();
-                      }}
-                    >
-                      <MixerHorizontalIcon />
-                      Advanced filters
-                    </Button>
+                      This clears search and filters. Risk guards will stay off across visits until you restore them. Unverified markets and
+                      reported scams may appear. Personal blocks stay in place.
+                    </p>
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setConfirmAll(false)}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        size="sm"
+                        onClick={showAll}
+                      >
+                        Turn off filters
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between gap-2">
+                    {tab === 'Advanced' ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={!hasFilters}
+                        onClick={() => setConfirmAll(true)}
+                      >
+                        Show all markets
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => show('Advanced')}
+                        className="text-secondary"
+                        aria-label="Advanced filters"
+                      >
+                        {controls.guardCount > 0 ? <GoShieldCheck /> : <GoShield />}
+                        {controls.guardCount === 0
+                          ? 'Guards off'
+                          : `${controls.guardCount} guard${controls.guardCount === 1 ? '' : 's'} on`}
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       className="bg-foreground px-3 text-background hover:bg-foreground/90"
                       onClick={() => setOpen(false)}
                     >
-                      {loading ? 'Done' : `Show ${resultCount} market${resultCount === 1 ? '' : 's'}`}
+                      {loading ? 'Done' : `View ${resultCount} result${resultCount === 1 ? '' : 's'}`}
                     </Button>
                   </div>
-                </PopoverContent>
-              </Popover>
-            </div>
-          </div>
-          {active.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              {active.map((group) => (
-                <div
-                  key={group.label}
-                  className="flex max-w-full flex-wrap items-center rounded-md border border-border bg-surface shadow-sm"
-                >
-                  <button
-                    type="button"
-                    className="px-2 py-1.5 text-secondary hover:text-primary"
-                    onClick={() => show(group.tab)}
-                  >
-                    {group.label}
-                  </button>
-                  {group.items.map((item) => (
-                    <span
-                      key={item.id}
-                      className="flex items-center border-l border-border"
-                    >
-                      <button
-                        type="button"
-                        aria-label={`Edit ${group.label} ${item.label}`}
-                        className="flex items-center gap-1.5 px-2 py-1.5 hover:bg-hovered"
-                        onClick={() => show(group.tab)}
-                      >
-                        {item.icon}
-                        {item.label}
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Remove ${group.label} ${item.label}`}
-                        onClick={item.toggle}
-                        className="p-1.5 text-secondary hover:bg-hovered hover:text-primary"
-                      >
-                        <Cross2Icon />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              ))}
+                )}
+              </div>
+            </PopoverContent>
+          </Popover>
+        </div>
+      </div>
+      {active.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {active.map((group) => (
+            <div
+              key={group.label}
+              className="flex max-w-full flex-wrap items-center rounded-md border border-border bg-surface shadow-sm"
+            >
               <button
                 type="button"
                 className="px-2 py-1.5 text-secondary hover:text-primary"
-                onClick={() => {
-                  prefs.reset();
-                  filters.setSelectedOracles([]);
-                }}
+                onClick={() => show(group.tab)}
               >
-                Clear filters
+                {group.label}
               </button>
+              {group.items.map((item) => (
+                <span
+                  key={item.id}
+                  className="flex items-center border-l border-border"
+                >
+                  <button
+                    type="button"
+                    aria-label={`Edit ${group.label} ${item.label}`}
+                    className="flex items-center gap-1.5 px-2 py-1.5 hover:bg-hovered"
+                    onClick={() => show(group.tab)}
+                  >
+                    {item.icon}
+                    {item.label}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${group.label} ${item.label}`}
+                    onClick={item.toggle}
+                    className="p-1.5 text-secondary hover:bg-hovered hover:text-primary"
+                  >
+                    <Cross2Icon />
+                  </button>
+                </span>
+              ))}
             </div>
-          )}
+          ))}
+          <button
+            type="button"
+            className="px-2 py-1.5 text-secondary hover:text-primary"
+            onClick={() => {
+              prefs.reset();
+              filters.setSelectedOracles([]);
+            }}
+          >
+            Clear selection
+          </button>
         </div>
       )}
-    />
+    </div>
   );
 }

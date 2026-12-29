@@ -2468,6 +2468,33 @@ test('market balances remain visible before pricing, with a peg estimate or a mi
   assert.equal(quoted.markets[1].hasUSDPrice, true);
 });
 
+test('the Markets filter indicator includes saved guards even without an explicit asset selection', (t) => {
+  const { useAdvancedMarketFilters } = require('../src/features/positions/components/markets-filter-compact');
+  const { useMarketPreferences } = require('../src/stores/useMarketPreferences');
+  const { useAppSettings } = require('../src/stores/useAppSettings');
+  const prefs = useMarketPreferences.getInitialState();
+  const settings = useAppSettings.getInitialState();
+  const saved = { ...prefs };
+  const listed = settings.showUnwhitelistedMarkets;
+  t.after(() => {
+    Object.assign(prefs, saved);
+    settings.showUnwhitelistedMarkets = listed;
+  });
+
+  const { render } = observe(t, () => useAdvancedMarketFilters(true));
+  assert.equal(render().guardCount, 5);
+  assert.equal(render().active, true);
+  Object.assign(prefs, { includeUnknownTokens: true, showUnknownOracle: true, showLockedMarkets: true });
+  settings.showUnwhitelistedMarkets = true;
+  assert.equal(render().guardCount, 1);
+  prefs.showKnownTroubledMarkets = true;
+  assert.equal(render().active, false);
+  Object.assign(prefs, { minSupplyEnabled: true, usdMinSupply: '12345' });
+  assert.equal(render().active, true);
+  prefs.usdMinSupply = '0';
+  assert.equal(render().active, false);
+});
+
 test('asset counts use guarded markets and keep alternative loans available on the selected chain', (t) => {
   const { useFilteredMarkets } = require('../src/hooks/useFilteredMarkets');
   const { useMarketPreferences } = require('../src/stores/useMarketPreferences');
