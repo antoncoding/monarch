@@ -290,7 +290,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
               value={filters.searchQuery}
               onChange={(e) => filters.setSearchQuery(e.target.value)}
               placeholder="Search markets"
-              className="min-w-0 flex-1 bg-transparent text-[13px] outline-none"
+              className="min-w-0 flex-1 bg-transparent text-[13px] leading-5 outline-none"
             />
             {!filters.searchQuery && <kbd className="rounded border border-border px-1 text-xs text-secondary">/</kbd>}
           </label>
@@ -300,7 +300,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
               size="sm"
               aria-pressed={filters.starredOnly}
               onClick={filters.toggleStarredOnly}
-              className="gap-1.5 text-[13px]"
+              className="gap-1.5 text-[13px] leading-5 font-normal"
             >
               {filters.starredOnly ? <StarFilledIcon className="text-monarch-primary" /> : <StarIcon />}Starred
             </Button>
@@ -323,16 +323,16 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
                       : 'Filters'
                 }
                 className={cn(
-                  'h-9 px-3 text-[13px] data-[state=open]:border-primary data-[state=open]:bg-primary/10',
+                  'h-9 gap-1.5 px-2.5 text-[13px] leading-5 font-normal shadow-none data-[state=open]:border-primary data-[state=open]:bg-primary/10',
                   active.length > 0 && 'border-primary bg-primary/10',
                 )}
               >
-                <span className="relative">
-                  <MixerHorizontalIcon className={cn(hasFilters && 'text-monarch-primary')} />
+                <span className="relative inline-flex text-secondary">
+                  <MixerHorizontalIcon />
                   {hasFilters && (
                     <span
                       aria-hidden="true"
-                      className="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-primary ring-1 ring-[var(--color-background-secondary)]"
+                      className="absolute -right-px -top-px size-[5px] rounded-full bg-primary ring-1 ring-[var(--color-background-secondary)]"
                     />
                   )}
                 </span>
@@ -343,7 +343,9 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
                     aria-label="Some risk checks are incomplete"
                   />
                 )}
-                <ChevronDownIcon className={cn('transition-transform motion-reduce:transition-none', open && 'rotate-180')} />
+                <ChevronDownIcon
+                  className={cn('text-secondary transition-transform motion-reduce:transition-none', open && 'rotate-180')}
+                />
               </Button>
             </PopoverTrigger>
             <PopoverPortal>
