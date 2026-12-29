@@ -82,8 +82,8 @@ test('an expanded row keeps market state, navigation and warnings visible while 
   };
   const html = render(React.createElement(ExpandedMarketDetail, { market }));
   assert.match(html, /Loading oracle/);
-  assert.match(html, /<h3[^>]*>Market state<\/h3>/);
-  assert.ok(html.includes(`href="/market/1/${market.uniqueKey}"`));
-  assert.match(html, />Open market</);
+  const stateLink = html.match(/<h3[^>]*><a[^>]*>Market state</);
+  assert.ok(stateLink?.[0].includes(`href="/market/1/${market.uniqueKey}"`));
+  assert.doesNotMatch(html, />Open market</);
   assert.match(html, /borrowed assets exceed supplied assets/);
 });

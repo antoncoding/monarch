@@ -57,18 +57,20 @@ export function ExpandedMarketDetail({ market, marketMetrics }: ExpandedMarketDe
       </section>
 
       <section className="min-w-0 lg:px-5">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <h3 className="text-base font-normal">Market state</h3>
+        <h3 className="mb-2 flex text-base font-normal">
           <Link
             href={`/market/${market.morphoBlue.chain.id}/${market.uniqueKey}`}
             prefetch={false}
-            className="group inline-flex items-center gap-1 rounded-sm text-secondary no-underline transition-colors hover:text-primary focus-visible:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            aria-label={`Open market ${market.loanAsset.symbol} / ${market.collateralAsset.symbol}`}
+            className="group inline-flex items-center gap-1 rounded-sm no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            aria-label={`Market state for ${market.loanAsset.symbol} / ${market.collateralAsset.symbol}`}
           >
-            Open market
-            <ArrowTopRightIcon className="size-3.5 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5 motion-safe:group-hover:-translate-y-0.5" />
+            Market state
+            <ArrowTopRightIcon
+              aria-hidden="true"
+              className="size-3.5 text-[var(--color-text-secondary)] group-hover:text-monarch-primary group-focus-visible:text-monarch-primary motion-safe:transition motion-safe:group-hover:translate-x-0.5 motion-safe:group-hover:-translate-y-0.5"
+            />
           </Link>
-        </div>
+        </h3>
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 tabular-nums [&>dd]:text-right">
           <dt className="text-secondary">Available liquidity</dt>
           <dd>
