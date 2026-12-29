@@ -123,7 +123,7 @@ function Options({
           Clear
         </button>
       </div>
-      <div className="custom-scrollbar max-h-60 overflow-y-auto">
+      <div className="custom-scrollbar max-h-[15.75rem] overflow-y-auto">
         {visible.map(({ id, label, icon, count, selected, toggle: choose }) => (
           <label
             key={id}
