@@ -171,7 +171,7 @@ function Options({
 export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralItems, loading, resultCount }: FilterProps) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState('Assets');
-  const [confirmAll, setConfirmAll] = useState(false);
+  const [confirmRemoval, setConfirmRemoval] = useState(false);
   const controls = useAdvancedMarketFilters(true);
 
   const [query, setQuery] = useState('');
@@ -248,12 +248,12 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
   const hasFilters = active.length > 0 || controls.active || filters.searchQuery.trim().length > 0;
   const guardStatus = `${controls.guardCount} risk guard${controls.guardCount === 1 ? '' : 's'} enabled`;
   const show = (next: string) => {
-    setConfirmAll(false);
+    setConfirmRemoval(false);
     setTab(next);
     setQuery('');
     setOpen(true);
   };
-  const showAll = () => {
+  const removeAllFilters = () => {
     // This is an explicit opt-out. Clearing individual chips never changes visibility guards.
     prefs.reset();
     filters.resetFilters();
@@ -267,7 +267,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
       minLiquidityEnabled: false,
     });
     useAppSettings.getState().setShowUnwhitelistedMarkets(true);
-    setConfirmAll(false);
+    setConfirmRemoval(false);
   };
   return (
     <div className="space-y-3 font-inter">
@@ -460,28 +460,30 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
                 </TabsContent>
               </Tabs>
               <div className="shrink-0 border-t border-border bg-surface px-3 py-2.5">
-                {confirmAll ? (
+                {confirmRemoval ? (
                   <div className="space-y-2">
+                    <h3 className="text-sm font-medium">Remove all filters?</h3>
                     <p
                       role="alert"
                       className="text-xs leading-relaxed text-secondary"
                     >
-                      This clears search and filters. Risk guards will stay off across visits until you restore them. Unverified markets and
-                      reported scams may appear. Personal blocks stay in place.
+                      This clears your search and selections. Risk guards stay off until restored, even on future visits. Unverified markets
+                      and reported scams may appear. Personal blocks stay in place.
                     </p>
                     <div className="flex justify-end gap-2">
                       <Button
                         size="sm"
                         variant="ghost"
-                        onClick={() => setConfirmAll(false)}
+                        onClick={() => setConfirmRemoval(false)}
                       >
                         Cancel
                       </Button>
                       <Button
                         size="sm"
-                        onClick={showAll}
+                        className="px-3 shadow-none"
+                        onClick={removeAllFilters}
                       >
-                        Turn off filters
+                        Remove filters
                       </Button>
                     </div>
                   </div>
@@ -492,9 +494,10 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
                         variant="ghost"
                         size="sm"
                         disabled={!hasFilters}
-                        onClick={() => setConfirmAll(true)}
+                        className="text-secondary hover:underline underline-offset-4"
+                        onClick={() => setConfirmRemoval(true)}
                       >
-                        Show all markets
+                        Remove all filters
                       </Button>
                     ) : (
                       <Button
@@ -510,13 +513,21 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
                           : `${controls.guardCount} guard${controls.guardCount === 1 ? '' : 's'} on`}
                       </Button>
                     )}
-                    <Button
-                      size="sm"
-                      className="bg-foreground px-3 text-background hover:bg-foreground/90"
-                      onClick={() => setOpen(false)}
-                    >
-                      {loading ? 'Done' : `View ${resultCount} result${resultCount === 1 ? '' : 's'}`}
-                    </Button>
+                    <div className="flex items-center gap-3">
+                      <span
+                        role="status"
+                        className="text-xs tabular-nums text-secondary"
+                      >
+                        {loading ? 'Updating…' : `${resultCount.toLocaleString('en-US')} result${resultCount === 1 ? '' : 's'}`}
+                      </span>
+                      <Button
+                        size="sm"
+                        className="px-3 shadow-none"
+                        onClick={() => setOpen(false)}
+                      >
+                        Done
+                      </Button>
+                    </div>
                   </div>
                 )}
               </div>

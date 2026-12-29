@@ -2,7 +2,7 @@
 
 import { useId, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { GoAlert, GoFilter, GoGear, GoShieldCheck } from 'react-icons/go';
+import { GoAlert, GoFilter, GoGear, GoShield, GoShieldCheck } from 'react-icons/go';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { IconSwitch } from '@/components/ui/icon-switch';
@@ -139,7 +139,8 @@ function GuardRow({ guard }: { guard: Guard }) {
           selected={guard.selected}
           onChange={guard.onChange}
           size="xs"
-          thumbIcon={null}
+          thumbIconOn={GoShieldCheck}
+          thumbIconOff={GoShield}
           color="success"
         />
       </label>
@@ -232,7 +233,7 @@ export function AdvancedMarketFilters({ controls }: { controls: AdvancedFilters 
       <section className="pb-2">
         <div className="mb-1 flex h-7 items-center justify-between text-xs text-secondary">
           <h3 className="flex items-center gap-1.5 font-medium">
-            <GoShieldCheck />
+            {guardCount > 0 ? <GoShieldCheck /> : <GoShield />}
             Risk guards · {guardCount}/{guards.length}
           </h3>
           {guardCount < guards.length && (
