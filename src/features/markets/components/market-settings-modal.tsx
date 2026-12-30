@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { FiSliders } from 'react-icons/fi';
 import { IoWarningOutline } from 'react-icons/io5';
 import { Button } from '@/components/ui/button';
@@ -15,34 +15,21 @@ type MarketSettingsModalProps = {
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
   zIndex?: ModalZIndex;
+  allowAuto?: boolean;
 };
 
-type SettingItemProps = {
-  title: string;
-  description: string;
-  children: ReactNode;
-};
-
-function SettingItem({ title, description, children }: SettingItemProps) {
-  return (
-    <div className="flex items-center justify-between gap-4">
-      <div className="min-w-0 flex-1 flex flex-col gap-1">
-        <h4 className="text-sm font-medium text-primary">{title}</h4>
-        <p className="text-xs text-secondary">{description}</p>
-      </div>
-      <div className="shrink-0">{children}</div>
-    </div>
-  );
-}
-
-export default function MarketSettingsModal({ isOpen, onOpenChange, zIndex = 'settings' }: MarketSettingsModalProps) {
-  const { columnVisibility, setColumnVisibility, entriesPerPage, setEntriesPerPage } = useMarketPreferences();
+export default function MarketSettingsModal({ isOpen, onOpenChange, zIndex = 'settings', allowAuto = false }: MarketSettingsModalProps) {
+  const { columnVisibility, setColumnVisibility, entriesPerPage, setEntriesPerPage, autoPageSize, setAutoPageSize } =
+    useMarketPreferences();
   const trustedVaults = useEffectiveTrustedVaults();
   const { open: openModal } = useModal();
   const { short: rateShort } = useRateLabel();
 
   const [customEntries, setCustomEntries] = useState(entriesPerPage.toString());
 
+  const automatic = allowAuto && autoPageSize;
+  const rowCount = Number(customEntries);
+  const validRowCount = Number.isSafeInteger(rowCount) && rowCount > 0;
   const rateWord = rateShort === 'APR' ? 'rate' : 'yield';
   const trustedVaultCount = trustedVaults.length;
   const trustedByNeedsSetup = columnVisibility.trustedBy && trustedVaultCount === 0;
@@ -60,14 +47,6 @@ export default function MarketSettingsModal({ isOpen, onOpenChange, zIndex = 'se
       return 'Shows your trusted vaults. Set them up first.';
     }
     return COLUMN_DESCRIPTIONS[key];
-  };
-
-  const handleCustomEntriesSubmit = () => {
-    const value = Number(customEntries);
-    if (!Number.isNaN(value) && value > 0) {
-      setEntriesPerPage(value);
-    }
-    setCustomEntries(value > 0 ? String(value) : entriesPerPage.toString());
   };
 
   const handleOpenTrustedVaults = () => {
@@ -97,6 +76,61 @@ export default function MarketSettingsModal({ isOpen, onOpenChange, zIndex = 'se
             onClose={onClose}
           />
           <ModalBody className="flex flex-col gap-4">
+            <div className="space-y-3 border-b border-border pb-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-normal">Rows per page</h3>
+                  <p className="mt-1 text-xs text-secondary">
+                    {automatic ? 'Fit complete rows to the window.' : 'Use a fixed number of rows.'}
+                  </p>
+                </div>
+                {allowAuto && (
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor="market-auto-rows"
+                      className="cursor-pointer text-sm"
+                    >
+                      Auto
+                    </label>
+                    <IconSwitch
+                      id="market-auto-rows"
+                      aria-label="Automatic rows per page"
+                      selected={autoPageSize}
+                      onChange={setAutoPageSize}
+                      size="xs"
+                    />
+                  </div>
+                )}
+              </div>
+              {!automatic && (
+                <form
+                  className="flex items-center gap-2"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (validRowCount) setEntriesPerPage(rowCount);
+                  }}
+                >
+                  <Input
+                    aria-label="Entries per page"
+                    type="number"
+                    min="1"
+                    step="1"
+                    required
+                    value={customEntries}
+                    onChange={(event) => setCustomEntries(event.target.value)}
+                    size="sm"
+                    className="flex-1"
+                  />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={!validRowCount || rowCount === entriesPerPage}
+                  >
+                    Update
+                  </Button>
+                </form>
+              )}
+            </div>
             {trustedByNeedsSetup && (
               <div className="flex items-center justify-between gap-3 rounded bg-orange-500/10 p-3 text-orange-600 dark:text-orange-500">
                 <div className="flex min-w-0 items-start gap-2">
@@ -139,34 +173,6 @@ export default function MarketSettingsModal({ isOpen, onOpenChange, zIndex = 'se
                   </div>
                 ))}
               </div>
-            </div>
-
-            <div className="flex flex-col gap-3">
-              <h3 className="text-xs uppercase text-secondary">Pagination</h3>
-              <SettingItem
-                title="Entries Per Page"
-                description="Number of markets shown on each page."
-              >
-                <div className="flex items-center gap-2">
-                  <Input
-                    aria-label="Entries per page"
-                    type="number"
-                    placeholder="12"
-                    value={customEntries}
-                    onChange={(e) => setCustomEntries(e.target.value)}
-                    min="1"
-                    size="sm"
-                    className="w-24"
-                    onKeyDown={(e) => e.key === 'Enter' && handleCustomEntriesSubmit()}
-                  />
-                  <Button
-                    size="sm"
-                    onClick={handleCustomEntriesSubmit}
-                  >
-                    Update
-                  </Button>
-                </div>
-              </SettingItem>
             </div>
           </ModalBody>
         </>

@@ -22,12 +22,13 @@ export default function Markets() {
   const appliedUrlSignatureRef = useRef<string | null>(null);
   const [currentSearchParams, setCurrentSearchParams] = useState('');
   const { tableViewMode, includeUnknownTokens, showKnownTroubledMarkets } = useMarketPreferences();
-  const { currentPage, setCurrentPage, resetPage } = usePagination();
+  const { pageRef, inset, currentPage: requestedPage, pageSize, measuring, setCurrentPage, resetPage } = usePagination();
 
   // Keep the markets pipeline owned by the page. The table receives data as
   // props so it cannot accidentally duplicate fetch/filter/rate-enrichment work.
   const {
     markets,
+    currentPage,
     rawMarkets,
     assetCandidates,
     marketDataNotices,
@@ -37,7 +38,7 @@ export default function Markets() {
     refreshState,
     marketUpdate,
     refetch,
-  } = useFilteredMarkets({ currentPage });
+  } = useFilteredMarkets({ currentPage: requestedPage, pageSize: measuring ? null : pageSize });
 
   const filters = useMarketsFilters();
   const persistedFilters = useMarketFilterPreferences();
@@ -206,11 +207,13 @@ export default function Markets() {
   }, [refetch, toast]);
 
   return (
-    <>
-      <div className="flex w-full flex-col justify-between font-zen">
-        <Header />
-      </div>
-      <div className="container mt-7 mb-4">
+    <div
+      ref={pageRef}
+      className="markets-page flex flex-col"
+      style={{ marginTop: inset }}
+    >
+      <Header />
+      <div className="container pt-5 pb-6">
         <CompactFilterBar
           assetCandidates={assetCandidates}
           resultCount={markets.length}
@@ -218,14 +221,18 @@ export default function Markets() {
           collateralItems={uniqueCollaterals}
           loading={loading}
         />
-        <MarketFilterDependencyBanner notices={marketDataNotices} />
+        <div className="market-notices flow-root">
+          <MarketFilterDependencyBanner notices={marketDataNotices} />
+        </div>
       </div>
 
       {/* Table Section - force full width while loading, preserve expanded/compact behavior after load */}
-      <div className={shouldUseFullWidthTableLayout ? '@container container mt-2' : '@container mt-2'}>
+      <div className={shouldUseFullWidthTableLayout ? '@container container' : '@container'}>
         <div className={shouldUseFullWidthTableLayout ? 'w-full' : 'flex justify-center'}>
           <MarketsTable
             currentPage={currentPage}
+            entriesPerPage={pageSize}
+            measuring={measuring}
             setCurrentPage={setCurrentPage}
             markets={markets}
             rawMarkets={rawMarkets}
@@ -241,6 +248,6 @@ export default function Markets() {
           />
         </div>
       </div>
-    </>
+    </div>
   );
 }

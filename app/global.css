@@ -335,6 +335,12 @@ html {
   overflow-y: scroll; /* Always show vertical scrollbar */
 }
 
+/* Keep the market header, table and pager centered even when a row opens. */
+html:has(.markets-page) {
+  scrollbar-gutter: stable both-edges;
+  overflow-y: auto;
+}
+
 body {
   height: auto;
   min-height: 100%;
@@ -461,6 +467,7 @@ table {
   border-top: 1px solid hsl(var(--border) / 0.7);
 }
 
+.market-directory > tbody > tr > td:not([colspan]),
 .position-table > thead > tr > th {
   white-space: nowrap;
 }

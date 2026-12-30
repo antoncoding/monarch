@@ -67,6 +67,7 @@ export type ModalProps = {
 
   // Settings & Configuration
   marketSettings: {
+    allowAuto?: boolean;
     zIndex?: 'settings' | 'top'; // Override z-index when opened from nested modals
   };
 

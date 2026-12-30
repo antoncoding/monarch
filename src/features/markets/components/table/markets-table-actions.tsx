@@ -159,7 +159,7 @@ export function MarketsTableActions({ onRefresh, refreshState, isTableLoading, i
           variant="ghost"
           size="sm"
           className="text-secondary min-w-0 px-2"
-          onClick={() => openModal('marketSettings', {})}
+          onClick={() => openModal('marketSettings', { allowAuto: true })}
         >
           <GearIcon className="h-3 w-3" />
         </Button>

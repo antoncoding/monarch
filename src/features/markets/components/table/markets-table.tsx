@@ -20,6 +20,8 @@ import { MarketsTableActions } from './markets-table-actions';
 
 type MarketsTableProps = {
   currentPage: number;
+  entriesPerPage: number;
+  measuring: boolean;
   setCurrentPage: (value: number) => void;
   markets: Market[];
   rawMarkets: Market[] | undefined;
@@ -36,6 +38,8 @@ type MarketsTableProps = {
 
 function MarketsTable({
   currentPage,
+  entriesPerPage,
+  measuring,
   setCurrentPage,
   markets,
   rawMarkets,
@@ -55,7 +59,6 @@ function MarketsTable({
     setSortColumn,
     sortDirection,
     setSortDirection,
-    entriesPerPage,
     includeUnknownTokens,
     showUnknownOracle,
     minSupplyEnabled,
@@ -102,7 +105,7 @@ function MarketsTable({
   const indexOfFirstEntry = indexOfLastEntry - entriesPerPage;
   const currentEntries = markets.slice(indexOfFirstEntry, indexOfLastEntry);
   const { lookup: v2SupplyingVaultsLookup } = useMarketV2SupplyingVaultsQuery({
-    enabled: shouldLoadTrustedVaultMetadata,
+    enabled: shouldLoadTrustedVaultMetadata && !measuring,
     markets: currentEntries,
     trustedVaults,
   });
@@ -111,13 +114,13 @@ function MarketsTable({
   const shouldUseFullWidthState = loading || isEmpty || markets.length === 0;
 
   const containerClassName = [
-    'flex flex-col gap-2 pb-4',
+    'flex flex-col pb-5',
     shouldUseFullWidthState ? 'w-full' : (className ?? 'w-full'),
     shouldUseFullWidthState ? 'items-center' : '',
   ]
     .filter((value): value is string => Boolean(value))
     .join(' ');
-  const tableClassNames = ['responsive market-directory', tableClassName].filter((value): value is string => Boolean(value)).join(' ');
+  const tableClassNames = ['responsive market-directory mt-1', tableClassName].filter((value): value is string => Boolean(value)).join(' ');
 
   // Determine empty state hint based on active filters
   const getEmptyStateHint = () => {

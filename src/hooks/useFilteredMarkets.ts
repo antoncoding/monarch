@@ -20,6 +20,8 @@ import type { Market } from '@/utils/types';
 
 type UseFilteredMarketsOptions = {
   currentPage?: number;
+  // A provisional page is rendered for measurement before optional page reads.
+  pageSize?: number | null;
 };
 
 export type MarketRefreshState = 'idle' | 'quotes' | 'more-markets' | 'extras';
@@ -32,6 +34,7 @@ export type MarketUpdate = {
 
 type UseFilteredMarketsResult = {
   markets: Market[];
+  currentPage: number;
   rawMarkets: Market[] | undefined;
   assetCandidates: Market[];
   marketDataNotices: MarketDataNotice[];
@@ -308,8 +311,11 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     return () => clearTimeout(timer);
   }, [filters.searchQuery, rateSearch]);
 
+  const pageSize = options?.pageSize ?? preferences.entriesPerPage;
+  const measuringPage = options?.pageSize === null;
+  const currentPage = Math.max(1, Math.min(options?.currentPage ?? 1, Math.ceil(discoverySortedCandidates.length / pageSize)));
   const rateEnrichmentTargets = useMemo(() => {
-    if (!shouldEnableRateEnrichment) {
+    if (!shouldEnableRateEnrichment || measuringPage) {
       return [];
     }
 
@@ -327,18 +333,18 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
       return filteredCandidates;
     }
 
-    const currentPage = Math.max(1, options?.currentPage ?? 1);
-    const startIndex = (currentPage - 1) * preferences.entriesPerPage;
-    return discoverySortedCandidates.slice(startIndex, startIndex + preferences.entriesPerPage);
+    const startIndex = (currentPage - 1) * pageSize;
+    return discoverySortedCandidates.slice(startIndex, startIndex + pageSize);
   }, [
     shouldEnableRateEnrichment,
+    measuringPage,
     shouldWaitForOracleMetadata,
     shouldWaitForRateTargetUsd,
     isHistoricalRateSort,
     filteredCandidates,
     discoverySortedCandidates,
-    options?.currentPage,
-    preferences.entriesPerPage,
+    currentPage,
+    pageSize,
   ]);
 
   const {
@@ -471,6 +477,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
 
   return {
     markets,
+    currentPage,
     rawMarkets,
     assetCandidates,
     marketDataNotices,
