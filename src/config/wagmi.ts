@@ -1,10 +1,5 @@
 import type { Chain } from 'viem';
-import {
-  connectorsForWallets,
-  getWalletConnectConnector,
-  type RainbowKitWalletConnectParameters,
-  type Wallet,
-} from '@rainbow-me/rainbowkit';
+import { connectorsForWallets, type RainbowKitWalletConnectParameters, type Wallet } from '@rainbow-me/rainbowkit';
 import {
   backpackWallet,
   braveWallet,
@@ -120,6 +115,11 @@ type WalletConnectWalletOptions = {
   walletConnectParameters?: RainbowKitWalletConnectParameters;
 };
 
+// RainbowKit's root and /wallets exports cache WalletConnect providers separately.
+// Share the QR wallet's provider so custom wallets don't initialize the same session twice.
+const sharedWalletConnect = ({ projectId, walletConnectParameters }: WalletConnectWalletOptions) =>
+  walletConnectWallet({ projectId, options: walletConnectParameters }).createConnector;
+
 const isMobileBrowser = () =>
   typeof navigator !== 'undefined' && /Android|BlackBerry|iPad|iPhone|iPod|IEMobile|Mobile|Opera Mini/i.test(navigator.userAgent);
 
@@ -142,7 +142,7 @@ const rabbyMobileWalletConnect = ({ projectId, walletConnectParameters }: Wallet
     },
     mobile: { getUri },
     qrCode: { getUri },
-    createConnector: getWalletConnectConnector({ projectId, walletConnectParameters }),
+    createConnector: sharedWalletConnect({ projectId, walletConnectParameters }),
   };
 };
 
@@ -184,7 +184,7 @@ const safeWalletConnect = ({ projectId, walletConnectParameters }: WalletConnect
         ],
       },
     },
-    createConnector: getWalletConnectConnector({ projectId, walletConnectParameters }),
+    createConnector: sharedWalletConnect({ projectId, walletConnectParameters }),
   };
 };
 

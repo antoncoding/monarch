@@ -567,7 +567,7 @@ test('list, detail, portfolio and same-block RPC recovery reproduce the same Mor
       return new Response(null, { status: 503 });
     }
     const body = JSON.parse(init.body);
-    if (url === 'https://rpc.example') {
+    if (new URL(url).href === 'https://rpc.example/') {
       requests.push('rpc');
       if (rpcMode === 'offline') return new Response(null, { status: 503 });
       const {

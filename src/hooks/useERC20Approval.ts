@@ -47,12 +47,13 @@ export function useERC20Approval({
     successDescription: `Successfully approved ${tokenSymbol} for spender ${spender.slice(2, 8)}`,
   });
 
-  const approve = useCallback(
+  const submitApproval = useCallback(
     async (amountOverride?: bigint) => {
       const approvalAmount = amountOverride ?? amount;
       if (!account || !approvalAmount) return;
 
-      await sendTransactionAsync({
+      return sendTransactionAsync({
+        chainId,
         account,
         to: token,
         data: encodeFunctionData({
@@ -61,16 +62,23 @@ export function useERC20Approval({
           args: [spender, approvalAmount],
         }),
       });
-
-      await refetchAllowance();
     },
-    [account, amount, sendTransactionAsync, token, spender, refetchAllowance],
+    [account, amount, sendTransactionAsync, token, spender, chainId],
+  );
+
+  const approve = useCallback(
+    async (amountOverride?: bigint) => {
+      const hash = await submitApproval(amountOverride);
+      if (hash) await refetchAllowance();
+    },
+    [submitApproval, refetchAllowance],
   );
 
   return {
     isApproved,
     allowance: allowance ?? 0n,
     approve,
+    submitApproval,
     isApproving,
   };
 }

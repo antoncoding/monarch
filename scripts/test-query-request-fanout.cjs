@@ -1299,7 +1299,7 @@ test('manual rebalance and its picker share paired quotes, keep good rows on fai
     rateAtTarget: 1700000000n,
   };
   const request = t.mock.method(globalThis, 'fetch', async (url, init) => {
-    assert.equal(url, 'https://ethereum.invalid');
+    assert.equal(new URL(url).href, 'https://ethereum.invalid/');
     if (failure === 'all') return new Response(null, { status: 503 });
     const {
       params: [call],
@@ -1435,7 +1435,7 @@ test('the 101st live market starts a new multicall without splitting the balance
   const ids = Array.from({ length: 101 }, (_, index) => `0x${String(index).padStart(64, '0')}`);
   const sizes = [];
   t.mock.method(globalThis, 'fetch', async (url, init) => {
-    assert.equal(url, 'https://custom.invalid');
+    assert.equal(new URL(url).href, 'https://custom.invalid/');
     const {
       params: [call],
       id: requestId,
@@ -1484,8 +1484,9 @@ test('a partial refresh retains the previous multi-chain portfolio while a confi
   const { decodeFunctionData, encodeFunctionResult, multicall3Abi } = require('viem');
   const morpho = require('../src/abis/morpho').default;
   t.mock.method(globalThis, 'fetch', async (url, init) => {
-    const isBase = url === 'https://base.invalid';
-    assert.ok(isBase || url === 'https://ethereum.invalid');
+    const endpoint = new URL(url).href;
+    const isBase = endpoint === 'https://base.invalid/';
+    assert.ok(isBase || endpoint === 'https://ethereum.invalid/');
     if (isBase && base === 'failed') return new Response(null, { status: 503 });
     const { params, id: requestId } = JSON.parse(init.body);
     const {

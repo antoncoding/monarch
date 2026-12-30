@@ -1,6 +1,9 @@
 import { useCallback, useState, type Dispatch, type SetStateAction } from 'react';
 import { type Address, encodeFunctionData, erc20Abi, zeroAddress } from 'viem';
-import { useConnection, useBalance, useReadContract } from 'wagmi';
+import { useQueryClient } from '@tanstack/react-query';
+import { useConnection, useBalance, useConfig, useReadContract } from 'wagmi';
+import { getConnection } from 'wagmi/actions';
+import { waitForTransactionReceiptQueryOptions } from 'wagmi/query';
 import morphoBundlerAbi from '@/abis/bundlerV2';
 import { useERC20Approval } from '@/hooks/useERC20Approval';
 import { usePermit2 } from '@/hooks/usePermit2';
@@ -13,7 +16,10 @@ import { formatBalance } from '@/utils/balance';
 import { MIN_SHARES_SLIPPAGE_AMOUNT } from '@/hooks/leverage/math';
 import { getBundlerV2, MONARCH_TX_IDENTIFIER } from '@/utils/morpho';
 import type { Market } from '@/utils/types';
-import { GAS_COSTS, GAS_MULTIPLIER_NUMERATOR, GAS_MULTIPLIER_DENOMINATOR } from '@/features/markets/components/constants';
+import { PERMIT2_ADDRESS } from '@/utils/permit2';
+import { readSupplyAllowance } from '@/utils/supply-approval';
+import { isUnsupportedWalletMethod, toUserFacingTransactionErrorMessage } from '@/utils/transaction-errors';
+import { getWalletConnectMethods, RECONNECT_WALLET_MESSAGE } from '@/utils/wallet-session';
 
 export type SupplyStepType = 'approve' | 'signing' | 'supplying';
 
@@ -47,26 +53,39 @@ export type UseSupplyMarketReturn = {
   setShowProcessModal: Dispatch<SetStateAction<boolean>>;
 
   // Actions
-  approveAndSupply: () => Promise<void>;
-  signAndSupply: () => Promise<void>;
+  supply: () => Promise<void>;
+  permit2Unavailable: boolean;
+  withPermit2: boolean;
+  onPermit2Change?: (enabled: boolean) => void;
   refetch: () => void;
 };
 
 export function useSupplyMarket(market: Market, onSuccess?: () => void): UseSupplyMarketReturn {
   // State
   const [supplyAmount, setSupplyAmount] = useState<bigint>(BigInt(0));
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [inputError, setInputError] = useState<string | null>(null);
   const [useEth, setUseEth] = useState<boolean>(false);
-  const { usePermit2: usePermit2Setting } = useAppSettings();
+  const usePermit2Setting = useAppSettings((state) => state.usePermit2);
+  const config = useConfig();
+  const client = useQueryClient();
 
   // Transaction tracking (unified pattern)
   const tracking = useTransactionTracking('supply');
   const { start, update, complete, fail, dismiss, transaction, isVisible, currentStep: trackingStep, setModalOpen } = tracking;
 
-  const { address: account, chainId } = useConnection();
+  const { address: account, connector } = useConnection();
+  const chainId = market.morphoBlue.chain.id;
+  // Keep compatibility choices local to this dialog and wallet. Never change the global approval preference.
+  const walletKey = `${connector?.uid}:${chainId}:${account}`;
+  const [skipPermit2, setSkipPermit2] = useState<{ wallet: string; reason: 'manual' | 'unsupported' }>();
+  const canUsePermit2 = !useEth && usePermit2Setting;
+  const permit2Unavailable = canUsePermit2 && skipPermit2?.wallet === walletKey && skipPermit2.reason === 'unsupported';
+  const withPermit2 = canUsePermit2 && skipPermit2?.wallet !== walletKey;
+  const canTogglePermit2 = canUsePermit2 && !permit2Unavailable && connector?.type === 'walletConnect';
   const { batchAddUserMarkets } = useUserMarketsCache(account);
   const toast = useStyledToast();
-  const bundlerAddress = getBundlerV2(market.morphoBlue.chain.id);
+  const bundlerAddress = getBundlerV2(chainId);
   const isBundlerAddressValid = bundlerAddress !== zeroAddress;
   const bundlerAddressErrorMessage = `No bundler configured for chain ${market.morphoBlue.chain.id}.`;
 
@@ -80,7 +99,7 @@ export function useSupplyMarket(market: Market, onSuccess?: () => void): UseSupp
     args: [account as `0x${string}`],
     abi: erc20Abi,
     functionName: 'balanceOf',
-    chainId: market.morphoBlue.chain.id,
+    chainId,
     query: {
       enabled: !!account,
     },
@@ -93,7 +112,7 @@ export function useSupplyMarket(market: Market, onSuccess?: () => void): UseSupp
     isFetching: isRefetchingEth,
   } = useBalance({
     address: account,
-    chainId: market.morphoBlue.chain.id,
+    chainId,
   });
 
   // Handle Permit2 authorization
@@ -103,17 +122,18 @@ export function useSupplyMarket(market: Market, onSuccess?: () => void): UseSupp
     isLoading: isLoadingPermit2,
     signForBundlers,
   } = usePermit2({
-    user: account as `0x${string}`,
+    user: account,
     spender: isBundlerAddressValid ? bundlerAddress : undefined,
     token: market.loanAsset.address as `0x${string}`,
     refetchInterval: 10_000,
-    chainId: market.morphoBlue.chain.id,
+    chainId,
     tokenSymbol: market.loanAsset.symbol,
     amount: supplyAmount,
   });
 
   // Handle ERC20 approval
-  const { isApproved, approve } = useERC20Approval({
+  const { isApproved, submitApproval } = useERC20Approval({
+    chainId,
     token: market.loanAsset.address as Address,
     spender: bundlerAddress,
     amount: supplyAmount,
@@ -134,9 +154,7 @@ export function useSupplyMarket(market: Market, onSuccess?: () => void): UseSupp
     chainId,
     pendingDescription: `Supplying to market ${market.uniqueKey.slice(2, 8)}...`,
     successDescription: `Successfully supplied to market ${market.uniqueKey.slice(2, 8)}`,
-    onSuccess: () => {
-      if (onSuccess) onSuccess();
-    },
+    onSuccess,
   });
 
   // Helper to generate steps based on flow type
@@ -150,14 +168,14 @@ export function useSupplyMarket(market: Market, onSuccess?: () => void): UseSupp
           {
             id: 'approve',
             title: 'Authorize Permit2',
-            description: "This one-time approval makes sure you don't need to send approval tx again in the future.",
+            description: 'Approve Permit2 in your wallet and wait for on-chain confirmation.',
           },
-          { id: 'signing', title: 'Sign message in wallet', description: 'Sign a Permit2 signature to authorize the supply' },
+          { id: 'signing', title: 'Sign message in wallet', description: 'Sign the Permit2 message for this supply.' },
           { id: 'supplying', title: 'Confirm Supply', description: 'Confirm transaction in wallet to complete the supply' },
         ];
       }
       return [
-        { id: 'approve', title: 'Approve Token', description: `Approve ${market.loanAsset.symbol} for spending` },
+        { id: 'approve', title: 'Approve Token', description: `Approve ${market.loanAsset.symbol} and wait for on-chain confirmation.` },
         { id: 'supplying', title: 'Confirm Supply', description: 'Confirm transaction in wallet to complete the supply' },
       ];
     },
@@ -165,15 +183,72 @@ export function useSupplyMarket(market: Market, onSuccess?: () => void): UseSupp
   );
 
   // Execute supply transaction
-  const executeSupplyTransaction = useCallback(async () => {
+  const supply = useCallback(async () => {
+    if (!account || !connector || !isBundlerAddressValid || supplyAmount <= 0n) {
+      toast.error('Supply Failed', isBundlerAddressValid ? 'Connect your wallet and enter an amount.' : bundlerAddressErrorMessage);
+      return;
+    }
+    const assertWallet = () => {
+      const connection = getConnection(config);
+      if (
+        connection.chainId !== chainId ||
+        connection.address?.toLowerCase() !== account.toLowerCase() ||
+        connection.connector?.uid !== connector.uid
+      ) {
+        throw new Error('Wallet or network changed. Review the supply and try again.');
+      }
+    };
+
+    setIsSubmitting(true);
     try {
-      if (!isBundlerAddressValid) {
-        throw new Error(bundlerAddressErrorMessage);
+      assertWallet();
+      const methods = await getWalletConnectMethods(connector, chainId, account);
+      if (withPermit2 && methods && !methods.includes('eth_signTypedData_v4')) {
+        setSkipPermit2({ wallet: walletKey, reason: 'unsupported' });
+        return;
+      }
+
+      const approval = {
+        chainId,
+        token: market.loanAsset.address as Address,
+        owner: account,
+        spender: withPermit2 ? PERMIT2_ADDRESS : bundlerAddress,
+      } as const;
+      const needsApproval = !useEth && (await readSupplyAllowance(config, client, approval)) < supplyAmount;
+      assertWallet();
+      start(
+        getStepsForFlow(useEth, withPermit2),
+        {
+          title: `Supply ${market.loanAsset.symbol}`,
+          description: `Supplying to market ${market.uniqueKey.slice(2, 8)}`,
+          tokenSymbol: market.loanAsset.symbol,
+          amount: supplyAmount,
+          marketId: market.uniqueKey,
+        },
+        needsApproval ? 'approve' : withPermit2 ? 'signing' : 'supplying',
+      );
+
+      if (needsApproval) {
+        const hash = await (withPermit2 ? authorizePermit2() : submitApproval());
+        if (!hash) throw new Error('No approval hash returned. Check your wallet activity before retrying.');
+
+        // Share the toast's receipt query. Wagmi waits for inclusion even with zero extra confirmations.
+        const options = waitForTransactionReceiptQueryOptions(config, { hash, chainId, confirmations: 0 });
+        try {
+          await client.fetchQuery(options);
+        } catch (error) {
+          fail();
+          toast.error('Approval failed', toUserFacingTransactionErrorMessage(error, 'Check the approval in your wallet.'), {
+            toastId: 'approve',
+          });
+          return;
+        }
+        if ((await readSupplyAllowance(config, client, approval)) < supplyAmount) {
+          throw new Error('Token approval was not confirmed. Check the allowance in your wallet.');
+        }
       }
 
       const txs: `0x${string}`[] = [];
-
-      let gas: bigint | undefined = undefined;
 
       // Supply flow does not need Morpho/Bundler authorization.
       // We only compose transfer funding steps and then call morphoSupply in the same multicall.
@@ -185,9 +260,19 @@ export function useSupplyMarket(market: Market, onSuccess?: () => void): UseSupp
             args: [supplyAmount],
           }),
         );
-      } else if (usePermit2Setting) {
-        // if user turned on gasless mode (already approved Permit2), ask for a sinature to transfer assets
-        const { sigs, permitSingle } = await signForBundlers();
+      } else if (withPermit2) {
+        assertWallet();
+        update('signing');
+        let permit;
+        try {
+          permit = await signForBundlers();
+        } catch (error) {
+          if (!isUnsupportedWalletMethod(error, 'eth_signTypedData_v4')) throw error;
+          fail();
+          setSkipPermit2({ wallet: walletKey, reason: 'unsupported' });
+          return;
+        }
+        const { sigs, permitSingle } = permit;
 
         const tx1 = encodeFunctionData({
           abi: morphoBundlerAbi,
@@ -213,9 +298,6 @@ export function useSupplyMarket(market: Market, onSuccess?: () => void): UseSupp
             args: [market.loanAsset.address as Address, supplyAmount],
           }),
         );
-
-        // Standard Flow: add gas
-        gas = GAS_COSTS.SINGLE_SUPPLY;
       }
 
       update('supplying');
@@ -236,18 +318,20 @@ export function useSupplyMarket(market: Market, onSuccess?: () => void): UseSupp
           supplyAmount,
           BigInt(0),
           minSharesSlippageAmount,
-          account as `0x${string}`,
+          account,
           '0x', // callback
         ],
       });
 
       txs.push(morphoSupplyTx);
 
-      // add timeout here to prevent rabby reverting
+      // Keep the existing Rabby prompt delay. Approval readiness is checked on-chain above.
       await new Promise((resolve) => setTimeout(resolve, 800));
 
-      await sendTransactionAsync({
+      assertWallet();
+      const hash = await sendTransactionAsync({
         account,
+        chainId,
         to: bundlerAddress,
         data: (encodeFunctionData({
           abi: morphoBundlerAbi,
@@ -255,201 +339,52 @@ export function useSupplyMarket(market: Market, onSuccess?: () => void): UseSupp
           args: [txs],
         }) + MONARCH_TX_IDENTIFIER) as `0x${string}`,
         value: useEth ? supplyAmount : 0n,
-
-        // Only add gas for standard approval flow -> skip gas estimation
-        gas: gas ? (gas * GAS_MULTIPLIER_NUMERATOR) / GAS_MULTIPLIER_DENOMINATOR : undefined,
       });
+
+      if (!hash) throw new Error('No transaction hash returned. Check your wallet activity before retrying.');
 
       batchAddUserMarkets([
         {
           marketUniqueKey: market.uniqueKey,
-          chainId: market.morphoBlue.chain.id,
+          chainId,
         },
       ]);
 
       complete();
-      return true;
-    } catch (error: unknown) {
+    } catch (error) {
       fail();
-      if (error instanceof Error) {
-        toast.error('Supply Failed', error.message);
-      } else {
-        toast.error('Supply Failed', 'Supply to market failed or cancelled');
-      }
-      return false;
+      toast.error(
+        'Supply Failed',
+        isUnsupportedWalletMethod(error, 'eth_sendTransaction')
+          ? RECONNECT_WALLET_MESSAGE
+          : toUserFacingTransactionErrorMessage(error, 'Supply to market failed or cancelled.'),
+      );
+    } finally {
+      setIsSubmitting(false);
     }
   }, [
     account,
+    connector,
+    chainId,
+    config,
+    client,
     market,
     supplyAmount,
-    sendTransactionAsync,
     useEth,
+    withPermit2,
+    walletKey,
+    authorizePermit2,
+    submitApproval,
     signForBundlers,
-    usePermit2Setting,
+    sendTransactionAsync,
     toast,
     batchAddUserMarkets,
+    start,
+    getStepsForFlow,
     update,
     complete,
     fail,
     bundlerAddress,
-    bundlerAddressErrorMessage,
-    isBundlerAddressValid,
-  ]);
-
-  // Approve and supply handler
-  const approveAndSupply = useCallback(async () => {
-    if (!account) {
-      toast.info('No account connected', 'Please connect your wallet to continue.');
-      return;
-    }
-    if (!isBundlerAddressValid) {
-      toast.error('Unsupported network', bundlerAddressErrorMessage);
-      return;
-    }
-
-    try {
-      const initialStep = useEth ? 'supplying' : 'approve';
-      start(
-        getStepsForFlow(useEth, usePermit2Setting),
-        {
-          title: `Supply ${market.loanAsset.symbol}`,
-          description: `Supplying to market ${market.uniqueKey.slice(2, 8)}`,
-          tokenSymbol: market.loanAsset.symbol,
-          amount: supplyAmount,
-          marketId: market.uniqueKey,
-        },
-        initialStep,
-      );
-
-      if (useEth) {
-        await executeSupplyTransaction();
-        return;
-      }
-
-      if (usePermit2Setting) {
-        // Permit2 flow
-        try {
-          await authorizePermit2();
-          update('signing');
-
-          // Small delay to prevent UI glitches
-          await new Promise((resolve) => setTimeout(resolve, 500));
-
-          await executeSupplyTransaction();
-        } catch (error: unknown) {
-          console.error('Error in Permit2 flow:', error);
-          if (error instanceof Error) {
-            if (error.message.includes('User rejected')) {
-              toast.error('Transaction rejected', 'Transaction rejected by user');
-            } else {
-              toast.error('Error', 'Failed to process Permit2 transaction');
-            }
-          } else {
-            toast.error('Error', 'An unexpected error occurred');
-          }
-          throw error;
-        }
-        return;
-      }
-
-      // Standard ERC20 flow
-      if (isApproved) {
-        update('supplying');
-      } else {
-        try {
-          await approve();
-          update('supplying');
-
-          // Small delay to prevent UI glitches
-          await new Promise((resolve) => setTimeout(resolve, 1000));
-        } catch (error: unknown) {
-          console.error('Error in approval:', error);
-          if (error instanceof Error) {
-            if (error.message.includes('User rejected')) {
-              toast.error('Transaction rejected', 'Approval rejected by user');
-            } else {
-              toast.error('Transaction Error', 'Failed to approve token');
-            }
-          } else {
-            toast.error('Transaction Error', 'An unexpected error occurred during approval');
-          }
-          throw error;
-        }
-      }
-
-      await executeSupplyTransaction();
-    } catch (error: unknown) {
-      console.error('Error in approveAndSupply:', error);
-      fail();
-    }
-  }, [
-    account,
-    authorizePermit2,
-    executeSupplyTransaction,
-    useEth,
-    usePermit2Setting,
-    isApproved,
-    approve,
-    toast,
-    start,
-    update,
-    fail,
-    getStepsForFlow,
-    market,
-    supplyAmount,
-    bundlerAddressErrorMessage,
-    isBundlerAddressValid,
-  ]);
-
-  // Sign and supply handler
-  const signAndSupply = useCallback(async () => {
-    if (!account) {
-      toast.info('No account connected', 'Please connect your wallet to continue.');
-      return;
-    }
-    if (!isBundlerAddressValid) {
-      toast.error('Unsupported network', bundlerAddressErrorMessage);
-      return;
-    }
-
-    try {
-      start(
-        getStepsForFlow(useEth, usePermit2Setting),
-        {
-          title: `Supply ${market.loanAsset.symbol}`,
-          description: `Supplying to market ${market.uniqueKey.slice(2, 8)}`,
-          tokenSymbol: market.loanAsset.symbol,
-          amount: supplyAmount,
-          marketId: market.uniqueKey,
-        },
-        'signing',
-      );
-
-      await executeSupplyTransaction();
-    } catch (error: unknown) {
-      console.error('Error in signAndSupply:', error);
-      fail();
-      if (error instanceof Error) {
-        if (error.message.includes('User rejected')) {
-          toast.error('Transaction rejected', 'Transaction rejected by user');
-        } else {
-          toast.error('Transaction Error', 'Failed to process transaction');
-        }
-      } else {
-        toast.error('Transaction Error', 'An unexpected error occurred');
-      }
-    }
-  }, [
-    account,
-    executeSupplyTransaction,
-    toast,
-    start,
-    fail,
-    getStepsForFlow,
-    useEth,
-    usePermit2Setting,
-    market,
-    supplyAmount,
     bundlerAddressErrorMessage,
     isBundlerAddressValid,
   ]);
@@ -481,11 +416,15 @@ export function useSupplyMarket(market: Market, onSuccess?: () => void): UseSupp
     // Transaction state
     isApproved,
     permit2Authorized,
-    isLoadingPermit2,
-    supplyPending,
+    isLoadingPermit2: withPermit2 && isLoadingPermit2,
+    supplyPending: isSubmitting || supplyPending,
 
     // Actions
-    approveAndSupply,
-    signAndSupply,
+    supply,
+    permit2Unavailable,
+    withPermit2,
+    onPermit2Change: canTogglePermit2
+      ? (enabled) => setSkipPermit2(enabled ? undefined : { wallet: walletKey, reason: 'manual' })
+      : undefined,
   };
 }
