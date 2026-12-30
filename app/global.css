@@ -477,6 +477,11 @@ table {
   white-space: nowrap;
 }
 
+.market-directory .collaps-viewer > div {
+  max-height: var(--market-detail-limit, none);
+  overflow-y: auto;
+}
+
 .position-table > tbody > tr > td[data-label] > div {
   min-width: max-content;
 }
