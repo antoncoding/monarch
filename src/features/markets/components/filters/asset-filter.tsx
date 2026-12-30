@@ -165,7 +165,7 @@ export default function AssetFilter({
             </ul>
             <div className="bg-surface absolute bottom-0 left-0 right-0 p-1.5">
               <button
-                className="hover:bg-main flex w-full items-center justify-between rounded-md p-1.5 text-xs text-secondary hover:text-normal"
+                className="monarch-quiet-action flex w-full items-center justify-between p-1.5 text-xs"
                 onClick={clearSelection}
                 type="button"
               >

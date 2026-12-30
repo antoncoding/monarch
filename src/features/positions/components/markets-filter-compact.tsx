@@ -239,7 +239,7 @@ export function AdvancedMarketFilters({ controls }: { controls: AdvancedFilters 
           {guardCount < guards.length && (
             <button
               type="button"
-              className="hover:text-primary hover:underline"
+              className="monarch-quiet-action -mr-1.5 px-1.5 py-1"
               onClick={() => {
                 for (const guard of guards) if (!guard.selected) guard.onChange(true);
               }}

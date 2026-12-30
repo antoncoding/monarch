@@ -29,7 +29,7 @@ export default function DiscoveryFilter() {
           type="button"
           disabled={!discoveryCategories.length}
           onClick={clearDiscoveryCategories}
-          className="hover:text-primary disabled:invisible"
+          className="monarch-quiet-action -mr-1.5 px-1.5 py-1 disabled:invisible"
         >
           Clear
         </button>
@@ -39,7 +39,7 @@ export default function DiscoveryFilter() {
         return (
           <label
             key={category}
-            className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-sm hover:bg-hovered has-checked:bg-primary/15"
+            className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-sm hover:bg-foreground/[0.06] has-checked:bg-primary/15 has-checked:hover:bg-primary/20 motion-safe:transition-colors motion-safe:duration-100"
           >
             {CATEGORY_ICONS[category]}
             {MARKET_DISCOVERY_CATEGORY_META[category].label}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type ReactNode } from 'react';
+import { startTransition, useEffect, useMemo, useState, type ReactNode } from 'react';
 import Image from 'next/image';
 import { ChevronDownIcon, Cross2Icon, MagnifyingGlassIcon, MixerHorizontalIcon, StarFilledIcon, StarIcon } from '@radix-ui/react-icons';
 import { Button } from '@/components/ui/button';
@@ -93,6 +93,10 @@ function assetOptions(
   return [...options.values()].sort((a, b) => (b.count ?? 0) - (a.count ?? 0) || a.label.localeCompare(b.label));
 }
 
+// Each column shows seven rows. Paint two screens immediately, then let React
+// fill in the rest without blocking the opening click or an incoming search.
+const INITIAL_OPTIONS = 14;
+
 function Options({
   title,
   options,
@@ -110,7 +114,16 @@ function Options({
   radio?: boolean;
   loading?: boolean;
 }) {
-  const visible = options.filter((item) => item.label.toLowerCase().includes(query.trim().toLowerCase()));
+  const [ready, setReady] = useState(false);
+  const needle = query.trim().toLowerCase();
+  const matches = needle ? options.filter((item) => item.label.toLowerCase().includes(needle)) : options;
+  const defer = !ready && !needle && options.length > INITIAL_OPTIONS;
+  useEffect(() => {
+    if (!defer) return;
+    const frame = requestAnimationFrame(() => startTransition(() => setReady(true)));
+    return () => cancelAnimationFrame(frame);
+  }, [defer]);
+  const visible = defer ? matches.slice(0, INITIAL_OPTIONS) : matches;
   return (
     <fieldset className="min-w-0 flex-1">
       <legend className="sr-only">{title}</legend>
@@ -121,7 +134,7 @@ function Options({
           aria-label={`Clear ${title}`}
           onClick={clear}
           disabled={!options.some((o) => o.selected)}
-          className="hover:text-primary disabled:invisible"
+          className="monarch-quiet-action -mr-1.5 px-1.5 py-1 disabled:invisible"
         >
           Clear
         </button>
@@ -131,8 +144,8 @@ function Options({
           <label
             key={id}
             className={cn(
-              'flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] transition-colors hover:bg-hovered focus-within:ring-inset focus-within:ring-1 focus-within:ring-primary',
-              selected && 'bg-primary/15 font-medium',
+              'flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] focus-within:ring-inset focus-within:ring-1 focus-within:ring-primary motion-safe:transition-colors motion-safe:duration-100',
+              selected ? 'bg-primary/15 hover:bg-primary/20' : 'hover:bg-foreground/[0.06]',
             )}
           >
             {icon}
@@ -300,7 +313,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
               size="sm"
               aria-pressed={filters.starredOnly}
               onClick={filters.toggleStarredOnly}
-              className="gap-1.5 text-sm leading-5 font-normal"
+              className="monarch-quiet-action gap-1.5 text-sm font-normal leading-5 text-primary"
             >
               {filters.starredOnly ? <StarFilledIcon className="text-monarch-primary" /> : <StarIcon />}Starred
             </Button>
@@ -323,7 +336,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
                       : 'Filters'
                 }
                 className={cn(
-                  'h-9 gap-1.5 px-2.5 text-sm leading-5 font-normal shadow-none data-[state=open]:border-primary data-[state=open]:bg-primary/10',
+                  'monarch-quiet-action h-9 gap-1.5 px-2.5 text-sm font-normal leading-5 text-primary shadow-none data-[state=open]:border-primary data-[state=open]:bg-primary/10',
                   active.length > 0 && 'border-primary bg-primary/10',
                 )}
               >
@@ -352,7 +365,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
               <div
                 aria-hidden="true"
                 data-state="open"
-                className="monarch-backdrop pointer-events-auto fixed inset-0 z-[1990] bg-slate-950/30 backdrop-blur-[2px] dark:bg-black/45"
+                className="monarch-backdrop pointer-events-auto fixed inset-0 z-[1990] bg-slate-950/30 dark:bg-black/45"
               />
             </PopoverPortal>
             <PopoverContent
@@ -476,13 +489,14 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
                       <Button
                         size="sm"
                         variant="ghost"
+                        className="monarch-quiet-action"
                         onClick={() => setConfirmRemoval(false)}
                       >
                         Cancel
                       </Button>
                       <Button
                         size="sm"
-                        className="px-3 shadow-none"
+                        className="monarch-quiet-action px-3 text-primary shadow-none"
                         onClick={removeAllFilters}
                       >
                         Remove filters
@@ -496,7 +510,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
                         variant="ghost"
                         size="sm"
                         disabled={!hasFilters}
-                        className="text-secondary hover:underline underline-offset-4"
+                        className="monarch-quiet-action"
                         onClick={() => setConfirmRemoval(true)}
                       >
                         Remove all filters
@@ -506,7 +520,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
                         variant="ghost"
                         size="sm"
                         onClick={() => show('Advanced')}
-                        className="text-secondary"
+                        className="monarch-quiet-action"
                         aria-label="Advanced filters"
                       >
                         {controls.guardCount > 0 ? <GoShieldCheck /> : <GoShield />}
@@ -524,7 +538,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
                       </span>
                       <Button
                         size="sm"
-                        className="px-3 shadow-none"
+                        className="monarch-quiet-action px-3 text-primary shadow-none"
                         onClick={() => setOpen(false)}
                       >
                         Done
@@ -546,7 +560,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
             >
               <button
                 type="button"
-                className="px-2 py-1.5 text-secondary hover:text-primary"
+                className="monarch-quiet-action px-2 py-1.5"
                 onClick={() => show(group.tab)}
               >
                 {group.label}
@@ -559,7 +573,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
                   <button
                     type="button"
                     aria-label={`Edit ${group.label} ${item.label}`}
-                    className="flex items-center gap-1.5 px-2 py-1.5 hover:bg-hovered"
+                    className="monarch-quiet-action flex items-center gap-1.5 px-2 py-1.5 text-primary"
                     onClick={() => show(group.tab)}
                   >
                     {item.icon}
@@ -569,9 +583,9 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
                     type="button"
                     aria-label={`Remove ${group.label} ${item.label}`}
                     onClick={item.toggle}
-                    className="p-1.5 text-secondary hover:bg-hovered hover:text-primary"
+                    className="monarch-quiet-action group p-1.5"
                   >
-                    <Cross2Icon />
+                    <Cross2Icon className="motion-safe:transition-transform motion-safe:duration-100 motion-safe:group-hover:scale-110 motion-safe:group-active:scale-90" />
                   </button>
                 </span>
               ))}
@@ -579,7 +593,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
           ))}
           <button
             type="button"
-            className="px-2 py-1.5 text-secondary hover:text-primary"
+            className="monarch-quiet-action px-2 py-1.5"
             onClick={() => {
               prefs.reset();
               filters.setSelectedOracles([]);
