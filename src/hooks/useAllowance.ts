@@ -51,7 +51,7 @@ export function useAllowance({ user, spender, chainId = 1, token, refetchInterva
   const approveInfinite = useCallback(async () => {
     if (!user || !hasValidAllowanceRoute) throw new Error('User, spender, or token not provided');
     // some weird bug with writeContract, update to use useSendTransaction
-    await sendTransactionAsync({
+    return sendTransactionAsync({
       account: user,
       to: token,
       data: encodeFunctionData({

@@ -19,13 +19,15 @@ Monarch is a DeFi dashboard for the Morpho Blue lending protocol. It aggregates 
 ### Blockchain Layer
 | Technology | Version | Purpose |
 |-----------|---------|---------|
-| Wagmi | 3.1.0 | React hooks for Ethereum |
-| Viem | 2.40.2 | Ethereum utilities |
-| RainbowKit + Wagmi connectors | 2.2.11 / 3.1.0 | Wallet catalog, connection modal, injected wallets, Safe, and WalletConnect |
+| Wagmi | 3.4.3 | React hooks for Ethereum |
+| Viem | 2.58.15 | Ethereum utilities |
+| RainbowKit + @wagmi/connectors | 2.2.11 / 7.1.7 | Wallet catalog, connection modal, injected wallets, Safe, and WalletConnect |
+| @walletconnect/ethereum-provider | 2.26.2 | EVM wallet sessions for the WalletConnect connector |
 | @morpho-org/blue-sdk | 5.3.0 | Morpho Blue protocol SDK |
 | Velora (ParaSwap) API | HTTP | Same-chain quote + transaction payloads for swaps |
 
 **Wagmi v3 integration notes:**
+- RainbowKit 2.2.11 imports `gemini` from `wagmi/connectors`. Wagmi 3.4.4 and later remove that export. Check the wallet catalog test and production build when upgrading.
 - Prefer `useConnection()` when you need wallet state (`address`, `chainId`, `isConnected`) in one place.
 - Avoid introducing `useAccount()` + `useChainId()` pairs for new wallet-state sync logic.
 

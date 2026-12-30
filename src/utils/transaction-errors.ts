@@ -111,3 +111,16 @@ export const toUserFacingTransactionErrorMessage = (error: unknown, fallbackMess
 
   return fallbackMessage;
 };
+
+// Call only at the corresponding wallet request boundary. A refusal or timeout
+// must never prompt a switch to a different approval method.
+export const isUnsupportedWalletMethod = (error: unknown, method: string): boolean => {
+  if (isUserRejectedTransactionError(error)) return false;
+  return collectErrorChain(error).some(({ code, message, shortMessage, details }) => {
+    if (code === -32601 || code === -32004 || code === 4200) return true;
+    return [shortMessage, message, details].some(
+      (text) =>
+        typeof text === 'string' && text.includes(method) && /does not exist|not available|not supported|unsupported|not found/i.test(text),
+    );
+  });
+};

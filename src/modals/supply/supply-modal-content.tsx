@@ -4,7 +4,6 @@ import { IconSwitch } from '@/components/ui/icon-switch';
 import { RefetchIcon } from '@/components/ui/refetch-icon';
 import Input from '@/components/Input/Input';
 import { useSupplyMarket } from '@/hooks/useSupplyMarket';
-import { useAppSettings } from '@/stores/useAppSettings';
 import { formatBalance } from '@/utils/balance';
 import { getNativeTokenSymbol } from '@/utils/networks';
 import { isWrappedNativeToken } from '@/utils/tokens';
@@ -24,7 +23,6 @@ type SupplyModalContentProps = {
 };
 
 export function SupplyModalContent({ onClose, market, refetch, onAmountChange }: SupplyModalContentProps): JSX.Element {
-  const { usePermit2: usePermit2Setting } = useAppSettings();
   const { open: openModal } = useModal();
 
   const onSuccess = useCallback(() => {
@@ -43,12 +41,12 @@ export function SupplyModalContent({ onClose, market, refetch, onAmountChange }:
     transaction,
     tokenBalance,
     ethBalance,
-    isApproved,
-    permit2Authorized,
     isLoadingPermit2,
     supplyPending,
-    approveAndSupply,
-    signAndSupply,
+    supply,
+    permit2Unavailable,
+    withPermit2,
+    onPermit2Change,
     refetch: refetchBalance,
     isRefetchingBalance,
   } = useSupplyMarket(market, onSuccess);
@@ -63,14 +61,9 @@ export function SupplyModalContent({ onClose, market, refetch, onAmountChange }:
     [setSupplyAmount, onAmountChange],
   );
 
-  // Handle supply execution
   const handleSupply = useCallback(() => {
-    if ((!permit2Authorized && !useEth) || (!usePermit2Setting && !isApproved)) {
-      void approveAndSupply();
-    } else {
-      void signAndSupply();
-    }
-  }, [permit2Authorized, useEth, usePermit2Setting, isApproved, approveAndSupply, signAndSupply]);
+    void supply();
+  }, [supply]);
 
   return (
     <>
@@ -164,6 +157,28 @@ export function SupplyModalContent({ onClose, market, refetch, onAmountChange }:
               )}
             </div>
           </div>
+          {onPermit2Change && (
+            <div className="mt-3 flex items-center justify-end gap-2 text-xs text-secondary">
+              Use Permit2
+              <IconSwitch
+                size="sm"
+                aria-label="Use Permit2 for this supply"
+                selected={withPermit2}
+                onChange={onPermit2Change}
+                disabled={supplyPending}
+                thumbIcon={null}
+              />
+            </div>
+          )}
+          {permit2Unavailable && (
+            <p
+              role="alert"
+              className="mt-3 text-xs text-secondary"
+            >
+              Permit2 signing is unavailable. You can approve just this amount of {market.loanAsset.symbol} in a separate transaction that
+              costs gas.
+            </p>
+          )}
           <div className="mt-4 flex justify-end">
             <ExecuteTransactionButton
               type="button"
@@ -174,7 +189,7 @@ export function SupplyModalContent({ onClose, market, refetch, onAmountChange }:
               variant="primary"
               className="min-w-32"
             >
-              Supply
+              {permit2Unavailable ? 'Supply without Permit2' : 'Supply'}
             </ExecuteTransactionButton>
           </div>
         </div>

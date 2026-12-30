@@ -7,6 +7,8 @@ import morphoAbi from '@/abis/morpho';
 import { publicAllocatorAbi } from '@/abis/public-allocator';
 import Input from '@/components/Input/Input';
 import { ExecuteTransactionButton } from '@/components/ui/ExecuteTransactionButton';
+import { isUnsupportedWalletMethod, toUserFacingTransactionErrorMessage } from '@/utils/transaction-errors';
+import { getWalletConnectMethods, RECONNECT_WALLET_MESSAGE } from '@/utils/wallet-session';
 import { useStyledToast } from '@/hooks/useStyledToast';
 import { useTransactionWithToast } from '@/hooks/useTransactionWithToast';
 import { useTransactionTracking } from '@/hooks/useTransactionTracking';
@@ -64,7 +66,7 @@ export function WithdrawModalContent({
     },
     [onAmountChange],
   );
-  const { address: account, chainId } = useConnection();
+  const { address: account, chainId, connector } = useConnection();
   const { mutateAsync: switchChainAsync } = useSwitchChain();
   const normalizedRecipientInput = recipientInput.trim();
 
@@ -139,7 +141,8 @@ export function WithdrawModalContent({
     }
 
     try {
-      await sendWithdrawTxAsync({
+      await getWalletConnectMethods(connector, activeMarket.morphoBlue.chain.id, account);
+      const hash = await sendWithdrawTxAsync({
         account,
         to: getMorphoAddress(activeMarket.morphoBlue.chain.id as SupportedNetworks),
         data: encodeFunctionData({
@@ -161,13 +164,21 @@ export function WithdrawModalContent({
         }),
         chainId: activeMarket.morphoBlue.chain.id,
       });
+      if (!hash) throw new Error('No transaction hash returned. Check your wallet activity before retrying.');
       // TX submitted — ProcessModal can close, toast tracks confirmation
       tracking.complete();
     } catch (error) {
       tracking.fail();
-      console.error('Error during withdraw:', error);
+      setWithdrawPhase('idle');
+      // No pending toast exists until the wallet returns a hash.
+      toast.error(
+        'Withdraw failed',
+        isUnsupportedWalletMethod(error, 'eth_sendTransaction')
+          ? RECONNECT_WALLET_MESSAGE
+          : toUserFacingTransactionErrorMessage(error, 'Check your wallet connection and try again.'),
+      );
     }
-  }, [account, activeMarket, position, recipientAddress, withdrawAmount, sendWithdrawTxAsync, tracking]);
+  }, [account, connector, activeMarket, position, recipientAddress, withdrawAmount, sendWithdrawTxAsync, tracking, toast]);
 
   // ── Main withdraw handler ──
   const handleWithdraw = useCallback(async () => {
@@ -298,7 +309,7 @@ export function WithdrawModalContent({
       {reallocationPlan.fee > 0n && <span className="ml-1 opacity-70">(fee: {formatBalance(reallocationPlan.fee, 18)} ETH)</span>}
     </p>
   );
-  const isLoading = isSourceConfirming || isWithdrawConfirming;
+  const isLoading = tracking.currentStep === 'withdrawing' || isSourceConfirming || isWithdrawConfirming;
 
   if (!activeMarket) {
     return (

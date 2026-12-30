@@ -214,7 +214,7 @@ test('positions show non-owner holdings, confirm indexed candidates onchain, and
         : { Vault: [vault, { ...vault, id: `1_${exitedAddress}`, vaultAddress: exitedAddress }] };
       return Response.json({ data });
     }
-    assert.equal(url, 'https://vault-rpc.invalid');
+    assert.equal(new URL(url).href, 'https://vault-rpc.invalid/');
     rpcAttempts++;
     if (fail) return new Response(null, { status: 429 });
     const {
@@ -271,7 +271,7 @@ test('balance reads honor custom RPC and use chain-qualified keys', async (t) =>
   const { encodeFunctionResult, encodeAbiParameters, multicall3Abi } = require('viem');
   const customUrl = 'https://vault-test.invalid';
   t.mock.method(globalThis, 'fetch', async (url) => {
-    assert.equal(url, customUrl);
+    assert.equal(new URL(url).href, new URL(customUrl).href);
     return Response.json({
       jsonrpc: '2.0',
       id: 1,

@@ -26,7 +26,7 @@ type Props = {
  * @param refetchInterval Interval in milliseconds to refetch the contract data
  * @returns JsonMetadata
  */
-export function usePermit2({ user, chainId = 1, token, spender, refetchInterval = 10_000, amount }: Props) {
+export function usePermit2({ user, chainId = 1, token, spender, tokenSymbol, refetchInterval = 10_000, amount }: Props) {
   const {
     allowance: allowanceToPermit2,
     approveInfinite: authorizePermit2,
@@ -34,6 +34,7 @@ export function usePermit2({ user, chainId = 1, token, spender, refetchInterval 
   } = useAllowance({
     user,
     spender: PERMIT2_ADDRESS,
+    tokenSymbol,
     token,
     chainId,
     refetchInterval,
@@ -74,6 +75,7 @@ export function usePermit2({ user, chainId = 1, token, spender, refetchInterval 
 
       // sign erc712 signature for permit2
       const sigs = await signTypedDataAsync({
+        account: user,
         domain: {
           name: 'Permit2',
           chainId,
