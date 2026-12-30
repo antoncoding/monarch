@@ -328,6 +328,24 @@ test('curator branding requires one matching address within each requested vault
   assert.equal(metadata[1].curator, undefined);
 });
 
+test('vault icons prefer curator artwork, keep chain boundaries and never substitute a deposit token', () => {
+  const { VaultIcon } = require('../src/features/autovault/components/vault-icon');
+  const { known_vaults } = require('../src/constants/vaults/known_vaults');
+  const icon = (props) => renderToString(React.createElement(VaultIcon, { address, chainId: 1, alt: 'Vault', size: 20, ...props }));
+  const imageSrc = 'https://cdn.morpho.org/vault.svg';
+  const curatorImage = 'https://cdn.morpho.org/curator.svg';
+  assert.match(icon({ imageSrc, curatorImage }), /src="https:\/\/cdn\.morpho\.org\/curator.svg"/);
+  assert.match(
+    icon({ imageSrc, curatorImage: 'https://cdn.morpho.org.example.com/unsafe' }),
+    /src="https:\/\/cdn\.morpho\.org\/vault.svg"/,
+  );
+  assert.doesNotMatch(icon({ imageSrc: 'http://cdn.morpho.org/example.svg', asset: vault.asset }), /<img/);
+  for (const entry of known_vaults) {
+    assert.match(icon({ address: entry.address.toUpperCase(), chainId: entry.chainId }), /src="https:\/\/cdn\.morpho\.org\//);
+    assert.doesNotMatch(icon({ address: entry.address, chainId: 31337 }), /<img/);
+  }
+});
+
 test('large vault portfolios do not exceed the 100-address metadata filter', async (t) => {
   const vaults = Array.from({ length: 101 }, (_, index) => ({ address: `0x${index.toString(16).padStart(40, '0')}`, chainId: 1 }));
   const batches = [];

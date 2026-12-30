@@ -8,6 +8,7 @@ import {
   type VaultAdapterRelation,
 } from '@/data-sources/monarch-api/vaults';
 import { getMarketIdentityKey } from '@/utils/market-identity';
+import { getMorphoVaultImage } from '@/utils/vaults';
 import type { SupportedNetworks } from '@/utils/networks';
 import type { Market } from '@/utils/types';
 import { useVaultAdapterRelationsQuery } from './useVaultAdapterRelationsQuery';
@@ -98,7 +99,7 @@ const mergeMorphoV2Metadata = (vaults: MarketV2SupplyingVault[], morphoMetadata:
       ...vault,
       asset: metadata.assetAddress as MarketV2SupplyingVault['asset'],
       metadataDescription: metadata.metadataDescription,
-      metadataImage: metadata.metadataImage,
+      metadataImage: getMorphoVaultImage(metadata),
       vaultName: metadata.name || metadata.symbol || vault.vaultName,
     };
   });

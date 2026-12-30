@@ -41,13 +41,11 @@ function TrustedVaultTooltipRow({ vault }: { vault: TrustedVault }) {
     <div className="flex items-center gap-2">
       <VaultIdentity
         address={vault.address}
-        asset={vault.asset}
         chainId={vault.chainId}
         description={vault.metadataDescription}
         imageSrc={vault.metadataImage}
         vaultName={vault.name}
         variant="inline"
-        showAddressInTooltip={false}
         showLink={showVaultLink}
         showTooltip={false}
       />
@@ -91,7 +89,6 @@ export function TrustedByCell({ vaults, badgeSize = TRUSTED_BY_ICON_SIZE }: Trus
           >
             <VaultIdentity
               address={vault.address}
-              asset={vault.asset}
               chainId={vault.chainId}
               description={vault.metadataDescription}
               imageSrc={vault.metadataImage}
@@ -99,7 +96,6 @@ export function TrustedByCell({ vaults, badgeSize = TRUSTED_BY_ICON_SIZE }: Trus
               variant="icon"
               iconSize={badgeSize}
               className="rounded-full border border-background/40 bg-surface transition-transform duration-150 hover:-translate-y-1"
-              showAddressInTooltip={false}
               showLink={isTrustedVaultV2(vault)}
               showTooltip={false}
             />

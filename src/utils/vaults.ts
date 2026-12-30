@@ -4,6 +4,21 @@ import type { MarketV2SupplyingVault } from '@/data-sources/monarch-api/vaults';
 import { getMarketIdentityKey } from '@/utils/market-identity';
 import type { Market } from '@/utils/types';
 
+export function getTrustedVaultImageSrc(src?: string) {
+  if (!src) return undefined;
+  try {
+    const url = new URL(src);
+    if (url.protocol !== 'https:' || url.host !== 'cdn.morpho.org' || url.username || url.password) return undefined;
+    return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
+export function getMorphoVaultImage(vault: MorphoVaultV2Metadata) {
+  return getTrustedVaultImageSrc(vault.curator?.image) ?? getTrustedVaultImageSrc(vault.metadataImage);
+}
+
 export function getMonarchVaultHref(chainId: number, address: string): string {
   return `/vault/${chainId}/${address}`;
 }
@@ -15,6 +30,7 @@ export function morphoVaultToTrustedVault(vault: MorphoVault): TrustedVault {
     name: vault.name,
     asset: vault.assetAddress as `0x${string}`,
     metadataDescription: vault.metadataDescription,
+    metadataImage: vault.metadataImage,
     version: 'v1',
   };
 }
@@ -26,7 +42,7 @@ export function morphoVaultV2MetadataToTrustedVault(vault: MorphoVaultV2Metadata
     chainId: vault.chainId,
     featured: vault.listed,
     metadataDescription: vault.metadataDescription,
-    metadataImage: vault.metadataImage,
+    metadataImage: getMorphoVaultImage(vault),
     name: vault.name || vault.symbol || `Vault ${vault.address.slice(0, 6)}...${vault.address.slice(-4)}`,
     version: 'v2',
   };

@@ -80,7 +80,6 @@ export function PreferencesPanel({ onNavigateToDetail }: PreferencesPanelProps) 
                       description={vault.metadataDescription}
                       imageSrc={vault.metadataImage}
                       vaultName={vault.name}
-                      asset={vault.asset}
                       variant="icon"
                       iconSize={20}
                       showTooltip

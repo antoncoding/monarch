@@ -82,7 +82,6 @@ function VaultRowIdentity({ vault }: { vault: TrustedVault }) {
       <NetworkIcon networkId={vault.chainId} />
       <VaultIdentity
         address={vault.address as `0x${string}`}
-        asset={vault.asset}
         chainId={vault.chainId}
         description={vault.metadataDescription}
         imageSrc={vault.metadataImage}

@@ -5,6 +5,7 @@ import type { MorphoVault } from '@/data-sources/morpho-api/vaults';
 import type { VaultAdapterRelation } from '@/data-sources/monarch-api/vaults';
 import { useAllMorphoVaultsQuery } from '@/hooks/queries/useAllMorphoVaultsQuery';
 import { useVaultAdapterRelationsQuery } from '@/hooks/queries/useVaultAdapterRelationsQuery';
+import { getTrustedVaultImageSrc } from '@/utils/vaults';
 import type { Address } from 'viem';
 
 export type VaultAccountKind = 'morpho-vault' | 'vault-v2' | 'vault-adapter';
@@ -76,6 +77,7 @@ const morphoVaultToIdentity = (vault: MorphoVault): VaultAccountIdentity => ({
   assetAddress: toAddress(vault.assetAddress),
   assetSymbol: vault.assetSymbol,
   metadataDescription: vault.metadataDescription,
+  metadataImage: getTrustedVaultImageSrc(vault.metadataImage),
   source: 'morpho',
 });
 

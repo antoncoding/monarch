@@ -497,23 +497,31 @@ test('vault directory consumers share one load and skip stale focus and reconnec
 
 test('the existing vault catalog supplies zero-balance relationships with one read', async (t) => {
   const { fetchAllMorphoVaults } = require('../src/data-sources/morpho-api/vaults');
+  const { morphoVaultToTrustedVault } = require('../src/utils/vaults');
   const id = `0x${'c'.repeat(64)}`;
   const address = `0x${'cc'.repeat(20)}`;
-  const get = t.mock.method(globalThis, 'fetch', async () => {
+  const image = 'https://cdn.morpho.org/vault.svg';
+  const get = t.mock.method(globalThis, 'fetch', async (_, init) => {
+    assert.match(JSON.parse(init.body).query, /curators\s*\{\s*image\s*\}/);
     const vault = {
       chain: { id: 1 },
       address,
       name: 'Vault',
       asset: { address, symbol: 'A' },
-      state: { totalAssets: '0', allocation: [null, { market: { marketId: id } }] },
+      state: { totalAssets: '0', allocation: [null, { market: { marketId: id } }], curators: [{ image }] },
     };
     const unknown = { ...vault, chain: { id: 8453 }, state: { totalAssets: '0', allocation: null } };
-    const empty = { ...vault, chain: { id: 10 }, state: { totalAssets: '0', allocation: [] } };
+    const empty = { ...vault, chain: { id: 10 }, state: { totalAssets: '0', allocation: [], curators: [{ image }, { image: null }] } };
     return Response.json({ data: { vaults: { items: [null, vault, unknown, empty], pageInfo: { countTotal: 4 } } } });
   });
+  const vaults = await fetchAllMorphoVaults();
   assert.deepEqual(
-    (await fetchAllMorphoVaults()).map((vault) => vault.marketIds),
+    vaults.map((vault) => vault.marketIds),
     [[id], null, []],
+  );
+  assert.deepEqual(
+    vaults.map((vault) => morphoVaultToTrustedVault(vault).metadataImage),
+    [image, undefined, undefined],
   );
   assert.equal(get.mock.callCount(), 1);
 });

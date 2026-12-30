@@ -245,7 +245,6 @@ export function UserVaultsTable({
                         <div className="inline-flex items-center gap-2">
                           <VaultIdentity
                             address={vault.address as Address}
-                            asset={vault.asset as Address}
                             curator={curators?.get(getVaultKey(vault.curator, vault.networkId)) ?? undefined}
                             chainId={vault.networkId}
                             vaultName={vault.name || undefined}

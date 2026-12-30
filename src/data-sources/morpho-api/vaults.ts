@@ -26,6 +26,7 @@ export type MorphoVault = {
   assetAddress: string;
   assetSymbol: string;
   metadataDescription?: string;
+  metadataImage?: string;
 };
 
 export type MorphoVaultCurator = {
@@ -57,6 +58,7 @@ type ApiVault = {
     description?: string | null;
   } | null;
   state?: {
+    curators?: ({ image?: string | null } | null)[] | null;
     allocation?: ({ market?: { marketId?: string } | null } | null)[] | null;
     totalAssets: string;
   } | null;
@@ -133,6 +135,8 @@ function transformVault(apiVault: ApiVault | null): MorphoVault | null {
     return null;
   }
 
+  // V1 publishes branding on the vault's curator list, not its asset.
+  const curators = apiVault.state.curators;
   return {
     address: apiVault.address,
     chainId: apiVault.chain.id,
@@ -142,6 +146,7 @@ function transformVault(apiVault: ApiVault | null): MorphoVault | null {
     assetAddress: apiVault.asset.address,
     assetSymbol: apiVault.asset.symbol,
     metadataDescription: apiVault.metadata?.description ?? undefined,
+    metadataImage: curators?.length === 1 ? (curators[0]?.image ?? undefined) : undefined,
   };
 }
 
