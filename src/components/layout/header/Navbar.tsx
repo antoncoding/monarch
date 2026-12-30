@@ -139,7 +139,7 @@ export function Navbar() {
         <TransactionIndicator />
 
         <div className="flex items-center">
-          <AccountConnect />
+          <AccountConnect compact />
         </div>
       </div>
     </nav>

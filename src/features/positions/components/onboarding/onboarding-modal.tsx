@@ -32,7 +32,7 @@ export function OnboardingModal({ isOpen, onOpenChange }: { isOpen: boolean; onO
         onClose={() => onOpenChange(false)}
       />
 
-      <ModalBody className="px-6 pb-6">
+      <ModalBody>
         <AnimatePresence mode="wait">
           <motion.div
             key={step}

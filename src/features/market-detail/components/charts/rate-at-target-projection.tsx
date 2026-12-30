@@ -33,7 +33,7 @@ type RateAtTargetProjectionProps = {
 const formatPercentage = (value: number) => `${(value * 100).toFixed(2)}%`;
 
 const formatTimeToTarget = (estimate: TargetRateEstimate): string => {
-  if (estimate.status !== 'reached') return '—';
+  if (estimate.status !== 'reached') return '-';
   if (estimate.seconds === 0) return 'Now';
 
   const days = estimate.seconds / SECONDS_PER_DAY;
@@ -156,7 +156,7 @@ export function RateAtTargetProjection({ market }: RateAtTargetProjectionProps) 
                 <button
                   type="button"
                   aria-label={trendTitle}
-                  className="inline-flex cursor-help rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+                  className="inline-flex cursor-help rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <TrendIcon
                     className="h-4 w-4 text-secondary"
@@ -172,7 +172,7 @@ export function RateAtTargetProjection({ market }: RateAtTargetProjectionProps) 
             </p>
             {isEditingTarget ? (
               <div className="mt-2 flex items-center gap-1">
-                <div className="flex h-7 w-[100px] items-center rounded-sm border border-border bg-hovered px-2 focus-within:border-primary/60">
+                <div className="flex h-7 w-[100px] items-center rounded-sm border border-border bg-hovered px-2 focus-within:border-ring">
                   <input
                     type="text"
                     inputMode="decimal"

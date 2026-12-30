@@ -164,7 +164,7 @@ export function CopyAddressButton({ address }: { address: string }) {
 export function StatTile({ label, value, detail }: { label: string; value: string; detail?: string }) {
   return (
     <div className="flex min-h-[5.75rem] flex-col justify-center rounded border border-border bg-surface px-4 py-3 shadow-sm">
-      <div className="font-monospace text-[11px] uppercase text-secondary">{label}</div>
+      <div className="font-zen text-[11px] uppercase text-secondary">{label}</div>
       <div className="mt-1 text-xl font-medium tabular-nums text-primary">{value}</div>
       {detail && <div className="mt-1 text-xs text-secondary">{detail}</div>}
     </div>
@@ -180,11 +180,21 @@ export function DetailRow({ label, value }: { label: string; value: ReactNode })
   );
 }
 
-export function SectionShell({ title, children, detail }: { title: string; children: ReactNode; detail?: string }) {
+export function SectionShell({
+  title,
+  children,
+  detail,
+  titleClassName = 'text-sm font-medium text-primary',
+}: {
+  title: string;
+  children: ReactNode;
+  detail?: string;
+  titleClassName?: string;
+}) {
   return (
     <section className="rounded border border-border bg-surface shadow-sm">
       <div className="border-b border-border px-5 py-4">
-        <h2 className="text-sm font-medium text-primary">{title}</h2>
+        <h2 className={titleClassName}>{title}</h2>
         {detail && <p className="mt-1 text-xs text-secondary">{detail}</p>}
       </div>
       <div className="p-5">{children}</div>

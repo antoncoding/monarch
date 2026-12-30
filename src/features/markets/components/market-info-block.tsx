@@ -48,7 +48,7 @@ export function MarketInfoBlock({ market, amount, className }: MarketInfoBlockPr
         </div>
       </div>
       <div className="text-right">
-        <div className="font-mono text-sm">{(market.state.supplyApy * 100).toFixed(2)}%</div>
+        <div className="tabular-nums text-sm">{(market.state.supplyApy * 100).toFixed(2)}%</div>
         <div className="text-xs text-gray-500">Supply APY</div>
       </div>
     </div>
@@ -82,15 +82,14 @@ export function MarketInfoBlockCompact({ market, amount, className }: MarketInfo
           <div className="mt-1 flex items-center gap-2">
             <span className="min-w-[100px] text-xs text-secondary">APY: {(market.state.supplyApy * 100).toFixed(2)}%</span>
             <Tooltip
-              className="rounded-sm"
               content={
-                <div className="flex rounded-sm p-4 opacity-80">
+                <div className="flex rounded-sm p-4">
                   <div className="flex w-full gap-4">
                     <div className="flex-shrink-0 self-center">
                       <MdOutlineWaterDrop className="text-primary" />
                     </div>
                     <div className="flex flex-col gap-1">
-                      <div className="font-zen font-bold">Market Liquidity</div>
+                      <div className="monarch-section-label">Market Liquidity</div>
                       <div className="font-zen text-sm">
                         • Available: {formatReadable(formatBalance(market.state.liquidityAssets, market.loanAsset.decimals))}{' '}
                         {market.loanAsset.symbol}

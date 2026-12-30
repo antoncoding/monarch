@@ -44,6 +44,16 @@ const SIZE_MAP: Record<NonNullable<ModalProps['size']>, string> = {
   full: 'max-w-full',
 };
 
+// Native scrollbars take space on some desktops, while overlay scrollbars
+// take none. The stable gutter keeps that width constant for this scrollport.
+export function alignModalScrollport(node: HTMLDivElement | null) {
+  if (!node) return;
+  const borders = getComputedStyle(node);
+  const gutter =
+    node.offsetWidth - node.clientWidth - Number.parseFloat(borders.borderLeftWidth) - Number.parseFloat(borders.borderRightWidth);
+  node.style.setProperty('--modal-scrollbar', `${Math.max(0, gutter)}px`);
+}
+
 export function Modal({
   isOpen,
   onOpenChange,
@@ -60,7 +70,7 @@ export function Modal({
 }: ModalProps) {
   const zIndexClasses = Z_INDEX_MAP[zIndex];
   const backdropStyle =
-    backdrop === 'transparent' ? 'bg-transparent' : backdrop === 'opaque' ? 'bg-black/70' : 'bg-black/70 backdrop-blur-md';
+    backdrop === 'transparent' ? 'bg-transparent' : backdrop === 'opaque' ? 'bg-black/60' : 'bg-slate-950/40 backdrop-blur-sm';
 
   const handleOpenChange = useCallback(
     (open: boolean) => {
@@ -81,27 +91,23 @@ export function Modal({
       modal
     >
       <Portal>
-        <Overlay
-          className={cn(
-            'fixed inset-0 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
-            zIndexClasses.backdrop,
-            backdropStyle,
-          )}
-        />
+        <Overlay className={cn('monarch-backdrop fixed inset-0', zIndexClasses.backdrop, backdropStyle)} />
         <Content
+          ref={scrollBehavior === 'inside' ? alignModalScrollport : undefined}
+          onOpenAutoFocus={(event) => {
+            // Start on the dialog itself. Tab moves to the first control without opening on a highlighted action.
+            if (event.currentTarget instanceof HTMLElement) {
+              event.preventDefault();
+              event.currentTarget.focus({ preventScroll: true });
+            }
+          }}
           className={cn(
             'fixed left-[50%] top-[50%] translate-x-[-50%] translate-y-[-50%]',
             flexibleWidth ? 'max-w-[90vw]' : 'w-[90vw]',
-            'rounded-sm border border-white/10 bg-surface text-primary shadow-2xl font-zen',
-            'focus:outline-none',
-            'data-[state=open]:animate-in data-[state=closed]:animate-out',
-            'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
-            'data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
-            'data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%]',
-            'data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%]',
+            'monarch-modal rounded-xl border border-border bg-surface text-primary shadow-xl font-zen focus:outline-none',
             zIndexClasses.wrapper,
             !flexibleWidth && SIZE_MAP[size],
-            scrollBehavior === 'inside' && 'max-h-[85vh] overflow-y-auto [scrollbar-gutter:stable]',
+            scrollBehavior === 'inside' && 'monarch-scrollport max-h-[85vh] overflow-y-auto',
             className,
           )}
           onPointerDownOutside={(e) => {

@@ -1,34 +1,34 @@
 import { useMemo } from 'react';
-import type { TrustedVault } from '@/constants/vaults/known_vaults';
 import { useAllMorphoVaultsQuery } from '@/hooks/queries/useAllMorphoVaultsQuery';
-import { useMorphoVaultV2MetadataQuery } from '@/hooks/queries/useMorphoVaultV2MetadataQuery';
-import { buildTrustedVaultMap, buildTrustedVaultMetadata, morphoVaultV2MetadataToTrustedVault } from '@/utils/vaults';
+import { useCuratorsQuery, useListedVaultsV2Query } from '@/hooks/queries/useMorphoVaultV2MetadataQuery';
+import { useMarketV2SupplyingVaultsQuery } from '@/hooks/queries/useMarketV2SupplyingVaultsQuery';
+import { buildListedVaultMap, getTrustedVaultsForMarket } from '@/utils/vaults';
+import type { Market } from '@/utils/types';
 
-type UseTrustedVaultMetadataOptions = {
-  enabled?: boolean;
-  trustedVaults: TrustedVault[];
-};
+export function useTrustedVaultMetadata(markets: Market[], enabled: boolean) {
+  const v1 = useAllMorphoVaultsQuery({ enabled, followListings: enabled });
+  const v2 = useListedVaultsV2Query(enabled);
+  const { data: curators } = useCuratorsQuery(enabled);
+  const listed = useMemo(() => buildListedVaultMap(v1.data ?? [], v2.data ?? [], curators), [v1.data, v2.data, curators]);
+  const { relations, byChain } = useMarketV2SupplyingVaultsQuery(markets, listed, enabled);
 
-export function useTrustedVaultMetadata({ enabled = true, trustedVaults }: UseTrustedVaultMetadataOptions) {
-  const shouldFetch = enabled && trustedVaults.length > 0;
-  const { data: morphoVaults = [] } = useAllMorphoVaultsQuery({ enabled: shouldFetch });
-  const trustedVaultMetadataRequests = useMemo(
-    () => trustedVaults.map((vault) => ({ address: vault.address, chainId: vault.chainId })),
-    [trustedVaults],
-  );
-  const { data: morphoV2VaultMetadata = [] } = useMorphoVaultV2MetadataQuery({
-    enabled: shouldFetch,
-    vaults: trustedVaultMetadataRequests,
-  });
+  function forMarket(market: Market) {
+    const positions = byChain.get(market.morphoBlue.chain.id);
+    return {
+      vaults: getTrustedVaultsForMarket(market, listed, positions?.data),
+      loading: v1.isLoading || v2.isLoading || relations.isLoading || positions?.isLoading,
+      incomplete: v1.incomplete || v1.isError || v2.isError || relations.isError || positions?.isError,
+    };
+  }
 
-  const trustedV2VaultMetadata = useMemo(() => morphoV2VaultMetadata.map(morphoVaultV2MetadataToTrustedVault), [morphoV2VaultMetadata]);
-  const trustedVaultMetadata = useMemo(
-    () => buildTrustedVaultMetadata(morphoVaults, trustedV2VaultMetadata),
-    [morphoVaults, trustedV2VaultMetadata],
-  );
-  const trustedVaultMap = useMemo(() => buildTrustedVaultMap(trustedVaults, trustedVaultMetadata), [trustedVaults, trustedVaultMetadata]);
+  function refresh() {
+    if (!enabled) return;
+    const join = { cancelRefetch: false };
+    void v1.refetch(join);
+    void v2.refetch(join);
+    void relations.refetch(join);
+    for (const query of byChain.values()) void query.refetch(join);
+  }
 
-  return {
-    trustedVaultMap,
-  };
+  return { forMarket, refresh };
 }

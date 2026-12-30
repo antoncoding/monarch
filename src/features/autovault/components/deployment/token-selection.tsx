@@ -165,7 +165,7 @@ export function TokenSelection({ balances, balancesLoading, whitelistedMarkets, 
           <div className="mx-auto mb-4 h-16 w-16 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center">
             <span className="text-2xl">💰</span>
           </div>
-          <h3 className="text-lg font-semibold mb-2">No Tokens Found</h3>
+          <h3 className="text-lg font-normal mb-2">No Tokens Found</h3>
           <p className="text-secondary max-w-sm mx-auto">Make sure you have some tokens in your wallet to create an autovault</p>
         </div>
       ) : (

@@ -41,10 +41,10 @@ function OracleFeedSection({
         return (
           <div
             key={`${label}-${feedLabel}`}
-            className="flex items-center justify-between"
+            className="flex items-center justify-between gap-2"
           >
-            <span className="flex-shrink-0 whitespace-nowrap text-xs text-gray-600 dark:text-gray-400 pl-2">{feedLabel}:</span>
-            <div className="flex justify-end gap-2">
+            <span className="shrink-0 text-[13px] text-secondary">{feedLabel} feed</span>
+            <div className="flex min-w-0 flex-wrap justify-end gap-2">
               {vault && (
                 <VaultEntry
                   vault={vault}

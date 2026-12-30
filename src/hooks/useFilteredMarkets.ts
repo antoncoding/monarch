@@ -20,6 +20,8 @@ import type { Market } from '@/utils/types';
 
 type UseFilteredMarketsOptions = {
   currentPage?: number;
+  // A provisional page is rendered for measurement before optional page reads.
+  pageSize?: number | null;
 };
 
 export type MarketRefreshState = 'idle' | 'quotes' | 'more-markets' | 'extras';
@@ -32,7 +34,9 @@ export type MarketUpdate = {
 
 type UseFilteredMarketsResult = {
   markets: Market[];
+  currentPage: number;
   rawMarkets: Market[] | undefined;
+  assetCandidates: Market[];
   marketDataNotices: MarketDataNotice[];
   rateEnrichmentPendingChainIds: Set<number>;
   rateEnrichmentLoading: boolean;
@@ -197,7 +201,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     defer: true,
   });
 
-  const filteredCandidates = useMemo(() => {
+  const assetCandidates = useMemo(() => {
     // Morpho fallback markets start unwhitelisted until metadata overlays them.
     // If a chain has no whitelist signal, keep it visible and let filters run.
     let filteredMarkets = showUnwhitelistedMarkets
@@ -210,8 +214,6 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
       showUnknownTokens: preferences.includeUnknownTokens,
       showUnknownOracle: preferences.showUnknownOracle || shouldWaitForOracleMetadata,
       showLockedMarkets: preferences.showLockedMarkets,
-      selectedCollaterals: persistedFilters.selectedCollaterals,
-      selectedLoanAssets: persistedFilters.selectedLoanAssets,
       selectedOracles: shouldWaitForOracleMetadata ? [] : filters.selectedOracles,
       usdFilters: {
         minSupply: {
@@ -249,7 +251,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     }
 
     // Starred markets filter
-    if (filters.starredOnly && preferences.starredMarkets.length > 0) {
+    if (filters.starredOnly) {
       const starredSet = new Set(preferences.starredMarkets);
       filteredMarkets = filteredMarkets.filter((market) => starredSet.has(market.uniqueKey));
     }
@@ -261,13 +263,23 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     showUnwhitelistedMarkets,
     whitelistChainIds,
     filters,
-    persistedFilters,
+    persistedFilters.selectedNetwork,
     preferences,
     findToken,
     officialTrendingKeys,
     customTagKeys,
     oracleMetadataMap,
   ]);
+
+  // The asset picker counts compatible pairs after all visibility guards and non-asset filters.
+  const filteredCandidates = useMemo(
+    () =>
+      filterMarkets(assetCandidates, {
+        selectedCollaterals: persistedFilters.selectedCollaterals,
+        selectedLoanAssets: persistedFilters.selectedLoanAssets,
+      }),
+    [assetCandidates, persistedFilters.selectedCollaterals, persistedFilters.selectedLoanAssets],
+  );
 
   const sortedCandidates = useMemo(() => {
     if (filteredCandidates.length === 0) {
@@ -299,8 +311,11 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     return () => clearTimeout(timer);
   }, [filters.searchQuery, rateSearch]);
 
+  const pageSize = options?.pageSize ?? preferences.entriesPerPage;
+  const measuringPage = options?.pageSize === null;
+  const currentPage = Math.max(1, Math.min(options?.currentPage ?? 1, Math.ceil(discoverySortedCandidates.length / pageSize)));
   const rateEnrichmentTargets = useMemo(() => {
-    if (!shouldEnableRateEnrichment) {
+    if (!shouldEnableRateEnrichment || measuringPage) {
       return [];
     }
 
@@ -318,18 +333,18 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
       return filteredCandidates;
     }
 
-    const currentPage = Math.max(1, options?.currentPage ?? 1);
-    const startIndex = (currentPage - 1) * preferences.entriesPerPage;
-    return discoverySortedCandidates.slice(startIndex, startIndex + preferences.entriesPerPage);
+    const startIndex = (currentPage - 1) * pageSize;
+    return discoverySortedCandidates.slice(startIndex, startIndex + pageSize);
   }, [
     shouldEnableRateEnrichment,
+    measuringPage,
     shouldWaitForOracleMetadata,
     shouldWaitForRateTargetUsd,
     isHistoricalRateSort,
     filteredCandidates,
     discoverySortedCandidates,
-    options?.currentPage,
-    preferences.entriesPerPage,
+    currentPage,
+    pageSize,
   ]);
 
   const {
@@ -462,7 +477,9 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
 
   return {
     markets,
+    currentPage,
     rawMarkets,
+    assetCandidates,
     marketDataNotices,
     rateEnrichmentPendingChainIds: shouldEnableRateEnrichment ? rateEnrichmentPendingChainIds : EMPTY_PENDING_CHAIN_IDS,
     rateEnrichmentLoading,

@@ -80,6 +80,7 @@ export function SupplyModalV2({
   return (
     <Modal
       isOpen
+      title={modeOptions.find((option) => option.value === effectiveMode)?.label}
       onOpenChange={onOpenChange}
       size="lg"
       scrollBehavior="inside"
@@ -113,7 +114,7 @@ export function SupplyModalV2({
         }
         onClose={() => onOpenChange(false)}
       />
-      <ModalBody className="gap-6">
+      <ModalBody className="gap-4">
         <MarketQuoteNotice retry={retryQuote} />
         <MarketDetailsBlock
           market={activeMarket}

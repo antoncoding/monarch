@@ -5,12 +5,19 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { AiOutlineStop } from 'react-icons/ai';
 import { GoStarFill, GoStar, GoGraph } from 'react-icons/go';
-import { IoEllipsisVertical } from 'react-icons/io5';
+import { IoEllipsisHorizontal } from 'react-icons/io5';
 import { BsArrowUpCircle, BsArrowDownLeftCircle } from 'react-icons/bs';
 import { TbTrendingUp } from 'react-icons/tb';
 import { Button } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
-import type { Market } from '@/utils/types';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuLabel,
+} from '@/components/ui/dropdown-menu';
+import type { Market, MarketPosition } from '@/utils/types';
 import { BlacklistAssetsModal } from './blacklist-assets-modal';
 import { BlacklistConfirmationModal } from './blacklist-confirmation-modal';
 import { useModal } from '@/hooks/useModal';
@@ -20,10 +27,11 @@ import { useBlacklistedMarkets } from '@/stores/useBlacklistedMarkets';
 
 type MarketActionsDropdownProps = {
   market: Market;
+  position?: MarketPosition;
   hasBorrowPosition?: boolean;
 };
 
-export function MarketActionsDropdown({ market, hasBorrowPosition = false }: MarketActionsDropdownProps) {
+export function MarketActionsDropdown({ market, position, hasBorrowPosition = false }: MarketActionsDropdownProps) {
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
   const [isAssetsModalOpen, setIsAssetsModalOpen] = useState(false);
   const { open: openModal } = useModal();
@@ -71,22 +79,37 @@ export function MarketActionsDropdown({ market, hasBorrowPosition = false }: Mar
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
-            size="xs"
-            variant="surface"
-            className="text-xs"
+            size="icon"
+            variant="ghost"
+            aria-label={`Actions for ${market.loanAsset.symbol} / ${market.collateralAsset.symbol}`}
+            className="size-7 data-[state=open]:bg-primary/15"
           >
-            <IoEllipsisVertical className="h-3 w-3" />
+            <IoEllipsisHorizontal className="h-3 w-3" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent
+          align="end"
+          className="min-w-52"
+        >
+          <DropdownMenuLabel className="text-xs text-secondary">
+            {market.loanAsset.symbol} / {market.collateralAsset.symbol}
+          </DropdownMenuLabel>
           <DropdownMenuItem
             onClick={() => {
-              openModal('supply', { market });
+              openModal('supply', { market, position });
             }}
             startContent={<BsArrowUpCircle className="h-4 w-4" />}
           >
             Supply
           </DropdownMenuItem>
+          {position && BigInt(position.state.supplyAssets) > 0n && (
+            <DropdownMenuItem
+              onSelect={() => openModal('supply', { market, position, defaultMode: 'withdraw' })}
+              startContent={<BsArrowDownLeftCircle />}
+            >
+              Withdraw
+            </DropdownMenuItem>
+          )}
 
           <DropdownMenuItem
             onClick={() => {
@@ -128,6 +151,7 @@ export function MarketActionsDropdown({ market, hasBorrowPosition = false }: Mar
             {isStared ? 'Unstar' : 'Star'}
           </DropdownMenuItem>
 
+          <DropdownMenuSeparator />
           <DropdownMenuItem
             onClick={() => setIsConfirmModalOpen(true)}
             startContent={<AiOutlineStop className="h-4 w-4" />}

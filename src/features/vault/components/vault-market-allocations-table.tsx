@@ -248,7 +248,7 @@ export function VaultMarketAllocationsTable({
                     ) : (
                       <div className="flex items-center justify-end gap-1.5">
                         <span>
-                          <span className="font-inter">+</span>
+                          <span className="font-zen">+</span>
                           {formatReadable(formatBalance(earnedAssets, market.loanAsset.decimals))}
                         </span>
                         <TokenIcon

@@ -18,7 +18,6 @@ import { useModal } from '@/hooks/useModal';
 import { useRateLabel } from '@/hooks/useRateLabel';
 import { usePositionsPreferences } from '@/stores/usePositionsPreferences';
 import { formatReadableTokenAmount } from '@/utils/balance';
-import { getTruncatedAssetName } from '@/utils/oracle';
 import { buildBorrowPositionRows } from '@/utils/positions';
 import { computeHealthScoreFromLtv, formatHealthScore } from '@/modals/borrow/components/helpers';
 import type { MarketPositionWithEarnings } from '@/utils/types';
@@ -120,18 +119,18 @@ export function BorrowedMorphoBlueTable({
         title="Market Borrows"
         actions={headerActions}
       >
-        <Table className="responsive w-full min-w-[960px] table-fixed">
+        <Table className="responsive position-table w-full min-w-[960px]">
           <TableHeader>
             <TableRow className="w-full justify-center text-secondary">
-              <TableHead className="w-16">Network</TableHead>
+              <TableHead className="w-20">Network</TableHead>
               {showAccount && <TableHead className="w-16">Account</TableHead>}
-              <TableHead className="w-[28%]">Market</TableHead>
-              <TableHead className="w-32">Loan</TableHead>
-              <TableHead className="w-24">{rateLabel} (now)</TableHead>
-              <TableHead className="w-44">Collateral</TableHead>
-              <TableHead className="w-24">LTV</TableHead>
-              {showHealthScore && <TableHead className="w-28">Health Score</TableHead>}
-              <TableHead className="w-20">Actions</TableHead>
+              <TableHead className="text-left">Market</TableHead>
+              <TableHead className="text-right">Loan</TableHead>
+              <TableHead className="text-right">{rateLabel} (now)</TableHead>
+              <TableHead className="text-right">Collateral</TableHead>
+              <TableHead className="text-right">LTV</TableHead>
+              {showHealthScore && <TableHead className="text-right">Health Score</TableHead>}
+              <TableHead className="w-24">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody className="text-sm">
@@ -146,7 +145,7 @@ export function BorrowedMorphoBlueTable({
               return (
                 <Fragment key={rowKey}>
                   <TableRow
-                    className="cursor-pointer hover:bg-gray-50"
+                    className={isExpanded ? 'cursor-pointer table-body-focused' : 'cursor-pointer'}
                     tabIndex={0}
                     aria-controls={detailRowId}
                     aria-expanded={isExpanded}
@@ -193,7 +192,7 @@ export function BorrowedMorphoBlueTable({
                     </TableCell>
 
                     <TableCell data-label="Loan">
-                      <div className="flex items-center justify-center gap-2">
+                      <div className="flex items-center justify-end gap-2">
                         {row.isActiveDebt ? (
                           <>
                             <span className="font-medium">{formatReadableTokenAmount(row.borrowAmount)}</span>
@@ -223,7 +222,7 @@ export function BorrowedMorphoBlueTable({
                     </TableCell>
 
                     <TableCell data-label={`${rateLabel} (now)`}>
-                      <div className="flex items-center justify-center">
+                      <div className="flex items-center justify-end">
                         {row.market.state.borrowApy == null ? (
                           <span className="font-medium text-secondary">-</span>
                         ) : (
@@ -239,11 +238,16 @@ export function BorrowedMorphoBlueTable({
                       data-label="Collateral"
                       className="px-3"
                     >
-                      <div className="flex items-center justify-center gap-2 whitespace-nowrap">
+                      <div className="flex items-center justify-end gap-2 whitespace-nowrap">
                         {row.collateralAmount > 0 ? (
                           <>
                             <span className="font-medium">{formatReadableTokenAmount(row.collateralAmount)}</span>
-                            <span>{getTruncatedAssetName(row.market.collateralAsset.symbol)}</span>
+                            <span
+                              className="max-w-36 truncate text-secondary"
+                              title={row.market.collateralAsset.symbol}
+                            >
+                              {row.market.collateralAsset.symbol}
+                            </span>
                             <TokenIcon
                               address={row.market.collateralAsset.address}
                               chainId={row.market.morphoBlue.chain.id}
@@ -259,7 +263,7 @@ export function BorrowedMorphoBlueTable({
                     </TableCell>
 
                     <TableCell data-label="LTV">
-                      <div className="flex items-center justify-center">
+                      <div className="flex items-center justify-end">
                         {metrics.currentLtvLabel == null ? (
                           <span className="font-medium text-secondary">-</span>
                         ) : (
@@ -272,7 +276,7 @@ export function BorrowedMorphoBlueTable({
 
                     {showHealthScore && (
                       <TableCell data-label="Health Score">
-                        <div className="flex items-center justify-center tabular-nums">
+                        <div className="flex items-center justify-end tabular-nums">
                           <span className="font-medium">
                             {formatHealthScore(
                               metrics.displayLtv == null

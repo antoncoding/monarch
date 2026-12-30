@@ -10,6 +10,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { TablePagination } from '@/components/shared/table-pagination';
 import { TokenIcon } from '@/components/shared/token-icon';
 import { TooltipContent } from '@/components/shared/tooltip-content';
+import { TableContainerWithHeader } from '@/components/common/table-container-with-header';
 import { MONARCH_PRIMARY } from '@/constants/chartColors';
 import { getKlerosAddressTagKey } from '@/data-sources/kleros/address-tags';
 import { useKlerosAddressTagsQuery } from '@/hooks/queries/useKlerosAddressTagsQuery';
@@ -66,45 +67,45 @@ export function SuppliersTable({ chainId, market, minShares, onOpenFiltersModal 
   const hasActiveFilter = minShares !== '0';
   const tableKey = `suppliers-table-${currentPage}`;
 
+  const headerActions = (
+    <Tooltip
+      content={
+        <TooltipContent
+          title="Filters"
+          detail="Filter suppliers by minimum share amount"
+          icon={<GoFilter size={14} />}
+        />
+      }
+    >
+      <Button
+        variant="ghost"
+        size="sm"
+        className="min-w-0 px-2 text-secondary"
+        aria-label="Supplier filters"
+        onClick={onOpenFiltersModal}
+      >
+        <GoFilter
+          size={14}
+          style={{ color: hasActiveFilter ? MONARCH_PRIMARY : undefined }}
+        />
+      </Button>
+    </Tooltip>
+  );
+
   return (
     <div>
-      <div className="mb-4 flex items-center justify-between">
-        <h4 className="text-lg text-secondary">Top Suppliers</h4>
-        <div className="flex items-center gap-2">
-          <Tooltip
-            content={
-              <TooltipContent
-                title="Filters"
-                detail="Filter suppliers by minimum share amount"
-                icon={<GoFilter size={14} />}
-              />
-            }
-          >
-            <Button
-              variant="ghost"
-              size="sm"
-              className="min-w-0 px-2 text-secondary"
-              aria-label="Supplier filters"
-              onClick={onOpenFiltersModal}
-            >
-              <GoFilter
-                size={14}
-                style={{ color: hasActiveFilter ? MONARCH_PRIMARY : undefined }}
-              />
-            </Button>
-          </Tooltip>
-        </div>
-      </div>
+      <TableContainerWithHeader
+        title="Top Suppliers"
+        actions={headerActions}
+      >
+        <div className="relative">
+          {/* Loading overlay */}
+          {isFetching && (
+            <div className="absolute inset-0 z-10 flex items-center justify-center rounded bg-surface/80 backdrop-blur-sm">
+              <Spinner size={24} />
+            </div>
+          )}
 
-      <div className="relative">
-        {/* Loading overlay */}
-        {isFetching && (
-          <div className="absolute inset-0 z-10 flex items-center justify-center rounded bg-surface/80 backdrop-blur-sm">
-            <Spinner size={24} />
-          </div>
-        )}
-
-        <div className="bg-surface shadow-sm rounded overflow-hidden">
           <Table
             key={tableKey}
             aria-label="Market suppliers"
@@ -167,7 +168,7 @@ export function SuppliersTable({ chainId, market, minShares, onOpenFiltersModal 
             </TableBody>
           </Table>
         </div>
-      </div>
+      </TableContainerWithHeader>
 
       {totalCount > 0 && (
         <TablePagination

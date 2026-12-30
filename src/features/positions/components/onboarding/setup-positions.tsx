@@ -241,7 +241,7 @@ export function SetupPositions({ onClose }: { onClose: () => void }) {
               <span className="text-sm text-gray-500">Wallet Balance</span>
             </div>
             <div className="flex items-center gap-2">
-              <span className="font-mono text-sm">
+              <span className="tabular-nums text-sm">
                 {formatBalance(tokenBalance, tokenDecimals)} {selectedToken.symbol}
               </span>
             </div>
@@ -319,11 +319,11 @@ export function SetupPositions({ onClose }: { onClose: () => void }) {
                             value={amounts[market.uniqueKey] ?? ''}
                             onChange={(e) => handleAmountChange(market.uniqueKey, e.target.value)}
                             placeholder="0.0"
-                            className="bg-hovered focus:border-primary h-7 w-full rounded px-2 text-right font-mono text-xs focus:outline-none"
+                            className="bg-hovered focus-visible:inset-shadow-field-focus h-7 w-full rounded px-2 text-right tabular-nums text-xs outline-hidden"
                             disabled={isLocked}
                           />
                         </div>
-                        <span className="w-8 text-right font-mono text-xs text-gray-500">{Math.round(currentPercentage)}%</span>
+                        <span className="w-8 text-right tabular-nums text-xs text-gray-500">{Math.round(currentPercentage)}%</span>
                         <button
                           type="button"
                           onClick={() => toggleLockAmount(market.uniqueKey)}

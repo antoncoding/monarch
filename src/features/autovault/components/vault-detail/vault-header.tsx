@@ -255,7 +255,7 @@ export function VaultHeader({
                     >
                       <button
                         type="button"
-                        className="inline-flex cursor-help items-center gap-1 rounded-sm tabular-nums text-lg font-medium text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70"
+                        className="inline-flex cursor-help items-center gap-1 rounded-sm tabular-nums text-lg font-medium text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
                         aria-label={`Show vault ${rateLabel.toLowerCase()} breakdown`}
                       >
                         <span>{apyLabel}</span>

@@ -497,23 +497,31 @@ test('vault directory consumers share one load and skip stale focus and reconnec
 
 test('the existing vault catalog supplies zero-balance relationships with one read', async (t) => {
   const { fetchAllMorphoVaults } = require('../src/data-sources/morpho-api/vaults');
+  const { morphoVaultToTrustedVault } = require('../src/utils/vaults');
   const id = `0x${'c'.repeat(64)}`;
   const address = `0x${'cc'.repeat(20)}`;
-  const get = t.mock.method(globalThis, 'fetch', async () => {
+  const image = 'https://cdn.morpho.org/vault.svg';
+  const get = t.mock.method(globalThis, 'fetch', async (_, init) => {
+    assert.match(JSON.parse(init.body).query, /curators\s*\{\s*image\s*\}/);
     const vault = {
       chain: { id: 1 },
       address,
       name: 'Vault',
       asset: { address, symbol: 'A' },
-      state: { totalAssets: '0', allocation: [null, { market: { marketId: id } }] },
+      state: { totalAssets: '0', allocation: [null, { market: { marketId: id } }], curators: [{ image }] },
     };
     const unknown = { ...vault, chain: { id: 8453 }, state: { totalAssets: '0', allocation: null } };
-    const empty = { ...vault, chain: { id: 10 }, state: { totalAssets: '0', allocation: [] } };
+    const empty = { ...vault, chain: { id: 10 }, state: { totalAssets: '0', allocation: [], curators: [{ image }, { image: null }] } };
     return Response.json({ data: { vaults: { items: [null, vault, unknown, empty], pageInfo: { countTotal: 4 } } } });
   });
+  const vaults = await fetchAllMorphoVaults();
   assert.deepEqual(
-    (await fetchAllMorphoVaults()).map((vault) => vault.marketIds),
+    vaults.map((vault) => vault.marketIds),
     [[id], null, []],
+  );
+  assert.deepEqual(
+    vaults.map((vault) => morphoVaultToTrustedVault(vault).metadataImage),
+    [image, undefined, undefined],
   );
   assert.equal(get.mock.callCount(), 1);
 });
@@ -2458,7 +2466,7 @@ test('market balances remain visible before pricing, with a peg estimate or a mi
   assert.equal(pending.isCatalogLoading, true);
   assert.equal(pending.markets[0].state.supplyAssetsUsd, 12);
   assert.equal(pending.markets[0].hasUSDPrice, false);
-  assert.match(cell(pending.markets[1]), /—.*12.00 TEST/);
+  assert.match(cell(pending.markets[1]), />-<.*12\.00 TEST/);
   assert.match(cell({ ...unpriced, state: { supplyAssets: '0', supplyAssetsUsd: 0 } }), /\$0\.00/);
   client.setQueryData(['tokenPrices', 'catalog'], { prices: new Map([[getTokenPriceKey(userAddress, 1), 2]]), error: null });
   const quoted = render();
@@ -2466,6 +2474,73 @@ test('market balances remain visible before pricing, with a peg estimate or a mi
   assert.equal(quoted.isLoading, true);
   assert.equal(quoted.markets[1].state.supplyAssetsUsd, 24);
   assert.equal(quoted.markets[1].hasUSDPrice, true);
+});
+
+test('the Markets filter indicator includes saved guards even without an explicit asset selection', (t) => {
+  const { useAdvancedMarketFilters } = require('../src/features/positions/components/markets-filter-compact');
+  const { useMarketPreferences } = require('../src/stores/useMarketPreferences');
+  const { useAppSettings } = require('../src/stores/useAppSettings');
+  const prefs = useMarketPreferences.getInitialState();
+  const settings = useAppSettings.getInitialState();
+  const saved = { ...prefs };
+  const listed = settings.showUnwhitelistedMarkets;
+  t.after(() => {
+    Object.assign(prefs, saved);
+    settings.showUnwhitelistedMarkets = listed;
+  });
+
+  const { render } = observe(t, () => useAdvancedMarketFilters(true));
+  assert.equal(render().guardCount, 5);
+  assert.equal(render().active, true);
+  Object.assign(prefs, { includeUnknownTokens: true, showUnknownOracle: true, showLockedMarkets: true });
+  settings.showUnwhitelistedMarkets = true;
+  assert.equal(render().guardCount, 1);
+  prefs.showKnownTroubledMarkets = true;
+  assert.equal(render().active, false);
+  Object.assign(prefs, { minSupplyEnabled: true, usdMinSupply: '12345' });
+  assert.equal(render().active, true);
+  prefs.usdMinSupply = '0';
+  assert.equal(render().active, false);
+});
+
+test('asset counts use guarded markets and keep alternative loans available on the selected chain', (t) => {
+  const { useFilteredMarkets } = require('../src/hooks/useFilteredMarkets');
+  const { useMarketPreferences } = require('../src/stores/useMarketPreferences');
+  const { useMarketFilterPreferences } = require('../src/stores/useMarketFilterPreferences');
+  const { toChainAssetKey } = require('../src/utils/chain-asset-key');
+  // Server rendering reads Zustand's initial snapshot.
+  const preferences = useMarketPreferences.getInitialState();
+  const selections = useMarketFilterPreferences.getInitialState();
+  const previous = { ...preferences };
+  const original = { ...selections };
+  t.after(() => {
+    Object.assign(preferences, previous);
+    Object.assign(selections, original);
+  });
+  Object.assign(preferences, { includeUnknownTokens: true, showUnknownOracle: true, showLockedMarkets: false });
+  const other = `0x${'be'.repeat(20)}`;
+  Object.assign(selections, { selectedNetwork: 1, selectedLoanAssets: [toChainAssetKey(userAddress, 1)] });
+  const { client, render } = observe(t, useFilteredMarkets);
+  render();
+  const sample = (key, address, supplyApy = 0.04, chain = 1) => ({
+    ...marketHints[0].market,
+    uniqueKey: `0x${key.repeat(32)}`,
+    morphoBlue: { chain: { id: chain } },
+    loanAsset: { address, symbol: 'TEST', decimals: 6 },
+    collateralAsset: { address: other, symbol: 'COLL', decimals: 6 },
+    state: { supplyAssets: '1000000', supplyApy },
+  });
+  const markets = [sample('13', userAddress), sample('14', other), sample('15', userAddress, 50), sample('16', userAddress, 0.04, 8453)];
+  const registry = client.getQueryCache().find({ queryKey: ['markets'], exact: false });
+  registry.setData({ markets, robinhoodRows: [], tokenMetadataUnavailable: false });
+  const result = render();
+  assert.deepEqual(result.assetCandidates.map((m) => m.uniqueKey).sort(), [markets[0].uniqueKey, markets[1].uniqueKey]);
+  assert.deepEqual(
+    result.markets.map((m) => m.uniqueKey),
+    [markets[0].uniqueKey],
+  );
+  selections.selectedCollaterals = [toChainAssetKey(other, 8453)];
+  assert.equal(render().markets.length, 0);
 });
 
 test('Markets keeps price failures out of the list banner and distinguishes a failed list refresh from a failed price refresh', async (t) => {

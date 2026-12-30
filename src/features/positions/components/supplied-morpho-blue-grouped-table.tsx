@@ -111,10 +111,10 @@ function FirstDayHint() {
         <button
           type="button"
           aria-label="When will my earnings and rate appear?"
-          className="inline-flex h-8 items-center gap-1 rounded px-2 text-secondary hover:text-primary focus-visible:ring-2"
+          className="inline-flex h-8 items-center gap-1 rounded px-2 text-secondary hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2"
           onClick={(event) => event.stopPropagation()}
         >
-          <span aria-hidden>—</span>
+          <span aria-hidden>-</span>
           <ClockIcon aria-hidden />
         </button>
       </PopoverTrigger>
@@ -217,7 +217,7 @@ function InterestAccruedDisplay({
 
           if (showEarningsInUsd && usdDisplay !== null) {
             return (
-              <div className="flex flex-col items-center gap-0 font-medium">
+              <div className="flex flex-col items-end gap-0 font-medium">
                 <span>{usdDisplay.display}</span>
                 <span className="font-normal opacity-70">{tokenAmount}</span>
               </div>
@@ -301,7 +301,7 @@ function GroupedSupplyRateCell({
     >
       <button
         type="button"
-        className="inline-flex cursor-help items-center rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70"
+        className="inline-flex cursor-help items-center rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
         aria-label="Show weighted supply rate breakdown"
         onClick={(event) => event.stopPropagation()}
       >
@@ -329,20 +329,20 @@ function SuppliedMarketPositionsTable({
   actualBlockData,
 }: SuppliedMarketPositionsTableProps) {
   return (
-    <Table className="responsive w-full min-w-[960px] table-fixed">
+    <Table className="responsive position-table w-full min-w-[960px]">
       <TableHeader>
         <TableRow className="w-full justify-center text-secondary">
-          <TableHead className="w-16">Network</TableHead>
+          <TableHead className="w-20">Network</TableHead>
           {showAccount && <TableHead className="w-16">Account</TableHead>}
-          <TableHead className="w-[30%]">Market</TableHead>
-          <TableHead className="w-40">Size</TableHead>
-          <TableHead>{rateLabel} (now)</TableHead>
-          <TableHead>
+          <TableHead className="text-left">Market</TableHead>
+          <TableHead className="text-right">Size</TableHead>
+          <TableHead className="text-right">{rateLabel} (now)</TableHead>
+          <TableHead className="text-right">
             {rateLabel} ({periodLabel})
           </TableHead>
-          <TableHead>Interest Accrued ({periodLabel})</TableHead>
+          <TableHead className="text-right">Interest Accrued ({periodLabel})</TableHead>
           <TableHead>Risk Tiers</TableHead>
-          <TableHead className="w-20">Actions</TableHead>
+          <TableHead className="w-24">Actions</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody className="text-sm">
@@ -366,10 +366,7 @@ function SuppliedMarketPositionsTable({
           const earned = BigInt(position.earned ?? '0');
 
           return (
-            <TableRow
-              key={rowKey}
-              className="hover:bg-gray-50"
-            >
+            <TableRow key={rowKey}>
               <TableCell className="w-16">
                 <div className="flex items-center justify-center">
                   <NetworkIcon
@@ -399,7 +396,7 @@ function SuppliedMarketPositionsTable({
               </TableCell>
 
               <TableCell data-label="Size">
-                <div className="flex items-center justify-center gap-2">
+                <div className="flex items-center justify-end gap-2">
                   <span className={`font-medium ${hasActiveSupply ? '' : 'text-secondary'}`}>
                     {formatReadableTokenAmount(suppliedAmount)}
                   </span>
@@ -415,13 +412,13 @@ function SuppliedMarketPositionsTable({
               </TableCell>
 
               <TableCell data-label={`${rateLabel} (now)`}>
-                <div className="flex items-center justify-center font-medium">
+                <div className="flex items-center justify-end font-medium">
                   <APYCell market={position.market} />
                 </div>
               </TableCell>
 
               <TableCell data-label={`${rateLabel} (${periodLabel})`}>
-                <div className="flex items-center justify-center">
+                <div className="flex items-center justify-end">
                   {isEarningsLoading ? (
                     <PulseLoader
                       size={4}
@@ -450,7 +447,7 @@ function SuppliedMarketPositionsTable({
               </TableCell>
 
               <TableCell data-label={`Interest Accrued (${periodLabel})`}>
-                <div className="flex items-center justify-center gap-2">
+                <div className="flex items-center justify-end gap-2">
                   <InterestAccruedDisplay
                     earnings={earned}
                     awaitingFirstDay={position.awaitingFirstDay}
@@ -658,19 +655,19 @@ export function SuppliedMorphoBlueGroupedTable({
         actions={headerActions}
       >
         {suppliedPositionsViewMode === 'grouped' ? (
-          <Table className="responsive w-full min-w-[640px]">
+          <Table className="responsive position-table w-full min-w-[720px]">
             <TableHeader>
               <TableRow className="w-full justify-center text-secondary">
-                <TableHead className="w-10">Network</TableHead>
+                <TableHead className="w-20">Network</TableHead>
                 {showAccount && <TableHead className="w-16">Account</TableHead>}
-                <TableHead>Size</TableHead>
-                <TableHead>{rateLabel} (now)</TableHead>
-                <TableHead>
+                <TableHead className="text-right">Size</TableHead>
+                <TableHead className="text-right">{rateLabel} (now)</TableHead>
+                <TableHead className="text-right">
                   {rateLabel} ({selectedPeriodLabel})
                 </TableHead>
-                <TableHead>Interest Accrued ({selectedPeriodLabel})</TableHead>
+                <TableHead className="text-right">Interest Accrued ({selectedPeriodLabel})</TableHead>
                 <TableHead>Collateral</TableHead>
-                <TableHead>Actions</TableHead>
+                <TableHead className="w-24">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody className="text-sm">
@@ -698,7 +695,15 @@ export function SuppliedMorphoBlueGroupedTable({
                 return (
                   <Fragment key={rowKey}>
                     <TableRow
-                      className="cursor-pointer hover:bg-gray-50"
+                      className={expandedRows.has(rowKey) ? 'cursor-pointer table-body-focused' : 'cursor-pointer'}
+                      aria-expanded={expandedRows.has(rowKey)}
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                          e.preventDefault();
+                          toggleRow(rowKey);
+                        }
+                      }}
                       onClick={() => toggleRow(rowKey)}
                     >
                       {/* Chain image */}
@@ -722,7 +727,7 @@ export function SuppliedMorphoBlueGroupedTable({
 
                       {/* Loan asset details */}
                       <TableCell data-label="Size">
-                        <div className="flex items-center justify-center gap-2">
+                        <div className="flex items-center justify-end gap-2">
                           <span className={`font-medium ${isClosedSupplyGroup ? 'text-secondary' : ''}`}>
                             {formatReadableTokenAmount(groupedPosition.totalSupply)}
                           </span>
@@ -739,7 +744,7 @@ export function SuppliedMorphoBlueGroupedTable({
 
                       {/* Current APR/APY  */}
                       <TableCell data-label={`${rateLabel} (now)`}>
-                        <div className="flex items-center justify-center">
+                        <div className="flex items-center justify-end">
                           {isClosedSupplyGroup ? (
                             <span className="font-medium text-secondary">-</span>
                           ) : (
@@ -756,7 +761,7 @@ export function SuppliedMorphoBlueGroupedTable({
 
                       {/* Actual APY for period */}
                       <TableCell data-label={`${rateLabel} (${selectedPeriodLabel})`}>
-                        <div className="flex items-center justify-center">
+                        <div className="flex items-center justify-end">
                           {isEarningsLoading ? (
                             <PulseLoader
                               size={4}
@@ -789,7 +794,7 @@ export function SuppliedMorphoBlueGroupedTable({
 
                       {/* Accrued interest */}
                       <TableCell data-label={`Interest Accrued (${selectedPeriodLabel})`}>
-                        <div className="flex items-center justify-center gap-2">
+                        <div className="flex items-center justify-end gap-2">
                           <InterestAccruedDisplay
                             earnings={earnings}
                             awaitingFirstDay={awaitingFirstDay}
@@ -822,7 +827,7 @@ export function SuppliedMorphoBlueGroupedTable({
                         className="justify-center px-4 py-3"
                         onClick={(event) => event.stopPropagation()}
                       >
-                        <div className="flex items-center justify-center gap-2">
+                        <div className="flex items-center justify-center gap-1">
                           <PositionActionsDropdown
                             isOwner={isOwner}
                             market={groupedPosition.markets.length === 1 ? groupedPosition.markets[0].market : undefined}
@@ -846,9 +851,9 @@ export function SuppliedMorphoBlueGroupedTable({
                             }
                           >
                             <Button
-                              size="xs"
-                              variant="surface"
-                              className="text-xs"
+                              size="icon"
+                              variant="ghost"
+                              className="size-7 text-secondary hover:bg-hovered"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 router.push(`/position/${groupedPosition.chainId}/${groupedPosition.loanAssetAddress}/${rowAccount}`);

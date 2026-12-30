@@ -1,17 +1,11 @@
 'use client';
 
+import { alignModalScrollport } from '@/components/common/Modal';
 import { motion, AnimatePresence } from 'framer-motion';
 import { slideVariants, slideTransition, type SlideDirection } from '@/components/common/settings-modal';
 import { SettingsHeader } from './SettingsHeader';
 import { TransactionPanel, DisplayPanel, FiltersPanel, PreferencesPanel, DeveloperPanel, ExperimentalPanel } from './panels';
-import {
-  CustomTagDetail,
-  TrustedVaultsDetail,
-  BlacklistedMarketsDetail,
-  BlacklistedAssetsDetail,
-  RpcDetail,
-  ThresholdsDetail,
-} from './details';
+import { CustomTagDetail, BlacklistedMarketsDetail, BlacklistedAssetsDetail, RpcDetail, ThresholdsDetail } from './details';
 import type { SettingsCategory, DetailView } from './constants';
 
 type PanelProps = {
@@ -29,7 +23,6 @@ const PANEL_COMPONENTS: Record<SettingsCategory, React.ComponentType<PanelProps>
 
 const DETAIL_COMPONENTS: Record<Exclude<DetailView, null>, React.ComponentType> = {
   'custom-tag-config': CustomTagDetail,
-  'trusted-vaults': TrustedVaultsDetail,
   'blacklisted-markets': BlacklistedMarketsDetail,
   'blacklisted-assets': BlacklistedAssetsDetail,
   'rpc-config': RpcDetail,
@@ -73,8 +66,8 @@ export function SettingsContent({ category, detailView, slideDirection, onNaviga
               animate="center"
               exit="exit"
               transition={slideTransition}
-              className="absolute inset-0 overflow-y-auto px-6 py-5"
-              style={{ scrollbarGutter: 'stable' }}
+              className="monarch-scrollport modal-inset absolute inset-0 overflow-y-auto py-5"
+              ref={alignModalScrollport}
             >
               <DetailComponent />
             </motion.div>
@@ -82,8 +75,8 @@ export function SettingsContent({ category, detailView, slideDirection, onNaviga
         ) : (
           // No animation for category switching - instant display
           <div
-            className="absolute inset-0 overflow-y-auto px-6 py-5"
-            style={{ scrollbarGutter: 'stable' }}
+            className="monarch-scrollport modal-inset absolute inset-0 overflow-y-auto py-5"
+            ref={alignModalScrollport}
           >
             <PanelComponent onNavigateToDetail={onNavigateToDetail} />
           </div>

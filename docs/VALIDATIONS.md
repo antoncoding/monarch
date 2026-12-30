@@ -125,6 +125,20 @@ Check the limits in the [Morpho fetcher](../src/data-sources/morpho-api/fetchers
 - Simplify wording to provide a clear call to action; remove unnecessary explanations. Focus on what a user should do and what they should see, not what you want to say.
 - Modals should let the main panel own vertical scrolling; avoid nested scroll regions inside sections unless the content needs an independent fixed context.
 
+### Market table cards
+
+Switch between Activities and Positions on a market. Top Suppliers and Top Borrowers should match the activity cards with a single small, uppercase secondary title inside the border and actions aligned right. At phone width, scroll a wide borrower table horizontally and confirm the title and buttons stay in place. Check both filters, borrower column preferences, loading and empty states, and pagination outside the card.
+
+### Search and keyboard focus
+
+In light and dark mode, open the Positions address search by clicking the magnifier and again with Enter. The field should accept typing immediately with a thin neutral underline and no outer ring. Escape should close it. Check Markets search, compact search, and a dialog input as well. Tab and Shift+Tab should visibly identify the focused control without an orange outline. Keep validation errors visible.
+
+### Modal spacing and focus regression
+
+1. Open Supply with a pointer, then with Enter. The dialog should receive initial focus without highlighting the title or close action. Tab and Shift+Tab should show a visible focus indicator and stay in the dialog. Check that Create portfolio still focuses its name field.
+2. Switch to Withdraw on a supplied position and type an amount. Verify a neutral underline appears while editing and disappears on blur. The amount should align with its label. Cancel without submitting.
+3. Check Supply and Borrow with both overlay and space-reserving scrollbars. Use a short window to force vertical scrolling. Measure from the inside of the dialog border to the market row and amount cards. The two sides should match at 20 px with default font sizing, including the scrollbar. The close icon should align with the right edge of the cards.
+
 ## Local checks
 
 Use the project-pinned tools. Run focused tests as you iterate and the relevant checks on the final change. `pnpm exec biome check` accepts file paths, `pnpm typecheck` checks TypeScript, and `pnpm test:contracts` exercises the offline contracts. For data loading changes, report the observed traffic, what the user could do and any gaps.

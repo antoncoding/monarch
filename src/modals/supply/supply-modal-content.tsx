@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { ExecuteTransactionButton } from '@/components/ui/ExecuteTransactionButton';
 import { IconSwitch } from '@/components/ui/icon-switch';
 import { RefetchIcon } from '@/components/ui/refetch-icon';
 import Input from '@/components/Input/Input';
@@ -8,7 +9,6 @@ import { formatBalance } from '@/utils/balance';
 import { getNativeTokenSymbol } from '@/utils/networks';
 import { isWrappedNativeToken } from '@/utils/tokens';
 import type { Market } from '@/utils/types';
-import { ExecuteTransactionButton } from '@/components/ui/ExecuteTransactionButton';
 import { useModal } from '@/hooks/useModal';
 import { RiSparklingFill } from 'react-icons/ri';
 import { MONARCH_PRIMARY } from '@/constants/chartColors';
@@ -52,6 +52,7 @@ export function SupplyModalContent({ onClose, market, refetch, onAmountChange }:
     refetch: refetchBalance,
     isRefetchingBalance,
   } = useSupplyMarket(market, onSuccess);
+  const availableBalance = (useEth ? ethBalance : tokenBalance) ?? 0n;
 
   // Handle supply amount change
   const handleSupplyAmountChange = useCallback(
@@ -70,14 +71,13 @@ export function SupplyModalContent({ onClose, market, refetch, onAmountChange }:
       void signAndSupply();
     }
   }, [permit2Authorized, useEth, usePermit2Setting, isApproved, approveAndSupply, signAndSupply]);
-  const amountInputClassName = 'h-10 rounded bg-surface px-3 py-2 text-base font-medium tabular-nums';
 
   return (
     <>
       {!transaction?.isModalVisible && (
         <div className="flex flex-col">
-          <div className="mt-5 space-y-3">
-            <div className="mb-3 flex items-center justify-end gap-3 px-1">
+          <div className="space-y-3">
+            <div className="mb-3 flex items-center justify-end gap-3">
               <div className="flex items-center gap-3">
                 <button
                   type="button"
@@ -117,11 +117,12 @@ export function SupplyModalContent({ onClose, market, refetch, onAmountChange }:
               </div>
             </div>
 
-            <div className="rounded border border-white/10 bg-hovered px-3 py-2.5">
-              <p className="mb-1 font-monospace text-[11px] uppercase tracking-[0.12em] text-secondary">Supply {market.loanAsset.symbol}</p>
+            <div className="rounded-lg border border-border bg-hovered px-3 py-2.5">
+              <p className="mb-1 text-xs font-medium text-secondary">Amount</p>
               <Input
+                ariaLabel="Supply amount"
                 decimals={market.loanAsset.decimals}
-                max={useEth ? (ethBalance ?? 0n) : (tokenBalance ?? 0n)}
+                max={availableBalance}
                 setValue={handleSupplyAmountChange}
                 setError={(error: string | null) => {
                   if (typeof error === 'string' && !error.includes("You don't have any supplied assets")) {
@@ -130,11 +131,10 @@ export function SupplyModalContent({ onClose, market, refetch, onAmountChange }:
                     setInputError(null);
                   }
                 }}
-                exceedMaxErrMessage={
-                  supplyAmount && supplyAmount > (useEth ? (ethBalance ?? 0n) : (tokenBalance ?? 0n)) ? 'Insufficient Balance' : undefined
-                }
+                exceedMaxErrMessage={supplyAmount > availableBalance ? 'Insufficient Balance' : undefined}
                 value={supplyAmount}
-                inputClassName={amountInputClassName}
+                embedded
+                inputClassName="h-12 text-xl"
                 endAdornment={
                   <TokenIcon
                     address={market.loanAsset.address}
@@ -164,20 +164,18 @@ export function SupplyModalContent({ onClose, market, refetch, onAmountChange }:
               )}
             </div>
           </div>
-
-          <div className="mt-4">
-            <div className="flex justify-end">
-              <ExecuteTransactionButton
-                targetChainId={market.morphoBlue.chain.id}
-                onClick={handleSupply}
-                isLoading={isLoadingPermit2 || supplyPending}
-                disabled={inputError !== null || !supplyAmount}
-                variant="primary"
-                className="min-w-32"
-              >
-                Supply
-              </ExecuteTransactionButton>
-            </div>
+          <div className="mt-4 flex justify-end">
+            <ExecuteTransactionButton
+              type="button"
+              targetChainId={market.morphoBlue.chain.id}
+              onClick={handleSupply}
+              isLoading={isLoadingPermit2 || supplyPending}
+              disabled={inputError !== null || !supplyAmount || supplyAmount > availableBalance}
+              variant="primary"
+              className="min-w-32"
+            >
+              Supply
+            </ExecuteTransactionButton>
           </div>
         </div>
       )}

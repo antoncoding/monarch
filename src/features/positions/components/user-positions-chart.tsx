@@ -382,7 +382,7 @@ function ChartContent({
                       />
                       <span className="truncate text-secondary">{entry.name}</span>
                     </div>
-                    <span className="tabular-nums text-secondary ml-2">{isZero ? '—' : `${entry.percentage.toFixed(1)}%`}</span>
+                    <span className="tabular-nums text-secondary ml-2">{isZero ? '-' : `${entry.percentage.toFixed(1)}%`}</span>
                   </div>
                 );
               })}

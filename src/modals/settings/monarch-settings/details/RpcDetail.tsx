@@ -230,8 +230,8 @@ export function RpcDetail() {
                   placeholder="Enter custom RPC URL (leave empty to use default)"
                   value={inputValue}
                   onChange={(e) => handleInputChange(e.target.value)}
-                  className={`bg-hovered h-9 w-full truncate rounded p-2 pr-16 text-xs focus:border-primary focus:outline-none ${
-                    error ? 'border border-red-500 focus:border-red-500' : ''
+                  className={`bg-hovered h-9 w-full truncate rounded p-2 pr-16 text-xs outline-hidden ${
+                    error ? 'border border-red-500' : 'focus-visible:inset-shadow-field-focus'
                   }`}
                 />
                 <Button

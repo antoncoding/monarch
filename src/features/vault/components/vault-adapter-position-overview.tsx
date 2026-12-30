@@ -1,9 +1,6 @@
 'use client';
 
-import Link from 'next/link';
-import { ArrowRightIcon } from '@radix-ui/react-icons';
 import type { Address } from 'viem';
-import { Button } from '@/components/ui/button';
 import { TableContainerWithHeader } from '@/components/common/table-container-with-header';
 import { UserPositionsChart, UserPositionsChartSkeleton } from '@/features/positions/components/user-positions-chart';
 import { usePositionChartTransactions } from '@/hooks/usePositionChartTransactions';
@@ -59,24 +56,10 @@ function VaultMarketBreakdownTable({
   assetAddress,
   totalAssets,
 }: VaultMarketBreakdownTableProps) {
-  const actions = (
-    <Button
-      asChild
-      variant="ghost"
-      size="sm"
-      className="min-w-0 px-2 text-secondary no-underline hover:text-primary hover:no-underline"
-    >
-      <Link href={detailHref}>
-        Details
-        <ArrowRightIcon className="h-3.5 w-3.5" />
-      </Link>
-    </Button>
-  );
-
   return (
     <TableContainerWithHeader
       title="Market Breakdown"
-      actions={actions}
+      titleHref={detailHref}
     >
       <VaultMarketAllocationsTable
         marketAllocations={marketAllocations}

@@ -1,10 +1,9 @@
 'use client';
 
-import { useMemo, type ReactNode } from 'react';
+import { ExternalLinkIcon } from '@radix-ui/react-icons';
 import { Tooltip } from '@/components/ui/tooltip';
 import Link from 'next/link';
-import { AddressIdentity } from '@/components/shared/address-identity';
-import { TokenIcon } from '@/components/shared/token-icon';
+import { getExplorerURL } from '@/utils/external';
 import { TooltipContent } from '@/components/shared/tooltip-content';
 import type { MorphoVaultCurator } from '@/data-sources/morpho-api/vaults';
 import { getMonarchVaultHref } from '@/utils/vaults';
@@ -14,7 +13,7 @@ type VaultIdentityVariant = 'chip' | 'inline' | 'icon';
 
 type VaultIdentityProps = {
   address: `0x${string}`;
-  asset?: `0x${string}`;
+  asset: string;
   curator?: MorphoVaultCurator;
   chainId: number;
   vaultName?: string;
@@ -25,9 +24,6 @@ type VaultIdentityProps = {
   showTooltip?: boolean;
   iconSize?: number;
   className?: string;
-  tooltipDetail?: ReactNode;
-  tooltipSecondaryDetail?: ReactNode;
-  showAddressInTooltip?: boolean;
 };
 
 export function VaultIdentity({
@@ -43,47 +39,38 @@ export function VaultIdentity({
   showTooltip = true,
   iconSize = 20,
   className = '',
-  tooltipDetail,
-  tooltipSecondaryDetail,
-  showAddressInTooltip = true,
 }: VaultIdentityProps) {
-  const vaultHref = useMemo(() => getMonarchVaultHref(chainId, address), [address, chainId]);
-  const formattedAddress = `${address.slice(0, 6)}...${address.slice(-4)}`;
+  const formattedAddress = `${address.slice(0, 6)}…${address.slice(-4)}`;
   const displayName = vaultName ?? formattedAddress;
-  const iconAlt = `${displayName} logo`;
-
-  const renderIcon = (size: number) => {
-    return (
-      <VaultIcon
-        imageSrc={imageSrc}
-        asset={asset ? { address: asset, chainId } : undefined}
-        curator={curator}
-        width={size}
-        height={size}
-        alt={iconAlt}
-      />
-    );
-  };
+  const icon = (
+    <VaultIcon
+      address={address}
+      asset={asset}
+      chainId={chainId}
+      imageSrc={imageSrc}
+      curatorImage={curator?.image}
+      size={iconSize}
+      alt={variant === 'icon' ? displayName : ''}
+    />
+  );
 
   const baseContent = (() => {
     if (variant === 'icon') {
-      return <div className={`inline-flex items-center ${className}`}>{renderIcon(iconSize)}</div>;
+      return <div className={`inline-flex items-center ${className}`}>{icon}</div>;
     }
 
     if (variant === 'inline') {
       return (
         <div className={`inline-flex items-center gap-2 ${className}`}>
-          {renderIcon(iconSize)}
-          <div className="flex flex-col leading-tight font-zen">
-            <span className="text-sm text-primary">{displayName}</span>
-          </div>
+          {icon}
+          <span className="font-zen text-sm leading-tight text-primary">{displayName}</span>
         </div>
       );
     }
 
     return (
       <div className={`inline-flex items-center gap-2 rounded bg-hovered px-2 py-1 text-xs text-secondary ${className}`}>
-        {renderIcon(iconSize)}
+        {icon}
         <div className="flex flex-col leading-tight">
           <span className="text-primary">{displayName}</span>
           <span className="font-monospace text-[10px]">{formattedAddress}</span>
@@ -94,7 +81,8 @@ export function VaultIdentity({
 
   const interactiveContent = showLink ? (
     <Link
-      href={vaultHref}
+      href={getMonarchVaultHref(chainId, address)}
+      prefetch={false}
       className="no-underline"
       onClick={(e) => e.stopPropagation()}
     >
@@ -108,39 +96,30 @@ export function VaultIdentity({
     return interactiveContent;
   }
 
-  const defaultDetail = showAddressInTooltip ? (
-    <AddressIdentity
-      address={address}
-      chainId={chainId}
-      label="Vault"
-    />
-  ) : undefined;
-  const resolvedDetail = tooltipDetail ?? defaultDetail;
-  const resolvedSecondaryDetail = tooltipSecondaryDetail ?? description;
-
-  const tooltipTitle = (
-    <div className="flex items-center gap-2">
-      <span>{displayName}</span>
-      {asset && (
-        <TokenIcon
-          address={asset}
-          chainId={chainId}
-          width={18}
-          height={18}
-          disableTooltip
-        />
-      )}
-    </div>
+  const showName = variant === 'icon' && vaultName;
+  const curatorName = curator?.name.trim();
+  const showCurator = curatorName && !displayName.toLowerCase().includes(curatorName.toLowerCase());
+  const explorerLink = (
+    <a
+      href={getExplorerURL(address, chainId)}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={`View vault ${address} on block explorer`}
+      className="inline-flex items-center gap-1 rounded-sm font-monospace text-xs text-secondary no-underline hover:underline focus-visible:underline"
+      onClick={(event) => event.stopPropagation()}
+    >
+      {formattedAddress}
+      <ExternalLinkIcon className="size-3 shrink-0" />
+    </a>
   );
 
   return (
     <Tooltip
       content={
         <TooltipContent
-          icon={renderIcon(32)}
-          title={tooltipTitle}
-          detail={resolvedDetail}
-          secondaryDetail={resolvedSecondaryDetail}
+          title={showName ? vaultName : showCurator ? `Curated by ${curatorName}` : undefined}
+          detail={explorerLink}
+          secondaryDetail={description}
         />
       }
     >

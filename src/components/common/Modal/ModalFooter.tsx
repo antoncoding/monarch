@@ -1,4 +1,5 @@
 import type React from 'react';
+import { twMerge } from 'tailwind-merge';
 
 type ModalFooterProps = {
   children: React.ReactNode;
@@ -6,5 +7,9 @@ type ModalFooterProps = {
 };
 
 export function ModalFooter({ children, className = '' }: ModalFooterProps) {
-  return <div className={`flex items-center justify-end gap-2 px-6 pb-6 font-zen ${className}`}>{children}</div>;
+  return (
+    <div className={twMerge('modal-inset flex items-center justify-end gap-2 py-4 border-t border-border font-zen', className)}>
+      {children}
+    </div>
+  );
 }

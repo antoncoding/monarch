@@ -45,6 +45,7 @@ type MarketPreferencesState = {
 
   // Pagination
   entriesPerPage: number;
+  autoPageSize: boolean;
 
   // Display Settings
   includeUnknownTokens: boolean;
@@ -81,6 +82,7 @@ type MarketPreferencesActions = {
 
   // Pagination
   setEntriesPerPage: (count: number) => void;
+  setAutoPageSize: (enabled: boolean) => void;
 
   // Display Settings
   setIncludeUnknownTokens: (include: boolean) => void;
@@ -139,6 +141,7 @@ export const useMarketPreferences = create<MarketPreferencesStore>()(
       sortColumn: SortColumn.Supply,
       sortDirection: -1,
       entriesPerPage: 8,
+      autoPageSize: true,
       includeUnknownTokens: false,
       showUnknownOracle: false,
       showLockedMarkets: false,
@@ -158,6 +161,7 @@ export const useMarketPreferences = create<MarketPreferencesStore>()(
       setSortColumn: (column) => set({ sortColumn: column }),
       setSortDirection: (direction) => set({ sortDirection: direction }),
       setEntriesPerPage: (count) => set({ entriesPerPage: count }),
+      setAutoPageSize: (enabled) => set({ autoPageSize: enabled }),
       setIncludeUnknownTokens: (include) => set({ includeUnknownTokens: include }),
       setShowUnknownOracle: (show) => set({ showUnknownOracle: show }),
       setShowLockedMarkets: (show) => set({ showLockedMarkets: show }),
@@ -229,10 +233,24 @@ export const useMarketPreferences = create<MarketPreferencesStore>()(
     }),
     {
       name: 'monarch_store_marketPreferences',
-      version: 2,
+      version: 4,
       migrate: (persistedState: unknown, version: number) => {
         try {
           const state = persistedState as Record<string, unknown>;
+
+          if (version < 4) {
+            state.columnVisibility = {
+              ...DEFAULT_COLUMN_VISIBILITY,
+              ...(state.columnVisibility as Partial<ColumnVisibility>),
+              trustedBy: true,
+            };
+          }
+
+          if (version < 3) {
+            const size = state.entriesPerPage;
+            state.entriesPerPage = typeof size === 'number' && Number.isSafeInteger(size) && size > 0 ? size : 8;
+            state.autoPageSize = state.entriesPerPage === 8;
+          }
 
           if (version < 2) {
             // Migration: ensure customTagConfig is valid, remove 30d window

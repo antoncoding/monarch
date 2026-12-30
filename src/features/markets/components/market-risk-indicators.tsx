@@ -19,7 +19,7 @@ export function MarketRiskIndicators({ market, marketMetrics, isBatched = false,
   const resolvedMarketMetrics = marketMetrics ?? metricsMap.get(getMetricsKey(market.morphoBlue.chain.id, market.uniqueKey)) ?? null;
 
   return (
-    <div className="flex items-center justify-center gap-1">
+    <div className="flex items-center justify-center gap-px">
       <MarketAssetIndicator
         market={market}
         isBatched={isBatched}

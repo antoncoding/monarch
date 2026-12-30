@@ -105,8 +105,8 @@ export function PendingMarketCap({
                 onChange={handleChange}
                 disabled={disabled}
                 aria-label="Maximum allocation percentage"
-                className={`h-10 w-24 rounded border bg-background px-3 text-right focus:border-primary focus:outline-none ${
-                  error ? 'border-red-500 focus:border-red-500' : 'border-gray-200 dark:border-gray-700'
+                className={`h-10 w-24 rounded border bg-background px-3 text-right outline-hidden ${
+                  error ? 'border-red-500' : 'border-gray-200 dark:border-gray-700 focus-visible:border-ring dark:focus-visible:border-ring'
                 }`}
               />
               <span className="text-sm font-medium text-secondary">%</span>

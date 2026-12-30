@@ -3,102 +3,60 @@
 import Image from 'next/image';
 import { useState } from 'react';
 import { TokenIcon } from '@/components/shared/token-icon';
-import type { MorphoVaultCurator } from '@/data-sources/morpho-api/vaults';
+import { getVaultKey } from '@/constants/vaults/known_vaults';
+import logos from '@/constants/vaults/vault-logos.json';
+import { getTrustedVaultImageSrc } from '@/utils/vaults';
 
-type VaultIconProps = {
-  imageSrc?: string;
-  asset?: { address: string; chainId: number };
-  curator?: MorphoVaultCurator;
-  width?: number;
-  height?: number;
-  className?: string;
-  alt?: string;
-};
-
-const TRUSTED_VAULT_IMAGE_HOSTNAMES = new Set(['cdn.morpho.org']);
-
-function getTrustedVaultImageSrc(imageSrc?: string) {
-  if (!imageSrc) return undefined;
-
-  try {
-    const url = new URL(imageSrc);
-    if (url.protocol !== 'https:' || !TRUSTED_VAULT_IMAGE_HOSTNAMES.has(url.hostname)) {
-      return undefined;
-    }
-    return url.toString();
-  } catch {
-    return undefined;
-  }
+// Previously synced vault artwork, including vaults no longer listed on Morpho.
+// These are display fallbacks only. They never confer trust or identify a curator.
+const fallbackLogos = new Map<string, string>();
+for (const [url, keys] of Object.entries(logos)) {
+  for (const key of keys) fallbackLogos.set(key, url);
 }
 
-export function VaultIcon({ imageSrc, asset, curator, width = 24, height = 24, className = '', alt }: VaultIconProps) {
-  const [failedCuratorImage, setFailedCuratorImage] = useState<string | null>(null);
-  const altText = alt ?? 'Vault logo';
-  const trustedImageSrc = getTrustedVaultImageSrc(imageSrc);
-  const curatorImageSrc = getTrustedVaultImageSrc(curator?.image);
+type VaultIconProps = {
+  address: string;
+  asset: string;
+  chainId: number;
+  imageSrc?: string;
+  curatorImage?: string;
+  size: number;
+  alt: string;
+};
 
-  if (!trustedImageSrc && asset) {
-    const curatorSize = Math.round(Math.min(width, height) * 0.6);
+export function VaultIcon({ address, asset, chainId, imageSrc, curatorImage, size, alt }: VaultIconProps) {
+  const [failed, setFailed] = useState<string[]>([]);
+  const fallback = fallbackLogos.get(getVaultKey(address, chainId));
+  const src = [curatorImage, imageSrc, fallback].map(getTrustedVaultImageSrc).find((url) => url && !failed.includes(url));
 
+  if (!src) {
     return (
-      <div
-        className={`relative shrink-0 ${className}`}
-        style={{ width, height }}
+      <span
+        role={alt ? 'img' : undefined}
+        aria-label={alt || undefined}
+        className="inline-flex shrink-0"
+        style={{ width: size, height: size }}
       >
         <TokenIcon
-          address={asset.address}
-          chainId={asset.chainId}
-          width={width}
-          height={height}
+          address={asset}
+          chainId={chainId}
+          width={size}
+          height={size}
           disableTooltip
         />
-        {curator && curatorImageSrc && curatorImageSrc !== failedCuratorImage && (
-          <span
-            className="absolute -bottom-0.5 -right-0.5 rounded-full bg-surface ring-2 ring-surface"
-            title={`Curated by ${curator.name}`}
-          >
-            <Image
-              src={curatorImageSrc}
-              alt={`${curator.name} curator logo`}
-              width={curatorSize}
-              height={curatorSize}
-              className="rounded-full object-contain"
-              unoptimized
-              onError={() => setFailedCuratorImage(curatorImageSrc)}
-            />
-          </span>
-        )}
-      </div>
-    );
-  }
-
-  if (!trustedImageSrc) {
-    return (
-      <div
-        aria-label={altText}
-        className={`rounded-full bg-gray-300 dark:bg-gray-700 ${className}`}
-        role="img"
-        style={{ width, height }}
-      />
+      </span>
     );
   }
 
   return (
-    <div
-      className={`relative flex items-center justify-center overflow-hidden rounded-full bg-surface ${className}`}
-      style={{
-        width: `${width}px`,
-        height: `${height}px`,
-      }}
-    >
-      <Image
-        src={trustedImageSrc}
-        alt={altText}
-        width={width}
-        height={height}
-        className="object-contain"
-        unoptimized
-      />
-    </div>
+    <Image
+      src={src}
+      alt={alt}
+      width={size}
+      height={size}
+      className="shrink-0 rounded-full bg-surface object-contain"
+      unoptimized
+      onError={() => setFailed((urls) => [...urls, src])}
+    />
   );
 }

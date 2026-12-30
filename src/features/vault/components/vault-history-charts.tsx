@@ -54,7 +54,7 @@ type MetricSummaryItem = {
 };
 
 function formatCompactAmount(value: number, symbol?: string): string {
-  if (!Number.isFinite(value)) return '--';
+  if (!Number.isFinite(value)) return '-';
 
   const formatted = formatReadableTokenAmount(value, { precision: 2 });
 
@@ -62,13 +62,13 @@ function formatCompactAmount(value: number, symbol?: string): string {
 }
 
 function formatPercent(value: number): string {
-  if (!Number.isFinite(value)) return '--';
+  if (!Number.isFinite(value)) return '-';
 
   return formatRateAsPercentage(value, 2);
 }
 
 function formatSharePrice(value: number, symbol?: string): string {
-  if (!Number.isFinite(value)) return '--';
+  if (!Number.isFinite(value)) return '-';
 
   const formatted = value.toLocaleString('en-US', {
     maximumFractionDigits: Math.abs(value) >= 1 ? 6 : 8,
@@ -79,7 +79,7 @@ function formatSharePrice(value: number, symbol?: string): string {
 }
 
 function formatChangePercent(value: number | null): string {
-  if (value === null || !Number.isFinite(value)) return '--';
+  if (value === null || !Number.isFinite(value)) return '-';
 
   return `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`;
 }

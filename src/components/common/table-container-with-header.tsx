@@ -1,5 +1,28 @@
+import Link from 'next/link';
+import { ArrowTopRightIcon } from '@radix-ui/react-icons';
+import { cn } from '@/utils/components';
+
+function TableHeading({ title, href }: { title: string; href?: string }) {
+  return (
+    <h3 className="monarch-section-label leading-6">
+      {href ? (
+        <Link
+          href={href}
+          className="inline-flex items-center gap-1.5 rounded-md no-underline hover:text-primary hover:underline focus-visible:underline"
+        >
+          {title}
+          <ArrowTopRightIcon className="size-3.5" />
+        </Link>
+      ) : (
+        title
+      )}
+    </h3>
+  );
+}
+
 type TableContainerWithHeaderProps = {
   title: string;
+  titleHref?: string;
   actions?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
@@ -9,9 +32,8 @@ type TableContainerWithHeaderProps = {
  * Standard table container with header section.
  *
  * Provides consistent styling for tables with:
- * - Title on the left (uppercase, monospace font)
+ * - Title on the left, optionally linked
  * - Optional actions on the right (filters, refresh, settings, etc.)
- * - Separator border between header and content
  * - Responsive overflow handling
  *
  * @example
@@ -29,20 +51,24 @@ type TableContainerWithHeaderProps = {
  *   <Table>...</Table>
  * </TableContainerWithHeader>
  */
-export function TableContainerWithHeader({ title, actions, children, className = '' }: TableContainerWithHeaderProps) {
+export function TableContainerWithHeader({ title, titleHref, actions, children, className }: TableContainerWithHeaderProps) {
   return (
-    <div className={`rounded border border-border bg-surface font-zen shadow-sm ${className}`}>
-      <div className="flex items-center justify-between border-b border-gray-200 dark:border-gray-800 px-6 py-3">
-        <h3 className="font-monospace text-xs uppercase text-secondary">{title}</h3>
+    <div className={cn('rounded-lg border border-border bg-surface font-zen', className)}>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3 pb-1">
+        <TableHeading
+          title={title}
+          href={titleHref}
+        />
         {actions && <div className="flex items-center gap-2">{actions}</div>}
       </div>
-      <div className="overflow-x-auto pb-4">{children}</div>
+      <div className="overflow-x-auto rounded-b-lg">{children}</div>
     </div>
   );
 }
 
 type TableContainerWithDescriptionProps = {
   title: string;
+  titleHref?: string;
   description?: string;
   actions?: React.ReactNode;
   children: React.ReactNode;
@@ -53,9 +79,7 @@ type TableContainerWithDescriptionProps = {
  * Expanded table container variant with description support.
  *
  * Features:
- * - Larger title with primary color (not secondary)
  * - Description text below title
- * - More vertical padding in header
  * - Actions are vertically centered
  *
  * @example
@@ -69,21 +93,25 @@ type TableContainerWithDescriptionProps = {
  */
 export function TableContainerWithDescription({
   title,
+  titleHref,
   description,
   actions,
   children,
   className = '',
 }: TableContainerWithDescriptionProps) {
   return (
-    <div className={`rounded border border-border bg-surface font-zen shadow-sm ${className}`}>
-      <div className="flex items-center justify-between border-b border-gray-200 dark:border-gray-800 px-6 py-4">
+    <div className={`rounded-lg border border-border bg-surface font-zen ${className}`}>
+      <div className="flex items-center justify-between gap-2 px-4 pt-3 pb-1">
         <div className="flex-1">
-          <h3 className="mb-1 font-monospace text-xs uppercase text-secondary">{title}</h3>
-          {description && <p className="text-xs text-secondary">{description}</p>}
+          <TableHeading
+            title={title}
+            href={titleHref}
+          />
+          {description && <p className="mt-1 text-xs text-secondary">{description}</p>}
         </div>
         {actions && <div className="flex items-center gap-2 ml-4">{actions}</div>}
       </div>
-      <div className="overflow-x-auto">{children}</div>
+      <div className="overflow-x-auto rounded-b-lg">{children}</div>
     </div>
   );
 }

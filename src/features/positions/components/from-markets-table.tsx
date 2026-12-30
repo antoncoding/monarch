@@ -45,8 +45,8 @@ export function FromMarketsTable({ positions, selectedMarketUniqueKey, onSelectM
         </div>
       ) : (
         <>
-          <div className="overflow-x-auto">
-            <Table className="table-fixed rounded-sm font-zen text-sm">
+          <div className="overflow-x-auto rounded-lg border border-border">
+            <Table className="table-fixed font-zen text-[13px] tabular-nums">
               <colgroup>
                 <col className="w-auto" />
                 <col className="w-[150px]" />
@@ -77,12 +77,19 @@ export function FromMarketsTable({ positions, selectedMarketUniqueKey, onSelectM
                     <TableRow
                       key={position.market.uniqueKey}
                       onClick={() => onSelectMarket(position.market.uniqueKey)}
-                      className={`cursor-pointer border-b border-l-2 border-l-transparent border-gray-200 transition-colors hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800 ${
-                        isSelected ? 'bg-primary/5 border-l-primary' : ''
-                      }`}
+                      className={`cursor-pointer border-b border-border transition-colors motion-reduce:transition-none ${isSelected ? 'table-body-focused' : ''}`}
                     >
                       <TableCell className="px-4 py-2">
-                        <div className="flex items-center justify-start">
+                        <div className="flex items-center justify-start gap-2">
+                          <input
+                            type="radio"
+                            name="rebalance-source"
+                            checked={isSelected}
+                            aria-label={`Use ${position.market.collateralAsset.symbol} market as source`}
+                            onChange={() => onSelectMarket(position.market.uniqueKey)}
+                            onClick={(e) => e.stopPropagation()}
+                            className="size-3.5 shrink-0 accent-primary"
+                          />
                           <MarketIdentity
                             market={position.market}
                             chainId={position.market.morphoBlue.chain.id}

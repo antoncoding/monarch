@@ -18,8 +18,8 @@ const SelectTrigger = React.forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      'flex h-10 w-full items-center justify-between rounded bg-surface px-3 py-2 text-sm text-primary font-zen',
-      'border border-border outline-none focus:outline-none',
+      'flex h-10 w-full items-center justify-between rounded-md bg-surface px-3 py-2 text-sm text-primary font-zen',
+      'border border-border outline-hidden focus-visible:border-ring',
       'disabled:cursor-not-allowed disabled:opacity-50',
       '[&>span]:line-clamp-1',
       className,
@@ -70,9 +70,7 @@ const SelectContent = React.forwardRef<
     <SelectPrimitive.Content
       ref={ref}
       className={cn(
-        'relative z-50 max-h-96 min-w-[8rem] overflow-hidden rounded bg-surface text-primary shadow-md font-zen',
-        'border border-border',
-        'data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95',
+        'monarch-flyout relative z-[3600] max-h-96 min-w-32 overflow-hidden origin-[var(--radix-select-content-transform-origin)] rounded-lg bg-surface border border-border font-zen text-primary shadow-lg',
         position === 'popper' &&
           'data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1',
         className,
@@ -96,7 +94,7 @@ const SelectLabel = React.forwardRef<
   React.ElementRef<typeof SelectPrimitive.Label>,
   React.ComponentPropsWithoutRef<typeof SelectPrimitive.Label>
 >(({ className, ...props }, ref) => (
-  <SelectPrimitive.Label ref={ref} className={cn('py-1.5 pl-8 pr-2 text-sm font-semibold font-zen', className)} {...props} />
+  <SelectPrimitive.Label ref={ref} className={cn('monarch-section-label py-1.5 pl-8 pr-2', className)} {...props} />
 ));
 SelectLabel.displayName = SelectPrimitive.Label.displayName;
 
@@ -107,8 +105,8 @@ const SelectItem = React.forwardRef<
   <SelectPrimitive.Item
     ref={ref}
     className={cn(
-      'relative flex w-full cursor-pointer select-none items-center rounded-sm py-1.5 pl-8 pr-2 text-sm outline-none font-zen',
-      'focus:bg-hovered focus:text-primary',
+      'relative flex w-full cursor-pointer select-none items-center rounded-md py-1.5 pl-8 pr-2 text-sm outline-none font-zen',
+      'focus:bg-hovered focus:text-primary data-[state=checked]:bg-primary/15 transition-colors motion-reduce:transition-none',
       'data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
       className,
     )}

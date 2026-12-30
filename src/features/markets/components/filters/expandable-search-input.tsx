@@ -46,9 +46,9 @@ export function ExpandableSearchInput({ value, onChange, placeholder = 'Search..
   return (
     <div
       className={cn(
-        'bg-surface flex h-10 items-center gap-2 rounded-sm px-3 shadow-sm font-zen',
+        'bg-surface flex h-10 items-center gap-2 rounded-md px-3 shadow-sm font-zen',
         'transition-[width] duration-200 ease-out',
-        'focus-within:ring-1 focus-within:ring-primary/50',
+        'focus-within:inset-shadow-field-focus',
         shouldExpand ? 'w-[320px]' : 'w-[180px]',
       )}
     >
@@ -68,7 +68,8 @@ export function ExpandableSearchInput({ value, onChange, placeholder = 'Search..
         <button
           type="button"
           onClick={handleClear}
-          className="shrink-0 text-secondary transition-colors duration-150 hover:text-primary"
+          aria-label="Clear search"
+          className="monarch-quiet-action -m-1 shrink-0 p-1"
         >
           <Cross2Icon className="h-4 w-4" />
         </button>

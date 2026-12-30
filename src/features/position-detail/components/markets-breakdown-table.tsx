@@ -114,15 +114,15 @@ function MarketRow({
             detail={
               <div className="space-y-1">
                 <div>
-                  Deposits: <span className="font-inter">+</span>
+                  Deposits: <span className="font-zen">+</span>
                   {formatTokenAmount(totalDeposits)}
                 </div>
                 <div>
-                  Withdrawals: <span className="font-inter">-</span>
+                  Withdrawals: <span className="font-zen">-</span>
                   {formatTokenAmount(totalWithdraws)}
                 </div>
                 <div>
-                  Net: <span className="font-inter">{netFlow >= 0n ? '+' : '-'}</span>
+                  Net: <span className="font-zen">{netFlow >= 0n ? '+' : '-'}</span>
                   {formatTokenAmount(netAbs)}
                 </div>
               </div>
@@ -241,7 +241,7 @@ function MarketRow({
         ) : (
           <div className="flex items-center justify-end gap-1.5">
             <span>
-              <span className="font-inter">+</span>
+              <span className="font-zen">+</span>
               {formatReadable(Number(formatBalance(earned, loanDecimals)))}
             </span>
             <TokenIcon

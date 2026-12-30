@@ -63,7 +63,7 @@ function PercentInput({ value, onChange, placeholder = '0' }: { value: string; o
           }
         }}
         placeholder={placeholder}
-        className="font-inter h-8 w-16 px-2 text-center text-sm"
+        className="font-zen h-8 w-16 px-2 text-center text-sm"
       />
       <span className="ml-1 text-xs text-secondary">%</span>
     </div>

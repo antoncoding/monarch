@@ -5,7 +5,7 @@ import { useConnectRedirect } from '@/components/providers/ConnectRedirectProvid
 import { useWalletModal } from '@/components/providers/WalletModalProvider';
 import { AccountDropdown } from './AccountDropdown';
 
-function AccountConnect({ onConnectPath }: { onConnectPath?: string }) {
+function AccountConnect({ onConnectPath, compact = false }: { onConnectPath?: string; compact?: boolean }) {
   const { isConnected } = useConnection();
   const { setRedirectPath } = useConnectRedirect();
   const { openWalletModal } = useWalletModal();
@@ -22,7 +22,7 @@ function AccountConnect({ onConnectPath }: { onConnectPath?: string }) {
 
   return (
     <div
-      className="flex shrink-0 transition-all duration-300 ease-in-out hover:opacity-80"
+      className="flex shrink-0"
       {...(!mounted && {
         'aria-hidden': true,
         style: {
@@ -33,7 +33,7 @@ function AccountConnect({ onConnectPath }: { onConnectPath?: string }) {
       })}
     >
       {isConnected ? (
-        <div className="flex">
+        <div className="flex transition-opacity hover:opacity-80">
           <AccountDropdown />
         </div>
       ) : (
@@ -41,6 +41,7 @@ function AccountConnect({ onConnectPath }: { onConnectPath?: string }) {
           onClick={handleConnect}
           type="button"
           variant="primary"
+          className={compact ? 'h-8 px-3.5 py-1.5' : undefined}
         >
           Connect
         </Button>

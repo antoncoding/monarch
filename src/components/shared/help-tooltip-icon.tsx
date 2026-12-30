@@ -29,7 +29,7 @@ export function HelpTooltipIcon({
         type="button"
         aria-label={ariaLabel}
         className={cn(
-          'inline-flex h-6 w-6 items-center justify-center text-secondary transition-colors hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70',
+          'inline-flex h-6 w-6 items-center justify-center text-secondary transition-colors hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2',
           className,
         )}
       >

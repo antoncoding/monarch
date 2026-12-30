@@ -467,7 +467,7 @@ export function VaultInitializationModal() {
         mainIcon={<FiZap className="h-5 w-5" />}
         onClose={close}
       />
-      <ModalBody className="space-y-6 px-6 py-8">
+      <ModalBody className="gap-6">
         {currentStep === 'deploy' && (
           <DeployAdapterStep
             isDeploying={isDeploying}
@@ -498,7 +498,7 @@ export function VaultInitializationModal() {
           />
         )}
       </ModalBody>
-      <ModalFooter className="flex flex-col items-center gap-4 border-t border-divider/40 pt-6 px-8 pb-6">
+      <ModalFooter className="flex-col gap-4 py-6">
         <StepIndicator currentStep={currentStep} />
         <div className="flex items-center gap-3">{renderCta()}</div>
       </ModalFooter>

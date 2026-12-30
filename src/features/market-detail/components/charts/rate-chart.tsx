@@ -336,11 +336,11 @@ function RateChart({ marketId, chainId, market }: RateChartProps) {
           <div className="flex flex-wrap gap-x-8 gap-y-2">
             <div className="flex items-center gap-2">
               <span className="text-sm text-secondary">Supply {rateLabel}</span>
-              <span className="tabular-nums text-sm">{realizedSupplyRate == null ? '—' : formatPercentage(realizedSupplyRate)}</span>
+              <span className="tabular-nums text-sm">{realizedSupplyRate == null ? '-' : formatPercentage(realizedSupplyRate)}</span>
             </div>
             <div className="flex items-center gap-2">
               <span className="text-sm text-secondary">Borrow {rateLabel}</span>
-              <span className="tabular-nums text-sm">{realizedBorrowRate == null ? '—' : formatPercentage(realizedBorrowRate)}</span>
+              <span className="tabular-nums text-sm">{realizedBorrowRate == null ? '-' : formatPercentage(realizedBorrowRate)}</span>
             </div>
           </div>
         )}

@@ -10,7 +10,6 @@ import { TbArrowAutofitWidth } from 'react-icons/tb';
 import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
 import { TooltipContent } from '@/components/shared/tooltip-content';
-import { MarketFilter } from '@/features/positions/components/markets-filter-compact';
 import { useModal } from '@/hooks/useModal';
 import type { MarketRefreshState, MarketUpdate } from '@/hooks/useFilteredMarkets';
 import { useResolvedTimeZone } from '@/hooks/useResolvedTimeZone';
@@ -117,8 +116,6 @@ export function MarketsTableActions({ onRefresh, refreshState, isTableLoading, i
         </span>
       </Tooltip>
 
-      <MarketFilter />
-
       {!isMobile && (
         <Tooltip
           content={
@@ -134,7 +131,7 @@ export function MarketsTableActions({ onRefresh, refreshState, isTableLoading, i
           }
         >
           <Button
-            aria-label="Toggle table view mode"
+            aria-label="Toggle table width"
             variant="ghost"
             size="sm"
             className="text-secondary min-w-0 px-2"
@@ -162,7 +159,7 @@ export function MarketsTableActions({ onRefresh, refreshState, isTableLoading, i
           variant="ghost"
           size="sm"
           className="text-secondary min-w-0 px-2"
-          onClick={() => openModal('marketSettings', {})}
+          onClick={() => openModal('marketSettings', { allowAuto: true })}
         >
           <GearIcon className="h-3 w-3" />
         </Button>

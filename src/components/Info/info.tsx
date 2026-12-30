@@ -63,9 +63,9 @@ export function Info({ description, level, title }: { description: string; level
     <div className={`flex max-w-full items-start gap-2 rounded border border-current/20 ${levelToCellColor(level)} p-3`}>
       {levelToIcon(level)}
       <div className="min-w-0 flex-1">
-        {title && <h2 className="font-bold">{title}</h2>}
+        {title && <h2 className="font-normal">{title}</h2>}
         <p
-          className="text-sm leading-tight hyphens-auto"
+          className="text-pretty text-sm leading-5"
           style={{ wordBreak: 'break-word', overflowWrap: 'anywhere' }}
         >
           {description}

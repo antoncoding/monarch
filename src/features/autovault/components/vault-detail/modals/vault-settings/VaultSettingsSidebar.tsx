@@ -41,7 +41,7 @@ function CategoryButton({
       aria-current={isSelected ? 'page' : undefined}
     >
       <Icon className="h-4 w-4 shrink-0" />
-      {!collapsed && <span className="font-monospace text-[11px] uppercase tracking-wide">{cat.label}</span>}
+      {!collapsed && <span className="font-zen text-[11px] uppercase tracking-wide">{cat.label}</span>}
     </button>
   );
 }

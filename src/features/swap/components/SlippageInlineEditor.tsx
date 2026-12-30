@@ -106,7 +106,7 @@ export function SlippageInlineEditor({
               handleCancel();
             }
           }}
-          className="h-6 w-14 rounded-sm bg-surface px-1.5 text-right text-[11px] tabular-nums focus:border-primary focus:outline-none"
+          className="h-6 w-14 rounded-sm bg-surface px-1.5 text-right text-[11px] tabular-nums focus-visible:inset-shadow-field-focus outline-hidden"
           aria-label="Slippage percentage"
           disabled={disabled}
         />

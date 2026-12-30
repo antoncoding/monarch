@@ -12,7 +12,7 @@ type SettingsHeaderProps = {
 
 export function SettingsHeader({ actions, title, showBack, onBack, onClose }: SettingsHeaderProps) {
   return (
-    <div className="flex h-14 items-center justify-between border-b border-border px-6">
+    <div className="modal-inset flex h-14 items-center justify-between border-b border-border">
       <div className="flex items-center gap-3">
         {showBack && (
           <button
@@ -31,7 +31,7 @@ export function SettingsHeader({ actions, title, showBack, onBack, onClose }: Se
         <button
           type="button"
           onClick={onClose}
-          className="flex h-8 w-8 items-center justify-center rounded-full text-secondary transition-colors hover:bg-surface hover:text-primary"
+          className="-mr-2 flex h-8 w-8 items-center justify-center rounded-full text-secondary transition-colors hover:bg-surface hover:text-primary"
           aria-label="Close settings"
         >
           <Cross2Icon className="h-4 w-4" />

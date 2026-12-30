@@ -41,7 +41,7 @@ export function VaultAnalyticsPeriodControl({ value, onChange }: VaultAnalyticsP
       <div
         role="group"
         aria-label="Vault history period"
-        className="flex items-center gap-1 rounded bg-surface p-1 shadow-sm ring-1 ring-border"
+        className="flex items-center gap-1 rounded bg-surface p-1 shadow-sm ring-1 ring-border dark:ring-0"
       >
         {PERIOD_OPTIONS.map((option) => {
           const isSelected = option.value === value;

@@ -22,12 +22,13 @@ export function HTSortable({ label, sortColumn, titleOnclick, sortDirection, tar
   return (
     <TableHead
       className={`px-2 py-1 ${sortingCurrent ? 'text-primary' : ''}`}
+      aria-sort={showDirection && sortingCurrent ? (sortDirection === 1 ? 'ascending' : 'descending') : undefined}
       onClick={() => titleOnclick(targetColumn)}
       style={{ padding: '0.5rem' }}
     >
       <div className="flex items-center justify-center gap-1 font-normal hover:cursor-pointer whitespace-nowrap">
         <div>{label}</div>
-        {showDirection && (sortingCurrent ? sortDirection === 1 ? <ArrowDownIcon /> : <ArrowUpIcon /> : null)}
+        {showDirection && (sortingCurrent ? sortDirection === 1 ? <ArrowUpIcon /> : <ArrowDownIcon /> : null)}
       </div>
     </TableHead>
   );
@@ -35,7 +36,7 @@ export function HTSortable({ label, sortColumn, titleOnclick, sortDirection, tar
 
 export function TDAsset({ asset, chainId, symbol, dataLabel }: { asset: string; chainId: number; symbol: string; dataLabel?: string }) {
   const showFullTokenSymbols = useAppSettings((state) => state.showFullTokenSymbols);
-  const displayedSymbol = showFullTokenSymbols || symbol.length <= 5 ? symbol : `${symbol.slice(0, 5)}...`;
+  const displayedSymbol = showFullTokenSymbols || symbol.length <= 8 ? symbol : `${symbol.slice(0, 7)}…`;
 
   return (
     <TableCell
@@ -53,6 +54,7 @@ export function TDAsset({ asset, chainId, symbol, dataLabel }: { asset: string; 
           renderTrigger={(icon) => (
             <a
               className="group flex items-center gap-1 no-underline hover:underline"
+              title={symbol}
               href={getAssetURL(asset, chainId)}
               target="_blank"
               onClick={(e) => e.stopPropagation()}
@@ -75,7 +77,7 @@ export function MarketUsdValue({ assets, usd, isEstimated }: { assets: string; u
   // Indexed rows use zero until a price arrives. Only a zero token balance
   // establishes zero dollars without a quote.
   if (assets === '0') return '$0.00';
-  if (usd == null || !Number.isFinite(usd) || usd <= 0) return '—';
+  if (usd == null || !Number.isFinite(usd) || usd <= 0) return '-';
   return (
     <EstimatedValueTooltip
       isEstimated={isEstimated}
@@ -107,7 +109,7 @@ export function TDTotalSupplyOrBorrow({
     <TableCell
       data-label={dataLabel}
       className="z-50"
-      style={{ minWidth: '120px' }}
+      style={{ minWidth: '100px' }}
     >
       <p className="z-50">
         <span className={valueClassName}>

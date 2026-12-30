@@ -3,7 +3,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { Chain } from 'viem';
 
 import Header from '@/components/layout/header/Header';
-import { Breadcrumbs } from '@/components/shared/breadcrumbs';
 import { parseMarketFilterUrlState } from '@/features/markets/market-filter-url-state';
 import { useFilteredMarkets } from '@/hooks/useFilteredMarkets';
 import { useTokensQuery } from '@/hooks/queries/useTokensQuery';
@@ -22,14 +21,16 @@ export default function Markets() {
   const toast = useStyledToast();
   const appliedUrlSignatureRef = useRef<string | null>(null);
   const [currentSearchParams, setCurrentSearchParams] = useState('');
-  const { tableViewMode, includeUnknownTokens, showKnownTroubledMarkets } = useMarketPreferences();
-  const { currentPage, setCurrentPage, resetPage } = usePagination();
+  const { tableViewMode, includeUnknownTokens, showKnownTroubledMarkets, autoPageSize } = useMarketPreferences();
+  const { pageRef, currentPage: requestedPage, pageSize, measuring, setCurrentPage, resetPage } = usePagination();
 
   // Keep the markets pipeline owned by the page. The table receives data as
   // props so it cannot accidentally duplicate fetch/filter/rate-enrichment work.
   const {
     markets,
+    currentPage,
     rawMarkets,
+    assetCandidates,
     marketDataNotices,
     rateEnrichmentPendingChainIds,
     rateEnrichmentLoading,
@@ -37,7 +38,7 @@ export default function Markets() {
     refreshState,
     marketUpdate,
     refetch,
-  } = useFilteredMarkets({ currentPage });
+  } = useFilteredMarkets({ currentPage: requestedPage, pageSize: measuring ? null : pageSize });
 
   const filters = useMarketsFilters();
   const persistedFilters = useMarketFilterPreferences();
@@ -175,7 +176,11 @@ export default function Markets() {
   // Add keyboard shortcut for search
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key === 'f') {
+      if (event.target instanceof Element && event.target.closest('input, textarea, [contenteditable=true], [role=dialog]')) return;
+      if (
+        ((event.ctrlKey || event.metaKey) && event.key === 'f') ||
+        (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey)
+      ) {
         event.preventDefault();
         const searchInput = document.getElementById('market-search-input');
         if (searchInput) {
@@ -201,53 +206,33 @@ export default function Markets() {
     }
   }, [refetch, toast]);
 
-  const handleClearAll = useCallback(() => {
-    persistedFilters.reset();
-    filters.resetFilters();
-  }, [filters, persistedFilters]);
-
   return (
-    <>
-      <div className="flex w-full flex-col justify-between font-zen">
-        <Header />
-      </div>
-      <div className="container">
-        <div className="mt-6 min-h-10 flex items-center">
-          <Breadcrumbs
-            items={[
-              { label: 'Market', href: '/markets' },
-              { label: 'All Markets', isCurrent: true },
-            ]}
-          />
-        </div>
-
-        <div className="pt-2">
-          <CompactFilterBar
-            searchQuery={filters.searchQuery}
-            onSearch={filters.setSearchQuery}
-            selectedNetwork={persistedFilters.selectedNetwork}
-            setSelectedNetwork={persistedFilters.setSelectedNetwork}
-            selectedLoanAssets={persistedFilters.selectedLoanAssets}
-            setSelectedLoanAssets={persistedFilters.setSelectedLoanAssets}
-            loanAssetItems={uniqueLoanAssets}
-            selectedCollaterals={persistedFilters.selectedCollaterals}
-            setSelectedCollaterals={persistedFilters.setSelectedCollaterals}
-            collateralItems={uniqueCollaterals}
-            selectedOracles={filters.selectedOracles}
-            setSelectedOracles={filters.setSelectedOracles}
-            selectedDiscoveryCategories={persistedFilters.discoveryCategories}
-            loading={loading}
-            onClearAll={handleClearAll}
-          />
+    <div
+      ref={pageRef}
+      className="markets-page flex flex-col"
+      data-auto-rows={autoPageSize}
+    >
+      <Header />
+      <div className="container py-6">
+        <CompactFilterBar
+          assetCandidates={assetCandidates}
+          resultCount={markets.length}
+          loanAssetItems={uniqueLoanAssets}
+          collateralItems={uniqueCollaterals}
+          loading={loading}
+        />
+        <div className="market-notices flow-root">
           <MarketFilterDependencyBanner notices={marketDataNotices} />
         </div>
       </div>
 
       {/* Table Section - force full width while loading, preserve expanded/compact behavior after load */}
-      <div className={shouldUseFullWidthTableLayout ? 'container mt-2' : 'mt-2'}>
+      <div className={shouldUseFullWidthTableLayout ? '@container container' : '@container'}>
         <div className={shouldUseFullWidthTableLayout ? 'w-full' : 'flex justify-center'}>
           <MarketsTable
             currentPage={currentPage}
+            entriesPerPage={pageSize}
+            measuring={measuring}
             setCurrentPage={setCurrentPage}
             markets={markets}
             rawMarkets={rawMarkets}
@@ -256,13 +241,13 @@ export default function Markets() {
             marketUpdate={marketUpdate}
             rateEnrichmentPendingChainIds={rateEnrichmentPendingChainIds}
             rateEnrichmentLoading={rateEnrichmentLoading}
-            className={shouldUseFullWidthTableLayout ? 'w-full' : 'w-fit'}
+            className={shouldUseFullWidthTableLayout ? 'w-full' : 'w-fit max-w-full'}
             tableClassName={shouldUseFullWidthTableLayout ? 'w-full min-w-full' : 'w-fit'}
             onRefresh={handleRefresh}
             isMobile={isMobile}
           />
         </div>
       </div>
-    </>
+    </div>
   );
 }

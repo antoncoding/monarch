@@ -122,7 +122,7 @@ It explicitly rejects the PRODUCT.md anti-references: a simple retail dashboard,
 The palette is restrained technical neutral: warm light canvas, dark carbon canvas, white or near-black surfaces, gray secondary text, and Monarch Orange as the single high-chroma signal.
 
 ### Primary
-- **Monarch Orange:** The only brand/action accent. Use it for primary buttons, current selections, active tab underlines, checked controls, focus rings, and sparse grid activation. Its strength comes from restraint.
+- **Monarch Orange:** The only brand/action accent. Use it for primary buttons, current selections, active tab underlines, checked controls, and sparse grid activation. Its strength comes from restraint.
 
 ### Neutral
 - **Light Canvas:** The app background in light mode. It is slightly tinted and softer than pure white, which keeps dense tables from feeling sterile.
@@ -169,6 +169,8 @@ The palette is restrained technical neutral: warm light canvas, dark carbon canv
 
 **The Mono Marker Rule.** Victor Mono is a signal for technical metadata and brackets, not a replacement body font.
 
+**Missing values.** Use a single short hyphen (`-`) wherever a dash stands for unavailable data, including metric cards, tables, charts, tooltips and dialogs. Preserve numeric zero values and loading indicators.
+
 ## 4. Elevation
 
 Monarch is flat at rest and layered through surface color, border, and compact spacing. Shadows exist, but they are quiet and mostly tied to controls, overlays, popovers, tooltips, cards, and hover states. In dark mode, ordinary shadows are intentionally suppressed and replaced with subtle white borders.
@@ -195,7 +197,7 @@ Buttons are compact, low-radius, and familiar. They should never look like marke
 - **Primary:** Monarch Orange background, light foreground, 40px height by default, 48px for large CTAs.
 - **Default:** Surface background, primary text, subtle shadow, and brightness shift on hover.
 - **Ghost:** Transparent by default, with a faint surface hover for icon and utility actions.
-- **Hover / Focus:** 200ms transition, subtle brightness and shadow. Active state may scale to 0.98 for tactile confirmation.
+- **Hover / Focus:** Use a subtle brightness change on hover and a visible neutral outline for keyboard focus. Active state may scale to 0.98 for tactile confirmation.
 - **Disabled / Loading:** Disabled controls lose opacity and pointer events. Loading buttons keep the same footprint and add the existing spinner.
 
 ### Chips
@@ -222,7 +224,7 @@ Cards are working surfaces, not decorative marketing panels.
 Inputs are compact product controls with a filled or bordered surface.
 
 - **Style:** 40px height, 2px radius for compact filters, 6px radius for standard inputs, 12px horizontal padding.
-- **Focus:** Ring or border shifts to Monarch Orange at low opacity.
+- **Focus:** Use a thin neutral underline on filled fields. On bordered fields, darken or lighten the existing border with the theme's neutral focus color. Keep focus indicators inside the field, including when search opens automatically.
 - **Error / Disabled:** Error uses red semantic color. Disabled states reduce opacity and retain layout.
 - **Search:** Compact search inputs should keep the existing icon, clear action, and no extra explanation.
 
@@ -239,7 +241,8 @@ Navigation is a fixed top product bar with simple text links, dashed dividers, a
 
 Tables are the core product affordance and should stay dense, scannable, and structurally predictable.
 
-- **Header:** Surface background, small muted labels, generous column padding.
+- **Table title:** Place one 12px uppercase secondary label inside the card, with filters and settings on the right. Use `TableContainerWithHeader` for standard tables.
+- **Column headers:** Surface background, small muted labels, generous column padding.
 - **Rows:** Surface background with hover layer. Existing table row hover and focused indicators are allowed as table-specific orientation signals.
 - **Density:** Prefer compact controls and stable column widths over spacious card layouts.
 - **Pagination / Settings:** Reuse existing compact surface controls and settings modal patterns.
@@ -265,7 +268,7 @@ The landing page uses grid texture as a signature system element.
 
 ### Do:
 - **Do** preserve the current component library first: `button`, `card`, `input`, `table`, `dropdown-menu`, `select`, `tabs`, `modal`, and filter components are the default vocabulary.
-- **Do** keep Monarch Orange sparse and meaningful: primary actions, active states, focus, checked state, and grid activation.
+- **Do** reserve Monarch Orange for primary actions, active states, checked controls, and grid activation.
 - **Do** keep product surfaces dense, neutral, and table-first for expert workflows.
 - **Do** use low-radius controls, subtle borders, faint grid texture, and quiet shadows exactly because they make the interface feel precise.
 - **Do** make risk, oracle, liquidity, collateral, and rate context visible without turning it into sales copy.

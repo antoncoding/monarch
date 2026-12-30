@@ -34,12 +34,12 @@ export function API3FeedTooltip({ feed, chainId, feedFreshness }: API3FeedToolti
             />
           </div>
         )}
-        <div className="font-zen font-bold">API3 Data Feed</div>
+        <div className="monarch-section-label">API3 Data Feed</div>
       </div>
 
       {/* Feed pair name */}
       <div className="flex items-center gap-2">
-        <div className="font-zen text-base font-semibold text-gray-800 dark:text-gray-200">
+        <div className="font-zen text-base font-normal text-gray-800 dark:text-gray-200">
           {baseAsset} / {quoteAsset}
         </div>
       </div>
@@ -57,13 +57,13 @@ export function API3FeedTooltip({ feed, chainId, feedFreshness }: API3FeedToolti
 
       {/* External Links */}
       <div className="border-t border-gray-200/30 pt-3 dark:border-gray-600/20">
-        <div className="mb-2 font-zen text-sm font-medium text-gray-700 dark:text-gray-300">View on:</div>
+        <div className="monarch-section-label mb-2">View on</div>
         <div className="flex items-center gap-2">
           <Link
             href={getExplorerURL(feed.address as Address, chainId)}
             target="_blank"
             rel="noopener noreferrer"
-            className="bg-hovered flex items-center gap-1 rounded-sm px-3 py-2 text-xs font-medium text-primary no-underline transition-all duration-200 hover:bg-opacity-80"
+            className="bg-hovered flex items-center gap-1 rounded-sm px-3 py-2 text-xs font-normal text-primary no-underline transition-all duration-200 hover:bg-opacity-80"
           >
             <Image
               src={etherscanLogo}

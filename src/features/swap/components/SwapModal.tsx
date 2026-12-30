@@ -40,7 +40,7 @@ export function SwapModal({ isOpen, onClose, defaultTargetToken }: SwapModalProp
   const [slippage, setSlippage] = useState<number>(DEFAULT_SLIPPAGE_PERCENT);
   const [isRateInverted, setIsRateInverted] = useState(false);
   const amountInputClassName =
-    'h-10 w-full rounded bg-hovered px-3 pr-44 text-lg font-medium tabular-nums focus:border-primary focus:outline-none';
+    'h-10 w-full rounded bg-hovered px-3 pr-44 text-lg font-medium tabular-nums focus-visible:inset-shadow-field-focus outline-hidden';
 
   // Fetch user balances from Velora-supported chains
   const {
@@ -297,7 +297,7 @@ export function SwapModal({ isOpen, onClose, defaultTargetToken }: SwapModalProp
         title="Swap"
         description={targetToken ? `Swap to ${targetToken.symbol} via Velora` : 'Swap tokens via Velora'}
         mainIcon={
-          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary">V</div>
+          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/15 text-xs font-normal text-primary">V</div>
         }
       />
 

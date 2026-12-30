@@ -11,7 +11,7 @@ export function ThemedToastContainer() {
     <ToastContainer
       position="bottom-right"
       theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
-      toastStyle={{ borderRadius: '3px', fontSize: '16px' }}
+      toastStyle={{ borderRadius: 'var(--radius-lg)', fontSize: '16px' }}
     />
   );
 }

@@ -95,7 +95,7 @@ export function AssetSelection() {
           <div className="mx-auto mb-4 h-16 w-16 rounded-full bg-gray-100 dark:bg-gray-800 flex items-center justify-center">
             <span className="text-2xl">💰</span>
           </div>
-          <h3 className="text-lg font-semibold mb-2">No Assets Found</h3>
+          <h3 className="text-lg font-normal mb-2">No Assets Found</h3>
           <p className="text-secondary max-w-sm mx-auto mb-4">You need to have some assets in your wallet to supply</p>
           <Link href="/markets">
             <Button variant="primary">View Markets</Button>

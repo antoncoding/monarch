@@ -16,6 +16,7 @@ export const allVaultsQuery = `
         }
         state {
           totalAssets
+          curators { image }
           allocation { market { marketId } }
         }
         asset {

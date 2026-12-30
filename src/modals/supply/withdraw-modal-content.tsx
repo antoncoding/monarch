@@ -1,11 +1,12 @@
 // Import the necessary hooks
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDownIcon } from '@radix-ui/react-icons';
-import { type Address, encodeFunctionData, getAddress, isAddress } from 'viem';
+import { type Address, encodeFunctionData, getAddress, isAddress, zeroAddress } from 'viem';
 import { useConnection, useSwitchChain } from 'wagmi';
 import morphoAbi from '@/abis/morpho';
 import { publicAllocatorAbi } from '@/abis/public-allocator';
 import Input from '@/components/Input/Input';
+import { ExecuteTransactionButton } from '@/components/ui/ExecuteTransactionButton';
 import { useStyledToast } from '@/hooks/useStyledToast';
 import { useTransactionWithToast } from '@/hooks/useTransactionWithToast';
 import { useTransactionTracking } from '@/hooks/useTransactionTracking';
@@ -15,7 +16,6 @@ import { PUBLIC_ALLOCATOR_ADDRESSES } from '@/constants/public-allocator';
 import type { SupportedNetworks } from '@/utils/networks';
 import type { Market, MarketPosition } from '@/utils/types';
 import type { LiquiditySourcingResult } from '@/hooks/useMarketLiquiditySourcing';
-import { ExecuteTransactionButton } from '@/components/ui/ExecuteTransactionButton';
 import { TokenIcon } from '@/components/shared/token-icon';
 
 export type WithdrawStepType = 'sourcing' | 'withdrawing';
@@ -74,14 +74,7 @@ export function WithdrawModalContent({
     return getAddress(normalizedRecipientInput);
   }, [account, normalizedRecipientInput]);
 
-  const recipientNotice = useMemo(() => {
-    if (!showRecipientInput || normalizedRecipientInput.length === 0) return null;
-    if (!isAddress(normalizedRecipientInput)) {
-      return 'Invalid address. Withdrawal will default to your connected wallet.';
-    }
-    return null;
-  }, [normalizedRecipientInput, showRecipientInput]);
-
+  const invalidRecipient = !!normalizedRecipientInput && (!isAddress(normalizedRecipientInput) || normalizedRecipientInput === zeroAddress);
   // Prefer the market prop (which has fresh state) over position.market
   const activeMarket = market ?? position?.market;
 
@@ -299,8 +292,13 @@ export function WithdrawModalContent({
     return liquiditySourcing.computeReallocation(extraNeeded);
   }, [needsSourcing, liquiditySourcing, withdrawAmount, marketLiquidity]);
 
+  const sourcing = needsSourcing && reallocationPlan && (
+    <p className="mt-1 text-right text-xs text-blue-500">
+      ⚡ Will source extra liquidity from {reallocationPlan.vaultName}
+      {reallocationPlan.fee > 0n && <span className="ml-1 opacity-70">(fee: {formatBalance(reallocationPlan.fee, 18)} ETH)</span>}
+    </p>
+  );
   const isLoading = isSourceConfirming || isWithdrawConfirming;
-  const amountInputClassName = 'h-10 rounded bg-surface px-3 py-2 text-base font-medium tabular-nums';
 
   if (!activeMarket) {
     return (
@@ -312,16 +310,11 @@ export function WithdrawModalContent({
 
   return (
     <div className="flex flex-col">
-      <div className="mt-5 space-y-3">
-        <div className="mb-3 flex items-center justify-between gap-3 px-1">
-          <p className="font-monospace text-xs uppercase tracking-[0.14em] text-secondary">Withdraw</p>
-        </div>
-
-        <div className="rounded border border-white/10 bg-hovered px-3 py-2.5">
-          <p className="mb-1 font-monospace text-[11px] uppercase tracking-[0.12em] text-secondary">
-            Withdraw {activeMarket.loanAsset.symbol}
-          </p>
+      <div className="space-y-3">
+        <div className="rounded-lg border border-border bg-hovered px-3 py-2.5">
+          <p className="mb-1 text-xs font-medium text-secondary">Amount</p>
           <Input
+            ariaLabel="Withdrawal amount"
             decimals={activeMarket.loanAsset.decimals}
             max={effectiveMax}
             setValue={handleWithdrawAmountChange}
@@ -329,7 +322,8 @@ export function WithdrawModalContent({
             exceedMaxErrMessage={extraLiquidity > 0n ? 'Exceeds available liquidity (incl. PA)' : 'Insufficient Liquidity'}
             error={inputError}
             value={withdrawAmount}
-            inputClassName={amountInputClassName}
+            embedded
+            inputClassName="h-12 text-xl"
             endAdornment={
               <TokenIcon
                 address={activeMarket.loanAsset.address}
@@ -344,22 +338,24 @@ export function WithdrawModalContent({
             Available: {formatReadable(formatBalance(effectiveMax, activeMarket.loanAsset.decimals))} {activeMarket.loanAsset.symbol}
           </p>
 
-          {needsSourcing && reallocationPlan && (
-            <p className="mt-1 text-right text-xs text-blue-500">
-              ⚡ Will source extra liquidity from {reallocationPlan.vaultName}
-              {reallocationPlan.fee > 0n && <span className="ml-1 opacity-70">(fee: {formatBalance(reallocationPlan.fee, 18)} ETH)</span>}
-            </p>
-          )}
+          {sourcing}
         </div>
 
-        <div className="rounded border border-white/10 bg-hovered px-3 py-2.5">
+        <div className="rounded-lg border border-border bg-hovered px-3 py-2.5">
           <button
             type="button"
             onClick={() => setShowRecipientInput((current) => !current)}
             className="flex w-full items-center justify-between text-left"
             aria-expanded={showRecipientInput}
           >
-            <span className="font-monospace text-[11px] uppercase tracking-[0.12em] text-secondary">Recipient</span>
+            <span className="text-xs font-medium text-secondary">Recipient</span>
+            <span className="ml-auto mr-2 truncate text-xs">
+              {invalidRecipient
+                ? 'Check address'
+                : normalizedRecipientInput
+                  ? `${normalizedRecipientInput.slice(0, 6)}…${normalizedRecipientInput.slice(-4)}`
+                  : 'My wallet'}
+            </span>
             <ChevronDownIcon className={`h-4 w-4 text-secondary transition-transform ${showRecipientInput ? 'rotate-180' : ''}`} />
           </button>
 
@@ -370,28 +366,35 @@ export function WithdrawModalContent({
                 inputMode="text"
                 value={recipientInput}
                 onChange={(event) => setRecipientInput(event.target.value)}
-                placeholder="0x..."
-                className="h-10 w-full rounded border border-transparent bg-hovered px-3 py-2 font-zen text-sm focus:border-transparent focus:outline-none"
+                aria-label="Withdrawal recipient"
+                aria-invalid={invalidRecipient}
+                placeholder="0x…"
+                className="h-10 w-full rounded border border-border bg-surface px-3 py-2 text-sm outline-hidden focus-visible:border-ring"
               />
-              {recipientNotice && <p className="mt-1 text-xs text-secondary">{recipientNotice}</p>}
+              {invalidRecipient && (
+                <p
+                  role="alert"
+                  className="mt-1 text-xs text-red-600 dark:text-red-400"
+                >
+                  Enter a valid address or clear the field to use your wallet.
+                </p>
+              )}
             </div>
           )}
         </div>
       </div>
-
-      <div className="mt-4">
-        <div className="flex justify-end">
-          <ExecuteTransactionButton
-            targetChainId={activeMarket.morphoBlue.chain.id}
-            onClick={handleWithdrawClick}
-            isLoading={isLoading}
-            disabled={!withdrawAmount || !!inputError}
-            variant="primary"
-            className="min-w-32"
-          >
-            Withdraw
-          </ExecuteTransactionButton>
-        </div>
+      <div className="mt-4 flex justify-end">
+        <ExecuteTransactionButton
+          type="button"
+          targetChainId={activeMarket.morphoBlue.chain.id}
+          onClick={handleWithdrawClick}
+          isLoading={isLoading}
+          disabled={!withdrawAmount || withdrawAmount > effectiveMax || !!inputError || invalidRecipient}
+          variant="primary"
+          className="min-w-32"
+        >
+          Withdraw
+        </ExecuteTransactionButton>
       </div>
     </div>
   );

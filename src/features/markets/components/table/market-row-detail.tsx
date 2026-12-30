@@ -1,3 +1,5 @@
+import Link from 'next/link';
+import { ArrowTopRightIcon } from '@radix-ui/react-icons';
 import { Info } from '@/components/Info/info';
 import { MarketUsdValue } from './market-table-utils';
 import { OracleTypeInfo } from '@/features/markets/components/oracle';
@@ -45,74 +47,69 @@ export function ExpandedMarketDetail({ market, marketMetrics }: ExpandedMarketDe
   const marketCreatedDisplay = getMarketCreatedDisplay(marketMetrics?.marketCreatedAt, timeZone);
 
   return (
-    <div className="flex w-full flex-col gap-4 lg:flex-row lg:gap-6">
-      <div className="lg:w-1/3">
-        <div className="mb-1 flex items-start justify-between text-base">
-          <p className="mb-2 font-zen">Oracle Info</p>
-        </div>
-
-        {/* contains: Oracle Info:    Standard (Custom...etc) */}
+    <div className="grid gap-4 font-zen text-[13px] font-normal leading-5 lg:grid-cols-3 lg:gap-0 lg:divide-x lg:divide-border">
+      <section className="min-w-0 lg:pr-5 [&_a]:w-auto">
+        <h3 className="monarch-section-label mb-2">Oracle</h3>
         <OracleTypeInfo
           oracleAddress={market.oracleAddress}
           chainId={market.morphoBlue.chain.id}
         />
-      </div>
+      </section>
 
-      {/* market info */}
-      <div className="lg:w-1/3">
-        <div className="mb-1 flex items-start justify-between text-base">
-          <p className="mb-2 font-zen">Market State</p>
-        </div>
-        <div className="mb-1 flex items-start justify-between">
-          <p className="font-inter text-sm opacity-80">Available Liquidity</p>
-          <p className="text-right font-zen text-sm">
+      <section className="min-w-0 lg:px-5">
+        <h3 className="monarch-section-label mb-2 flex">
+          <Link
+            href={`/market/${market.morphoBlue.chain.id}/${market.uniqueKey}`}
+            prefetch={false}
+            className="group inline-flex items-center gap-1 rounded-sm no-underline focus-visible:outline-2 focus-visible:outline-offset-2"
+            aria-label={`Market state for ${market.loanAsset.symbol} / ${market.collateralAsset.symbol}`}
+          >
+            Market state
+            <ArrowTopRightIcon
+              aria-hidden="true"
+              className="size-3.5 text-[var(--color-text-secondary)] group-hover:text-monarch-primary group-focus-visible:text-monarch-primary motion-safe:transition motion-safe:group-hover:translate-x-0.5 motion-safe:group-hover:-translate-y-0.5"
+            />
+          </Link>
+        </h3>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 tabular-nums [&>dd]:text-right">
+          <dt className="text-secondary">Available liquidity</dt>
+          <dd>
             <MarketUsdValue
               assets={market.state.liquidityAssets}
               usd={market.state.liquidityAssetsUsd}
               isEstimated={!market.hasUSDPrice}
             />
-          </p>
-        </div>
-        <div className="mb-1 flex items-start justify-between">
-          <p className="font-inter text-sm opacity-80">Utilization Rate</p>
-          <p className="text-right font-zen text-sm">{formatReadable(Number(market.state.utilization * 100))}%</p>
-        </div>
-        {marketCreatedDisplay && (
-          <div className="mb-1 flex items-start justify-between gap-3">
-            <p className="font-inter text-sm opacity-80">Market Created</p>
-            <p className="text-right font-zen text-sm">{marketCreatedDisplay}</p>
-          </div>
-        )}
-      </div>
+          </dd>
+          <dt className="text-secondary">Utilization</dt>
+          <dd>{formatReadable(Number(market.state.utilization * 100))}%</dd>
+          {marketCreatedDisplay && (
+            <>
+              <dt className="text-secondary">Created</dt>
+              <dd>{marketCreatedDisplay}</dd>
+            </>
+          )}
+        </dl>
+      </section>
 
-      {/* warnings */}
-      <div className="lg:w-1/3">
-        <div className="mb-1 flex items-start justify-between text-base">
-          <p className="mb-2 font-zen">Warnings</p>
-        </div>
-
-        <div className="flex flex-col gap-2">
-          {warningsWithDetail.map((warning) => {
-            return (
+      <section className="min-w-0 lg:pl-5">
+        <h3 className="monarch-section-label mb-2">Warnings</h3>
+        <div className="space-y-2">
+          {warningsWithDetail.length === 0 ? (
+            <Info
+              level="success"
+              description="No warnings flagged"
+            />
+          ) : (
+            warningsWithDetail.map((warning) => (
               <Info
                 key={warning.code}
                 description={warning.description}
                 level={warning.level}
-                title={' '}
               />
-            );
-          })}
+            ))
+          )}
         </div>
-        {
-          // if no warning
-          warningsWithDetail.length === 0 && (
-            <Info
-              description="No warning flagged for this market!"
-              level="success"
-            />
-          )
-        }
-      </div>
+      </section>
     </div>
   );
 }

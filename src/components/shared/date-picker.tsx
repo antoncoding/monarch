@@ -141,7 +141,7 @@ function DatePicker({
           <button
             type="button"
             className={cn(
-              'bg-surface flex h-10 w-full items-center justify-between gap-2 rounded-sm px-3 shadow-sm transition-all duration-200 hover:bg-hovered',
+              'bg-surface flex h-10 w-full items-center justify-between gap-2 rounded-md px-3 shadow-sm transition-all duration-200 hover:bg-hovered',
               isInvalid && 'border border-red-500',
             )}
           >
@@ -180,7 +180,7 @@ function DatePicker({
               <select
                 value={selectedHour}
                 onChange={(e) => handleHourChange(Number(e.target.value))}
-                className="h-8 w-full rounded-sm bg-hovered px-2 font-zen text-xs text-primary focus:border-primary focus:outline-none"
+                className="h-8 w-full rounded-md bg-hovered px-2 font-zen text-xs text-primary focus-visible:inset-shadow-field-focus outline-hidden"
               >
                 {Array.from({ length: 24 }, (_, i) => i).map((hour) => (
                   <option

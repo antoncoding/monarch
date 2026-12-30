@@ -9,7 +9,6 @@ import { useRateLabel } from '@/hooks/useRateLabel';
 import { Tooltip } from '@/components/ui/tooltip';
 import { formatBalance, formatReadable } from '@/utils/balance';
 import { getIRMTitle, previewMarketState } from '@/utils/morpho';
-import { getTruncatedAssetName } from '@/utils/oracle';
 import { convertApyToApr } from '@/utils/rateMath';
 import type { Market } from '@/utils/types';
 import { isBorrowCampaign } from '@/utils/merklApi';
@@ -110,7 +109,7 @@ export function MarketDetailsBlock({
         aria-label={disableExpansion ? undefined : `${isExpanded ? 'Collapse' : 'Expand'} market details`}
       >
         <div className="flex items-center justify-between p-2">
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <div className="flex items-center">
               <div className="z-10">
                 <TokenIcon
@@ -131,13 +130,25 @@ export function MarketDetailsBlock({
                 />
               </div>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-medium">{getTruncatedAssetName(market.loanAsset.symbol)}</span>
-              <span className="text-xs opacity-50">/ {getTruncatedAssetName(market.collateralAsset.symbol)}</span>
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span
+                className="max-w-24 truncate text-sm font-medium"
+                title={market.loanAsset.symbol}
+              >
+                {market.loanAsset.symbol}
+              </span>
+              <span className="text-xs text-secondary">/</span>
+              <span
+                className="max-w-28 truncate text-sm"
+                title={market.collateralAsset.symbol}
+              >
+                {market.collateralAsset.symbol}
+              </span>
               {showDetailsLink && (
                 <a
                   href={`/market/${market.morphoBlue.chain.id}/${market.uniqueKey}`}
                   target="_blank"
+                  aria-label="Open market details"
                   className="ml-1 opacity-50 transition-opacity hover:opacity-100"
                   onClick={(e) => e.stopPropagation()}
                   rel="noopener"
@@ -147,7 +158,7 @@ export function MarketDetailsBlock({
               )}
             </div>
             {!isExpanded && (
-              <div className="flex items-center gap-2 text-xs opacity-70">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-secondary">
                 <span>·</span>
                 <OracleVendorBadge
                   oracleAddress={market.oracleAddress}
@@ -163,7 +174,7 @@ export function MarketDetailsBlock({
                   <span>
                     <span className="line-through opacity-50">{getRate()}%</span>
                     {' → '}
-                    <span className="font-semibold">{getPreviewRate()}%</span> {rateLabel}
+                    <span className="font-normal">{getPreviewRate()}%</span> {rateLabel}
                   </span>
                 )}
                 <span>·</span>
@@ -210,9 +221,9 @@ export function MarketDetailsBlock({
                         {mode === 'supply' ? 'Supply' : 'Borrow'} {rateLabel}:
                       </p>
                       {previewState === null ? (
-                        <p className="text-right text-sm font-bold">{getRate()}%</p>
+                        <p className="text-right text-sm font-normal">{getRate()}%</p>
                       ) : (
-                        <p className="text-right text-sm font-bold">
+                        <p className="text-right text-sm font-normal">
                           <span className="line-through opacity-50">{getRate()}%</span>
                           {' → '}
                           <span>{getPreviewRate()}%</span>
@@ -223,7 +234,7 @@ export function MarketDetailsBlock({
                       <div className="flex items-start justify-between">
                         <p className="flex items-center gap-1 font-zen text-sm opacity-50">Extra Rewards:</p>
                         <div className="flex items-center gap-1">
-                          <p className="text-right text-sm font-bold text-primary">
+                          <p className="text-right text-sm font-normal text-primary">
                             {rewardSign}
                             {modeCampaigns.reduce((sum, c) => sum + c.apr, 0).toFixed(2)}%
                           </p>

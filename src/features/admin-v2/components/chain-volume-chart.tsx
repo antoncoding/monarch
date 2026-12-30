@@ -127,7 +127,7 @@ export function ChainVolumeChart({ dailyVolumes, chainStats, isLoading }: ChainV
       {/* Header: Chain Stats */}
       <div className="border-b border-gray-200 px-6 py-3 dark:border-gray-800">
         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <h3 className="font-monospace text-xs uppercase text-secondary">Volume by Chain</h3>
+          <h3 className="font-zen text-xs uppercase text-secondary">Volume by Chain</h3>
           <div className="flex items-center gap-2">
             {hiddenChains.size > 0 && (
               <button

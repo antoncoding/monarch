@@ -38,9 +38,9 @@ export function OracleTypeInfo({ oracleAddress, chainId, showCustom, useBadge, v
 
   return (
     <>
-      <div className={`flex items-center ${useBadge ? 'gap-1.5' : 'justify-between pb-2'}`}>
-        <span className={useBadge ? 'text-xs text-secondary' : undefined}>{useBadge ? 'Type:' : 'Oracle:'}</span>
-        <div className="flex items-center gap-1.5">
+      <div className={`flex items-center ${useBadge ? 'gap-1.5' : 'justify-between gap-2 pb-1'}`}>
+        <span className={useBadge ? 'text-xs text-secondary' : 'text-secondary'}>{useBadge ? 'Type:' : 'Contract'}</span>
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
           <AddressIdentity
             address={oracleAddress}
             chainId={chainId}

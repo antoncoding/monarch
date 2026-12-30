@@ -5,8 +5,6 @@ import { TablePagination } from '@/components/shared/table-pagination';
 import { TableContainerWithHeader } from '@/components/common/table-container-with-header';
 import EmptyScreen from '@/components/status/empty-screen';
 import LoadingScreen from '@/components/status/loading-screen';
-import { useMarketV2SupplyingVaultsQuery } from '@/hooks/queries/useMarketV2SupplyingVaultsQuery';
-import { useEffectiveTrustedVaults } from '@/hooks/useEffectiveTrustedVaults';
 import type { MarketRefreshState, MarketUpdate } from '@/hooks/useFilteredMarkets';
 import { useRateLabel } from '@/hooks/useRateLabel';
 import { useTrustedVaultMetadata } from '@/hooks/useTrustedVaultMetadata';
@@ -20,6 +18,8 @@ import { MarketsTableActions } from './markets-table-actions';
 
 type MarketsTableProps = {
   currentPage: number;
+  entriesPerPage: number;
+  measuring: boolean;
   setCurrentPage: (value: number) => void;
   markets: Market[];
   rawMarkets: Market[] | undefined;
@@ -36,6 +36,8 @@ type MarketsTableProps = {
 
 function MarketsTable({
   currentPage,
+  entriesPerPage,
+  measuring,
   setCurrentPage,
   markets,
   rawMarkets,
@@ -55,7 +57,6 @@ function MarketsTable({
     setSortColumn,
     sortDirection,
     setSortDirection,
-    entriesPerPage,
     includeUnknownTokens,
     showUnknownOracle,
     minSupplyEnabled,
@@ -63,14 +64,6 @@ function MarketsTable({
     minLiquidityEnabled,
     starredMarkets,
   } = useMarketPreferences();
-
-  const trustedVaults = useEffectiveTrustedVaults();
-  const trustedVaultCount = trustedVaults.length;
-  const shouldLoadTrustedVaultMetadata = columnVisibility.trustedBy && trustedVaultCount > 0;
-  const { trustedVaultMap } = useTrustedVaultMetadata({
-    enabled: shouldLoadTrustedVaultMetadata,
-    trustedVaults,
-  });
 
   const isEmpty = !rawMarkets;
   const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
@@ -101,23 +94,19 @@ function MarketsTable({
   const indexOfLastEntry = currentPage * entriesPerPage;
   const indexOfFirstEntry = indexOfLastEntry - entriesPerPage;
   const currentEntries = markets.slice(indexOfFirstEntry, indexOfLastEntry);
-  const { lookup: v2SupplyingVaultsLookup } = useMarketV2SupplyingVaultsQuery({
-    enabled: shouldLoadTrustedVaultMetadata,
-    markets: currentEntries,
-    trustedVaults,
-  });
+  const { forMarket, refresh: refreshVaults } = useTrustedVaultMetadata(currentEntries, columnVisibility.trustedBy && !measuring);
 
   const totalPages = Math.ceil(markets.length / entriesPerPage);
   const shouldUseFullWidthState = loading || isEmpty || markets.length === 0;
 
   const containerClassName = [
-    'flex flex-col gap-2 pb-4',
+    'flex flex-col pb-5',
     shouldUseFullWidthState ? 'w-full' : (className ?? 'w-full'),
     shouldUseFullWidthState ? 'items-center' : '',
   ]
     .filter((value): value is string => Boolean(value))
     .join(' ');
-  const tableClassNames = ['responsive', tableClassName].filter((value): value is string => Boolean(value)).join(' ');
+  const tableClassNames = ['responsive market-directory mt-1', tableClassName].filter((value): value is string => Boolean(value)).join(' ');
 
   // Determine empty state hint based on active filters
   const getEmptyStateHint = () => {
@@ -142,17 +131,20 @@ function MarketsTable({
   return (
     <div className={containerClassName}>
       <TableContainerWithHeader
-        title=""
+        title="Markets"
         actions={
           <MarketsTableActions
-            onRefresh={onRefresh}
+            onRefresh={() => {
+              refreshVaults();
+              onRefresh();
+            }}
             refreshState={refreshState}
             isTableLoading={loading}
             isMobile={isMobile}
             marketUpdate={marketUpdate}
           />
         }
-        className="w-full"
+        className="w-full border-border/60"
       >
         {loading ? (
           <LoadingScreen
@@ -184,7 +176,7 @@ function MarketsTable({
                   targetColumn={SortColumn.Starred}
                   showDirection={false}
                 />
-                <TableHead className="font-normal px-2 py-2 whitespace-nowrap"> Id </TableHead>
+                <TableHead className="font-normal px-2 py-2 whitespace-nowrap"> ID </TableHead>
                 <HTSortable
                   label="Loan"
                   sortColumn={sortColumn}
@@ -337,7 +329,7 @@ function MarketsTable({
                   style={{ padding: '0.35rem 0.8rem' }}
                 >
                   {' '}
-                  Indicators{' '}
+                  Signals{' '}
                 </TableHead>
                 <TableHead
                   className="font-normal px-2 py-2 whitespace-nowrap"
@@ -353,8 +345,7 @@ function MarketsTable({
               currentEntries={currentEntries}
               expandedRowId={expandedRowId}
               setExpandedRowId={setExpandedRowId}
-              trustedVaultMap={trustedVaultMap}
-              v2SupplyingVaultsLookup={v2SupplyingVaultsLookup}
+              vaultsForMarket={forMarket}
               rateEnrichmentPendingChainIds={rateEnrichmentPendingChainIds}
               rateEnrichmentLoading={rateEnrichmentLoading}
             />

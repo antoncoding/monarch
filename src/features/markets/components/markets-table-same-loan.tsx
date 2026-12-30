@@ -10,17 +10,13 @@ import { MarketFilter } from '@/features/positions/components/markets-filter-com
 import type { ModalZIndex } from '@/components/common/Modal';
 import { ClearFiltersButton } from '@/components/shared/clear-filters-button';
 import { TablePagination } from '@/components/shared/table-pagination';
-import { useMarketV2SupplyingVaultsQuery } from '@/hooks/queries/useMarketV2SupplyingVaultsQuery';
 import { useTokensQuery } from '@/hooks/queries/useTokensQuery';
 import { getMetricsKey, type MarketMetrics, useMarketMetricsMap } from '@/hooks/queries/useMarketMetricsQuery';
 import { TrustedByCell } from '@/features/autovault/components/trusted-vault-badges';
-import type { TrustedVault } from '@/constants/vaults/known_vaults';
-import type { MarketV2SupplyingVault } from '@/data-sources/monarch-api/vaults';
 import { MarketQuoteNotice } from '@/components/shared/market-quote-notice';
 import { useFreshMarketsState } from '@/hooks/useFreshMarketsState';
 import { useMarketFilterDependencyStatus } from '@/hooks/useMarketFilterDependencyStatus';
 import { useModal } from '@/hooks/useModal';
-import { useEffectiveTrustedVaults } from '@/hooks/useEffectiveTrustedVaults';
 import { useRateLabel } from '@/hooks/useRateLabel';
 import { useTrustedVaultMetadata } from '@/hooks/useTrustedVaultMetadata';
 import { useMarketPreferences } from '@/stores/useMarketPreferences';
@@ -32,7 +28,6 @@ import { getOracleVendorInfo, type PriceFeedVendors } from '@/utils/oracle';
 import { convertApyToApr } from '@/utils/rateMath';
 import { type ERC20Token, type UnknownERC20Token, infoToKey } from '@/utils/tokens';
 import type { Market } from '@/utils/types';
-import { getTrustedVaultsForMarket } from '@/utils/vaults';
 import { APYCell } from './apy-breakdown-tooltip';
 import { MarketIdBadge } from './market-id-badge';
 import { MarketIdentity, MarketIdentityMode, MarketIdentityFocus } from './market-identity';
@@ -99,7 +94,7 @@ function HTSortable({
     >
       <div className="flex items-center justify-center gap-1">
         <div>{label}</div>
-        {isSorting && (sortDirection === 1 ? <ArrowDownIcon /> : <ArrowUpIcon />)}
+        {isSorting && (sortDirection === 1 ? <ArrowUpIcon /> : <ArrowDownIcon />)}
       </div>
     </th>
   );
@@ -110,8 +105,7 @@ function MarketRow({
   onToggle,
   disabled,
   showSelectColumn,
-  trustedVaultMap,
-  v2SupplyingVaultsLookup,
+  vaultsForMarket,
   marketMetrics,
   supplyRateLabel,
   borrowRateLabel,
@@ -121,8 +115,7 @@ function MarketRow({
   onToggle: () => void;
   disabled: boolean;
   showSelectColumn: boolean;
-  trustedVaultMap: Map<string, TrustedVault>;
-  v2SupplyingVaultsLookup: Map<string, MarketV2SupplyingVault[]>;
+  vaultsForMarket: ReturnType<typeof useTrustedVaultMetadata>['forMarket'];
   marketMetrics?: MarketMetrics | null;
   supplyRateLabel: string;
   borrowRateLabel: string;
@@ -131,16 +124,9 @@ function MarketRow({
   const { columnVisibility } = useMarketPreferences();
 
   const { market, isSelected } = marketWithSelection;
-  const trustedVaults = useMemo(() => {
-    if (!columnVisibility.trustedBy) {
-      return [];
-    }
-    return getTrustedVaultsForMarket(market, trustedVaultMap, v2SupplyingVaultsLookup);
-  }, [columnVisibility.trustedBy, market, trustedVaultMap, v2SupplyingVaultsLookup]);
-
   return (
     <tr
-      className={`cursor-pointer transition-colors hover:bg-surface-dark ${isSelected ? 'bg-primary/5' : ''}`}
+      className={`cursor-pointer transition-colors hover:bg-surface-dark ${isSelected ? 'table-body-focused' : ''}`}
       onClick={(e) => {
         // Don't toggle if clicking on input
         if ((e.target as HTMLElement).tagName !== 'INPUT') {
@@ -191,7 +177,7 @@ function MarketRow({
           className="z-50 py-1 text-center"
           style={{ minWidth: '110px' }}
         >
-          <TrustedByCell vaults={trustedVaults} />
+          <TrustedByCell {...vaultsForMarket(market)} />
         </td>
       )}
       {columnVisibility.totalSupply && (
@@ -250,7 +236,7 @@ function MarketRow({
         >
           <p className="text-sm">
             {market.state.apyAtTarget == null
-              ? '—'
+              ? '-'
               : `${((isAprDisplay ? convertApyToApr(market.state.apyAtTarget) : market.state.apyAtTarget) * 100).toFixed(2)}%`}
           </p>
         </td>
@@ -321,13 +307,6 @@ export function MarketsTableWithSameLoanAsset({
     minLiquidityEnabled,
     columnVisibility,
   } = useMarketPreferences();
-
-  const userTrustedVaults = useEffectiveTrustedVaults();
-  const shouldLoadTrustedVaultMetadata = columnVisibility.trustedBy && userTrustedVaults.length > 0;
-  const { trustedVaultMap } = useTrustedVaultMetadata({
-    enabled: shouldLoadTrustedVaultMetadata,
-    trustedVaults: userTrustedVaults,
-  });
 
   // Create memoized usdFilters object from individual localStorage values
   const usdFilters = useMemo(
@@ -498,11 +477,10 @@ export function MarketsTableWithSameLoanAsset({
   const { metricsMap } = useMarketMetricsMap({
     enabled: paginatedMarkets.length > 0,
   });
-  const { lookup: v2SupplyingVaultsLookup } = useMarketV2SupplyingVaultsQuery({
-    enabled: shouldLoadTrustedVaultMetadata,
-    markets: paginatedMarkets.map((marketWithSelection) => marketWithSelection.market),
-    trustedVaults: userTrustedVaults,
-  });
+  const { forMarket } = useTrustedVaultMetadata(
+    paginatedMarkets.map(({ market }) => market),
+    columnVisibility.trustedBy,
+  );
 
   React.useEffect(() => {
     setCurrentPage(1);
@@ -694,8 +672,7 @@ export function MarketsTableWithSameLoanAsset({
                   onToggle={() => onToggleMarket(marketWithSelection.market.uniqueKey)}
                   disabled={disabled}
                   showSelectColumn={showSelectColumn}
-                  trustedVaultMap={trustedVaultMap}
-                  v2SupplyingVaultsLookup={v2SupplyingVaultsLookup}
+                  vaultsForMarket={forMarket}
                   marketMetrics={
                     metricsMap.get(getMetricsKey(marketWithSelection.market.morphoBlue.chain.id, marketWithSelection.market.uniqueKey)) ??
                     null

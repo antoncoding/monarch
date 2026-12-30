@@ -247,7 +247,7 @@ export function PositionHeader({
                   ) : earningsFormatted ? (
                     <>
                       <p className="tabular-nums text-lg">
-                        <span className="font-inter">+</span>
+                        <span className="font-zen">+</span>
                         {earningsFormatted}
                       </p>
                       {groupedPosition && (

@@ -30,8 +30,6 @@ type SizeConfig = {
   padding: number;
   thumbWidth: number;
   thumbHeight: number;
-  radius: number;
-  thumbRadius: number;
   iconClass: string;
 };
 
@@ -43,8 +41,6 @@ const SIZE_CONFIG_WITH_ICON: Record<NonNullable<IconSwitchProps['size']>, SizeCo
     padding: 3,
     thumbWidth: 20,
     thumbHeight: 16,
-    radius: 6,
-    thumbRadius: 4,
     iconClass: 'text-[12px] leading-none',
   },
   sm: {
@@ -53,8 +49,6 @@ const SIZE_CONFIG_WITH_ICON: Record<NonNullable<IconSwitchProps['size']>, SizeCo
     padding: 4,
     thumbWidth: 20,
     thumbHeight: 18,
-    radius: 7,
-    thumbRadius: 5,
     iconClass: 'text-xs leading-none',
   },
   md: {
@@ -63,8 +57,6 @@ const SIZE_CONFIG_WITH_ICON: Record<NonNullable<IconSwitchProps['size']>, SizeCo
     padding: 4,
     thumbWidth: 24,
     thumbHeight: 22,
-    radius: 8,
-    thumbRadius: 6,
     iconClass: 'text-sm leading-none',
   },
   lg: {
@@ -73,8 +65,6 @@ const SIZE_CONFIG_WITH_ICON: Record<NonNullable<IconSwitchProps['size']>, SizeCo
     padding: 5,
     thumbWidth: 32,
     thumbHeight: 28,
-    radius: 10,
-    thumbRadius: 8,
     iconClass: 'text-base leading-none',
   },
 };
@@ -87,8 +77,6 @@ const SIZE_CONFIG_PLAIN: Record<NonNullable<IconSwitchProps['size']>, SizeConfig
     padding: 3,
     thumbWidth: 10,
     thumbHeight: 10,
-    radius: 8,
-    thumbRadius: 5,
     iconClass: '',
   },
   sm: {
@@ -97,8 +85,6 @@ const SIZE_CONFIG_PLAIN: Record<NonNullable<IconSwitchProps['size']>, SizeConfig
     padding: 3,
     thumbWidth: 14,
     thumbHeight: 14,
-    radius: 10,
-    thumbRadius: 7,
     iconClass: '',
   },
   md: {
@@ -107,8 +93,6 @@ const SIZE_CONFIG_PLAIN: Record<NonNullable<IconSwitchProps['size']>, SizeConfig
     padding: 4,
     thumbWidth: 16,
     thumbHeight: 16,
-    radius: 12,
-    thumbRadius: 8,
     iconClass: '',
   },
   lg: {
@@ -117,8 +101,6 @@ const SIZE_CONFIG_PLAIN: Record<NonNullable<IconSwitchProps['size']>, SizeConfig
     padding: 4,
     thumbWidth: 20,
     thumbHeight: 20,
-    radius: 14,
-    thumbRadius: 10,
     iconClass: '',
   },
 };
@@ -185,14 +167,12 @@ export function IconSwitch({
     width: `${config.width}px`,
     height: `${config.height}px`,
     padding: `${config.padding}px`,
-    borderRadius: `${config.radius}px`,
     ...inlineStyle,
   };
 
   const thumbStyle: React.CSSProperties = {
     width: `${config.thumbWidth}px`,
     height: `${config.thumbHeight}px`,
-    borderRadius: `${config.thumbRadius}px`,
   };
 
   return (
@@ -204,8 +184,8 @@ export function IconSwitch({
       onClick={handleToggle}
       onKeyDown={handleKeyDown}
       className={cn(
-        'relative inline-flex shrink-0 items-center justify-start overflow-hidden rounded-[8px] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 focus-visible:ring-offset-background',
-        hasIcon && 'ring-1 ring-[var(--color-background-secondary)]',
+        'relative inline-flex shrink-0 items-center justify-start overflow-hidden transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+        hasIcon ? 'rounded-lg ring-1 ring-[var(--color-background-secondary)]' : 'rounded-full',
         isSelected ? TRACK_COLOR[color] : 'bg-main',
         disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
         classNames?.base,
@@ -218,7 +198,7 @@ export function IconSwitch({
       <motion.div
         className={cn(
           'flex items-center justify-center bg-surface shadow-sm',
-          hasIcon && 'ring-1 ring-[var(--color-background-secondary)]',
+          hasIcon ? 'rounded-md ring-1 ring-[var(--color-background-secondary)]' : 'rounded-full',
           classNames?.thumb,
         )}
         initial={false}

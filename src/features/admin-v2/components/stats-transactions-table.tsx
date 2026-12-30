@@ -337,7 +337,7 @@ export function StatsTransactionsTable({ transactions, isLoading }: StatsTransac
                           </div>
                         </Link>
                       ) : (
-                        <span className="text-xs text-secondary">—</span>
+                        <span className="text-xs text-secondary">-</span>
                       )}
                     </TableCell>
 

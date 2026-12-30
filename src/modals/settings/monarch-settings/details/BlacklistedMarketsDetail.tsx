@@ -157,7 +157,7 @@ export function BlacklistedMarketsDetail() {
               placeholder="Search to add markets (min 2 characters)..."
               value={searchQuery}
               onChange={handleSearchChange}
-              className="bg-hovered h-9 w-full rounded p-2 font-zen text-xs focus:border-primary focus:outline-none"
+              className="bg-hovered h-9 w-full rounded p-2 font-zen text-xs focus-visible:inset-shadow-field-focus outline-hidden"
             />
           </div>
           {filteredAvailableMarkets.length > 0 && (

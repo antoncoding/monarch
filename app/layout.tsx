@@ -15,7 +15,7 @@ import { ReferralTrackingProvider } from '@/components/providers/ReferralTrackin
 import { initAnalytics } from '@/utils/analytics';
 import { ThemeProviders } from '../src/components/providers/ThemeProvider';
 import type { Metadata } from 'next';
-import { inter, monospace, zen } from './fonts';
+import { monospace, zen } from './fonts';
 
 export const metadata: Metadata = {
   manifest: '/manifest.json',
@@ -33,7 +33,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${zen.variable} ${inter.variable} ${monospace.variable}`}
+      className={`${zen.variable} ${monospace.variable}`}
     >
       <body suppressHydrationWarning>
         <ThemeProviders>

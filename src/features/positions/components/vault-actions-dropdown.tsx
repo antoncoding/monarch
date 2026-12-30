@@ -2,7 +2,7 @@
 
 import type React from 'react';
 import { useRouter } from 'next/navigation';
-import { IoEllipsisVertical } from 'react-icons/io5';
+import { IoEllipsisHorizontal } from 'react-icons/io5';
 import { ArrowTopRightIcon } from '@radix-ui/react-icons';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
@@ -39,12 +39,12 @@ export function VaultActionsDropdown({ vaultAddress, chainId }: VaultActionsDrop
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
-            size="xs"
-            variant="surface"
-            className="text-xs"
+            size="icon"
+            variant="ghost"
+            className="size-7 text-secondary hover:bg-hovered data-[state=open]:bg-primary/10"
             aria-label="Vault actions"
           >
-            <IoEllipsisVertical className="h-3 w-3" />
+            <IoEllipsisHorizontal className="h-3 w-3" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">

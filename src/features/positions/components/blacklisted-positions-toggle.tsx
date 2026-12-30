@@ -29,7 +29,7 @@ export function BlacklistedPositionsToggle({ count }: { count: number }) {
       <button
         type="button"
         aria-label={`${action} ${positions}`}
-        className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-sm text-secondary transition-colors hover:text-primary focus-visible:ring-2"
+        className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-sm text-secondary transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2"
         onClick={() => setVisible(!visible)}
       >
         <Icon

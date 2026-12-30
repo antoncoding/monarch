@@ -172,12 +172,14 @@ export default function ToolsPage() {
   };
 
   const getInputClassName = () => {
-    let baseClass = 'h-14 w-full rounded-sm bg-hovered px-3 py-2 text-sm focus:border-primary focus:outline-none';
+    let baseClass = 'h-14 w-full rounded-sm bg-hovered px-3 py-2 text-sm outline-hidden';
 
     if (addressInput && isValidAddress === false) {
       baseClass += ' border border-red-500 focus:border-red-500';
     } else if (addressInput && isValidAddress === true) {
       baseClass += ' border border-green-500 focus:border-green-500';
+    } else {
+      baseClass += ' focus-visible:inset-shadow-field-focus';
     }
 
     return baseClass;
@@ -192,7 +194,7 @@ export default function ToolsPage() {
         <div className="flex flex-col gap-6">
           {/* Morpho Blue Authorization Section */}
           <div className="flex flex-col gap-4">
-            <h2 className="text font-monospace text-secondary">Morpho Blue Authorization</h2>
+            <h2 className="monarch-section-label">Morpho Blue Authorization</h2>
 
             <div className="bg-surface flex flex-col gap-6 rounded p-6">
               {/* Description */}
@@ -270,7 +272,7 @@ export default function ToolsPage() {
 
           {/* Bundler V2 Asset Sweep Section */}
           <div className="flex flex-col gap-4">
-            <h2 className="text font-monospace text-secondary">Bundler V2 Claim</h2>
+            <h2 className="monarch-section-label">Bundler V2 Claim</h2>
 
             <div className="bg-surface flex flex-col gap-6 rounded p-6">
               <div className="flex flex-col gap-2">
@@ -304,9 +306,9 @@ export default function ToolsPage() {
                     value={assetAddressInput}
                     onChange={(e) => setAssetAddressInput(e.target.value)}
                     placeholder="0x..."
-                    className={`h-12 w-full rounded-sm bg-hovered px-3 py-2 text-sm focus:outline-none ${
+                    className={`h-12 w-full rounded-sm bg-hovered px-3 py-2 text-sm outline-hidden ${
                       normalizedAssetAddress.length === 0
-                        ? 'focus:border-primary'
+                        ? 'focus-visible:inset-shadow-field-focus'
                         : isValidAssetAddress
                           ? 'border border-green-500 focus:border-green-500'
                           : 'border border-red-500 focus:border-red-500'

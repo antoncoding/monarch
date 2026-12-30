@@ -35,10 +35,10 @@ export function MarketOracleFeedInfo({ chainId, oracleAddress }: MarketOracleFee
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-1">
       {(baseVault || baseFeedOne || baseFeedTwo) && (
-        <div className="flex items-start justify-between gap-2">
-          <span className="flex-shrink-0 whitespace-nowrap text-xs text-gray-600 dark:text-gray-400">Base:</span>
+        <div className="flex items-center justify-between gap-2">
+          <span className="shrink-0 text-[13px] text-secondary">Base feed</span>
           <div className="flex min-w-0 flex-wrap justify-end gap-2">
             {baseVault && (
               <VaultEntry
@@ -67,8 +67,8 @@ export function MarketOracleFeedInfo({ chainId, oracleAddress }: MarketOracleFee
       )}
 
       {(quoteVault || quoteFeedOne || quoteFeedTwo) && (
-        <div className="flex items-start justify-between gap-2">
-          <span className="flex-shrink-0 whitespace-nowrap text-xs text-gray-600 dark:text-gray-400">Quote:</span>
+        <div className="flex items-center justify-between gap-2">
+          <span className="shrink-0 text-[13px] text-secondary">Quote feed</span>
           <div className="flex min-w-0 flex-wrap justify-end gap-2">
             {quoteVault && (
               <VaultEntry
