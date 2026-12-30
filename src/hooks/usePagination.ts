@@ -2,14 +2,17 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useDataNoticeDismissals } from '@/stores/useDataNoticeDismissals';
 import { useMarketPreferences } from '@/stores/useMarketPreferences';
 
-// A three-line warning, section heading and padding take about 150px.
+const MIN_AUTO_ROWS = 8;
+// A typical detail panel fits in 160px. Keeping eight markets takes priority.
 const EXPANDED_ROW_RESERVE = 160;
 
-export function fitMarketRows(availableHeight: number, rowHeight: number, noticeReserve = 0) {
+export function fitMarketRows(availableHeight: number, rowHeight: number, noticeReserve = 0, detailHeight = 0) {
   const height = Math.ceil(rowHeight);
-  const roomForRows = availableHeight - EXPANDED_ROW_RESERVE;
-  const pageSize = Math.max(1, Math.floor((roomForRows - noticeReserve) / height));
-  return { pageSize, inset: Math.max(0, Math.floor((roomForRows - pageSize * height) / 2)) };
+  const capacity = Math.floor((availableHeight - noticeReserve - EXPANDED_ROW_RESERVE) / height);
+  const pageSize = Math.max(MIN_AUTO_ROWS, capacity);
+  // Only the open panel consumes space. Share the rest between the two margins.
+  const inset = Math.max(0, Math.floor((availableHeight - pageSize * height - detailHeight) / 2));
+  return { pageSize, inset };
 }
 
 export function usePagination() {
@@ -18,7 +21,7 @@ export function usePagination() {
   const { entriesPerPage, autoPageSize, columnVisibility } = useMarketPreferences();
   const [fit, setFit] = useState<{ pageSize: number; inset: number } | null>(null);
   const [firstIndex, setFirstIndex] = useState(0);
-  const pageSize = autoPageSize ? (fit?.pageSize ?? 8) : entriesPerPage;
+  const pageSize = autoPageSize ? (fit?.pageSize ?? MIN_AUTO_ROWS) : entriesPerPage;
 
   useLayoutEffect(() => {
     const page = pageRef.current;
@@ -40,12 +43,13 @@ export function usePagination() {
       // Don't grow back while the smaller batch loads and temporarily hides it.
       const noticeHeight = page.querySelector<HTMLElement>('.market-notices')?.offsetHeight ?? 0;
       noticeSpace = Math.max(noticeSpace, noticeHeight);
-      const next = fitMarketRows(window.innerHeight - reserved, rowHeight, noticeSpace - noticeHeight);
-
-      // Let longer details use all spare space, including unused rows on the last page.
-      const detailHeight = body.querySelector('.collaps-viewer > div')?.getBoundingClientRect().height ?? 0;
-      const remaining = window.innerHeight - next.inset - (pageHeight - detailHeight);
-      page.style.setProperty('--market-detail-limit', `${Math.max(80, Math.floor(remaining))}px`);
+      const detail = body.querySelector('.collaps-viewer > div');
+      const detailHeight = detail?.getBoundingClientRect().height ?? 0;
+      const next = fitMarketRows(window.innerHeight - reserved, rowHeight, noticeSpace - noticeHeight, detailHeight);
+      const remaining = Math.floor(window.innerHeight - (pageHeight - detailHeight));
+      // On short windows let the page scroll instead of squeezing the detail
+      // into a tiny scroll area. Short result sets can use all the spare space.
+      page.style.setProperty('--market-detail-limit', remaining >= EXPANDED_ROW_RESERVE ? `${remaining}px` : 'none');
       setFit((prev) => (prev?.pageSize === next.pageSize && prev.inset === next.inset ? prev : next));
     };
 

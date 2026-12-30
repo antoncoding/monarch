@@ -457,8 +457,12 @@ table {
   font-variant-numeric: tabular-nums;
 }
 
+.markets-page[data-auto-rows="true"] {
+  --market-row-padding: clamp(0.3125rem, 2dvh - 0.625rem, 0.68rem);
+}
+
 .market-directory tbody td {
-  padding: 0.68rem 0.45rem;
+  padding: var(--market-row-padding, 0.68rem) 0.45rem;
   border-top: 1px solid hsl(var(--border));
   font-size: 0.8125rem;
 }
@@ -480,6 +484,7 @@ table {
 .market-directory .collaps-viewer > div {
   max-height: var(--market-detail-limit, none);
   overflow-y: auto;
+  scroll-margin-bottom: 1rem;
 }
 
 .position-table > tbody > tr > td[data-label] > div {

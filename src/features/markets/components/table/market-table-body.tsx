@@ -42,6 +42,16 @@ type MarketTableBodyProps = {
 
 type HistoricalRateField = keyof MarketRateEnrichment;
 
+// Switching between equally tall details doesn't trigger a resize. Check the
+// newly opened row itself, and only scroll if collapsing the top gap won't fit it.
+function revealDetail(detail: HTMLDivElement | null) {
+  if (!detail) return;
+  const page = detail.closest('.markets-page');
+  if (page && detail.getBoundingClientRect().bottom - Math.max(0, page.getBoundingClientRect().top) > window.innerHeight) {
+    detail.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+}
+
 export function MarketTableBody({
   isUpdatingQuotes,
   currentEntries,
@@ -51,7 +61,7 @@ export function MarketTableBody({
   rateEnrichmentPendingChainIds,
   rateEnrichmentLoading,
 }: MarketTableBodyProps) {
-  const { columnVisibility, starredMarkets, starMarket, unstarMarket } = useMarketPreferences();
+  const { columnVisibility, starredMarkets, starMarket, unstarMarket, autoPageSize } = useMarketPreferences();
   const discoveryCategories = useMarketFilterPreferences((state) => state.discoveryCategories);
   const { success: toastSuccess } = useStyledToast();
   const { address } = useConnection();
@@ -439,7 +449,10 @@ export function MarketTableBody({
                   className="collaps-viewer bg-hovered p-0"
                   colSpan={visibleColumnsCount}
                 >
-                  <div className="sticky left-0 max-w-[100cqi] p-4">
+                  <div
+                    ref={autoPageSize ? revealDetail : undefined}
+                    className="sticky left-0 max-w-[100cqi] p-4"
+                  >
                     <ExpandedMarketDetail
                       market={item}
                       marketMetrics={metrics ?? null}

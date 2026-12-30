@@ -8,13 +8,20 @@ globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: 
 const { fitMarketRows } = require('../src/hooks/usePagination');
 const { useMarketPreferences } = require('../src/stores/useMarketPreferences');
 
-test('auto fits complete rows and keeps the expansion reserve below the table', () => {
-  assert.deepEqual(fitMarketRows(640, 59.875), { pageSize: 8, inset: 0 });
-  assert.deepEqual(fitMarketRows(639, 59.875), { pageSize: 7, inset: 29 });
-  assert.deepEqual(fitMarketRows(587, 60), { pageSize: 7, inset: 3 });
-  assert.deepEqual(fitMarketRows(767, 60), { pageSize: 10, inset: 3 });
-  assert.deepEqual(fitMarketRows(767, 49), { pageSize: 12, inset: 9 });
-  assert.deepEqual(fitMarketRows(-1, 60), { pageSize: 1, inset: 0 });
+test('Auto keeps at least eight rows even when there is no space for expansion', () => {
+  assert.deepEqual(fitMarketRows(480, 59.875), { pageSize: 8, inset: 0 });
+  assert.deepEqual(fitMarketRows(455, 60), { pageSize: 8, inset: 0 });
+  assert.deepEqual(fitMarketRows(455, 60, 0, 150), { pageSize: 8, inset: 0 });
+  assert.deepEqual(fitMarketRows(-1, 60), { pageSize: 8, inset: 0 });
+});
+
+test('Auto centers the collapsed table and spends its margins on actual details without repaging', () => {
+  assert.deepEqual(fitMarketRows(587, 60), { pageSize: 8, inset: 53 });
+  assert.deepEqual(fitMarketRows(587, 60, 0, 132), { pageSize: 8, inset: 0 });
+  assert.deepEqual(fitMarketRows(767, 60), { pageSize: 10, inset: 83 });
+  assert.deepEqual(fitMarketRows(767, 60, 0, 146), { pageSize: 10, inset: 10 });
+  assert.deepEqual(fitMarketRows(1127, 60), { pageSize: 16, inset: 83 });
+  assert.deepEqual(fitMarketRows(767, 49), { pageSize: 12, inset: 89 });
 });
 
 test('the old default migrates to Auto while custom market page sizes and filters survive', () => {

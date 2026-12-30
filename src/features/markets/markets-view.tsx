@@ -21,7 +21,7 @@ export default function Markets() {
   const toast = useStyledToast();
   const appliedUrlSignatureRef = useRef<string | null>(null);
   const [currentSearchParams, setCurrentSearchParams] = useState('');
-  const { tableViewMode, includeUnknownTokens, showKnownTroubledMarkets } = useMarketPreferences();
+  const { tableViewMode, includeUnknownTokens, showKnownTroubledMarkets, autoPageSize } = useMarketPreferences();
   const { pageRef, inset, currentPage: requestedPage, pageSize, measuring, setCurrentPage, resetPage } = usePagination();
 
   // Keep the markets pipeline owned by the page. The table receives data as
@@ -210,6 +210,7 @@ export default function Markets() {
     <div
       ref={pageRef}
       className="markets-page flex flex-col"
+      data-auto-rows={autoPageSize}
       style={{ marginTop: inset }}
     >
       <Header />
