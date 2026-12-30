@@ -42,12 +42,9 @@ type MarketTableBodyProps = {
 
 type HistoricalRateField = keyof MarketRateEnrichment;
 
-// Switching between equally tall details doesn't trigger a resize. Check the
-// newly opened row itself, and only scroll if collapsing the top gap won't fit it.
+// On short screens, reveal the new detail only if it extends below the viewport.
 function revealDetail(detail: HTMLDivElement | null) {
-  if (!detail) return;
-  const page = detail.closest('.markets-page');
-  if (page && detail.getBoundingClientRect().bottom - Math.max(0, page.getBoundingClientRect().top) > window.innerHeight) {
+  if (detail && detail.getBoundingClientRect().bottom > window.innerHeight) {
     detail.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 }

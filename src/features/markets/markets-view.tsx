@@ -22,7 +22,7 @@ export default function Markets() {
   const appliedUrlSignatureRef = useRef<string | null>(null);
   const [currentSearchParams, setCurrentSearchParams] = useState('');
   const { tableViewMode, includeUnknownTokens, showKnownTroubledMarkets, autoPageSize } = useMarketPreferences();
-  const { pageRef, inset, currentPage: requestedPage, pageSize, measuring, setCurrentPage, resetPage } = usePagination();
+  const { pageRef, currentPage: requestedPage, pageSize, measuring, setCurrentPage, resetPage } = usePagination();
 
   // Keep the markets pipeline owned by the page. The table receives data as
   // props so it cannot accidentally duplicate fetch/filter/rate-enrichment work.
@@ -211,10 +211,9 @@ export default function Markets() {
       ref={pageRef}
       className="markets-page flex flex-col"
       data-auto-rows={autoPageSize}
-      style={{ marginTop: inset }}
     >
       <Header />
-      <div className="container pt-5 pb-6">
+      <div className="container py-6">
         <CompactFilterBar
           assetCandidates={assetCandidates}
           resultCount={markets.length}

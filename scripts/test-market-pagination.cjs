@@ -9,19 +9,18 @@ const { fitMarketRows } = require('../src/hooks/usePagination');
 const { useMarketPreferences } = require('../src/stores/useMarketPreferences');
 
 test('Auto keeps at least eight rows even when there is no space for expansion', () => {
-  assert.deepEqual(fitMarketRows(480, 59.875), { pageSize: 8, inset: 0 });
-  assert.deepEqual(fitMarketRows(455, 60), { pageSize: 8, inset: 0 });
-  assert.deepEqual(fitMarketRows(455, 60, 0, 150), { pageSize: 8, inset: 0 });
-  assert.deepEqual(fitMarketRows(-1, 60), { pageSize: 8, inset: 0 });
+  assert.equal(fitMarketRows(480, 59.875), 8);
+  assert.equal(fitMarketRows(455, 60), 8);
+  assert.equal(fitMarketRows(-1, 60), 8);
 });
 
-test('Auto centers the collapsed table and spends its margins on actual details without repaging', () => {
-  assert.deepEqual(fitMarketRows(587, 60), { pageSize: 8, inset: 53 });
-  assert.deepEqual(fitMarketRows(587, 60, 0, 132), { pageSize: 8, inset: 0 });
-  assert.deepEqual(fitMarketRows(767, 60), { pageSize: 10, inset: 83 });
-  assert.deepEqual(fitMarketRows(767, 60, 0, 146), { pageSize: 10, inset: 10 });
-  assert.deepEqual(fitMarketRows(1127, 60), { pageSize: 16, inset: 83 });
-  assert.deepEqual(fitMarketRows(767, 49), { pageSize: 12, inset: 89 });
+test('Auto changes only the row count and keeps space for details at the bottom', () => {
+  assert.equal(fitMarketRows(583, 60), 8);
+  assert.equal(fitMarketRows(759, 60), 9);
+  assert.equal(fitMarketRows(760, 60), 10);
+  assert.equal(fitMarketRows(763, 60), 10);
+  assert.equal(fitMarketRows(1123, 60), 16);
+  assert.equal(fitMarketRows(763, 49), 12);
 });
 
 test('the old default migrates to Auto while custom market page sizes and filters survive', () => {
@@ -40,8 +39,8 @@ test('the old default migrates to Auto while custom market page sizes and filter
 test('a temporary gap between rate warnings does not start a larger page request', () => {
   const withWarning = fitMarketRows(660, 60);
   const whileLoading = fitMarketRows(720, 60, 60);
-  assert.equal(whileLoading.pageSize, withWarning.pageSize);
-  assert.equal(fitMarketRows(720, 60).pageSize, 9);
+  assert.equal(whileLoading, withWarning);
+  assert.equal(fitMarketRows(720, 60), 9);
 });
 
 test('Trusted By starts enabled and migrates the old hidden default without resetting other columns', () => {
