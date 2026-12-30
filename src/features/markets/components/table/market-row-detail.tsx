@@ -96,7 +96,6 @@ export function ExpandedMarketDetail({ market, marketMetrics }: ExpandedMarketDe
         <div className="space-y-2">
           {warningsWithDetail.length === 0 ? (
             <Info
-              variant="inline"
               level="success"
               description="No warnings flagged"
             />
@@ -104,7 +103,6 @@ export function ExpandedMarketDetail({ market, marketMetrics }: ExpandedMarketDe
             warningsWithDetail.map((warning) => (
               <Info
                 key={warning.code}
-                variant="inline"
                 description={warning.description}
                 level={warning.level}
               />

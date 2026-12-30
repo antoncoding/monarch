@@ -1,4 +1,3 @@
-import { cn } from '@/utils/components';
 import { FaRegLightbulb } from 'react-icons/fa';
 import { GrStatusGood } from 'react-icons/gr';
 import { MdError } from 'react-icons/md';
@@ -59,31 +58,14 @@ const levelToIcon = (level: string) => {
  * @param description
  * @param level success info warning alert
  */
-export function Info({
-  description,
-  level,
-  title,
-  variant = 'panel',
-}: {
-  description: string;
-  level: string;
-  title?: string;
-  variant?: 'panel' | 'inline';
-}) {
-  const inline = variant === 'inline';
+export function Info({ description, level, title }: { description: string; level: string; title?: string }) {
   return (
-    <div
-      className={cn(
-        'flex max-w-full items-start gap-2',
-        levelToCellColor(level),
-        inline ? 'bg-transparent dark:bg-transparent' : 'rounded border border-current/20 p-3',
-      )}
-    >
+    <div className={`flex max-w-full items-start gap-2 rounded border border-current/20 ${levelToCellColor(level)} p-3`}>
       {levelToIcon(level)}
       <div className="min-w-0 flex-1">
         {title && <h2 className="font-normal">{title}</h2>}
         <p
-          className={inline ? 'text-balance leading-5' : 'text-sm leading-tight hyphens-auto'}
+          className="text-pretty text-sm leading-5"
           style={{ wordBreak: 'break-word', overflowWrap: 'anywhere' }}
         >
           {description}
