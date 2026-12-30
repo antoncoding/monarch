@@ -131,7 +131,8 @@ function MarketsTable({
   return (
     <div className={containerClassName}>
       <TableContainerWithHeader
-        title="Market overview"
+        title="Markets"
+        titleClassName="text-base text-secondary"
         actions={
           <MarketsTableActions
             onRefresh={() => {
@@ -144,7 +145,7 @@ function MarketsTable({
             marketUpdate={marketUpdate}
           />
         }
-        className="w-full"
+        className="w-full border-border/60"
       >
         {loading ? (
           <LoadingScreen

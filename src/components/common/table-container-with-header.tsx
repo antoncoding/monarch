@@ -1,9 +1,10 @@
 import Link from 'next/link';
 import { ArrowTopRightIcon } from '@radix-ui/react-icons';
+import { cn } from '@/utils/components';
 
-function TableHeading({ title, href }: { title: string; href?: string }) {
+function TableHeading({ title, href, className }: { title: string; href?: string; className?: string }) {
   return (
-    <h3 className="font-zen text-lg font-normal leading-6 text-primary">
+    <h3 className={cn('font-zen text-lg font-normal leading-6 text-primary', className)}>
       {href ? (
         <Link
           href={href}
@@ -22,6 +23,7 @@ function TableHeading({ title, href }: { title: string; href?: string }) {
 type TableContainerWithHeaderProps = {
   title: string;
   titleHref?: string;
+  titleClassName?: string;
   actions?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
@@ -50,13 +52,21 @@ type TableContainerWithHeaderProps = {
  *   <Table>...</Table>
  * </TableContainerWithHeader>
  */
-export function TableContainerWithHeader({ title, titleHref, actions, children, className = '' }: TableContainerWithHeaderProps) {
+export function TableContainerWithHeader({
+  title,
+  titleHref,
+  titleClassName,
+  actions,
+  children,
+  className,
+}: TableContainerWithHeaderProps) {
   return (
-    <div className={`rounded-lg border border-border bg-surface font-zen ${className}`}>
+    <div className={cn('rounded-lg border border-border bg-surface font-zen', className)}>
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3 pb-1">
         <TableHeading
           title={title}
           href={titleHref}
+          className={titleClassName}
         />
         {actions && <div className="flex items-center gap-2">{actions}</div>}
       </div>

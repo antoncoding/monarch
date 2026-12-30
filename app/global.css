@@ -466,9 +466,12 @@ table {
   --market-row-padding: clamp(0.3125rem, 2dvh - 0.625rem, 0.68rem);
 }
 
+.market-directory thead th {
+  border-bottom-color: hsl(var(--border) / 0.6);
+}
+
 .market-directory tbody td {
   padding: var(--market-row-padding, 0.68rem) 0.45rem;
-  border-top: 1px solid hsl(var(--border));
   font-size: 0.8125rem;
 }
 
