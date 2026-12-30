@@ -125,6 +125,12 @@ Check the limits in the [Morpho fetcher](../src/data-sources/morpho-api/fetchers
 - Simplify wording to provide a clear call to action; remove unnecessary explanations. Focus on what a user should do and what they should see, not what you want to say.
 - Modals should let the main panel own vertical scrolling; avoid nested scroll regions inside sections unless the content needs an independent fixed context.
 
+### Modal spacing and focus regression
+
+1. Open Supply with a pointer, then with Enter. The dialog should receive initial focus without highlighting the title or close action. Tab and Shift+Tab should show a visible focus indicator and stay in the dialog. Check that Create portfolio still focuses its name field.
+2. Switch to Withdraw on a supplied position and type an amount. Verify a neutral underline appears while editing and disappears on blur. The amount should align with its label. Cancel without submitting.
+3. Check Supply and Borrow with both overlay and space-reserving scrollbars. Use a short window to force vertical scrolling. Measure from the inside of the dialog border to the market row and amount cards. The two sides should match at 20 px with default font sizing, including the scrollbar. The close icon should align with the right edge of the cards.
+
 ## Local checks
 
 Use the project-pinned tools. Run focused tests as you iterate and the relevant checks on the final change. `pnpm exec biome check` accepts file paths, `pnpm typecheck` checks TypeScript, and `pnpm test:contracts` exercises the offline contracts. For data loading changes, report the observed traffic, what the user could do and any gaps.

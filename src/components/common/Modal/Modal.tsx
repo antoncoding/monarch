@@ -94,6 +94,13 @@ export function Modal({
         <Overlay className={cn('monarch-backdrop fixed inset-0', zIndexClasses.backdrop, backdropStyle)} />
         <Content
           ref={scrollBehavior === 'inside' ? alignModalScrollport : undefined}
+          onOpenAutoFocus={(event) => {
+            // Start on the dialog itself. Tab moves to the first control without opening on a highlighted action.
+            if (event.currentTarget instanceof HTMLElement) {
+              event.preventDefault();
+              event.currentTarget.focus({ preventScroll: true });
+            }
+          }}
           className={cn(
             'fixed left-[50%] top-[50%] translate-x-[-50%] translate-y-[-50%]',
             flexibleWidth ? 'max-w-[90vw]' : 'w-[90vw]',

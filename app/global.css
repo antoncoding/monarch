@@ -98,7 +98,7 @@
   }
 
   .modal-inset {
-    padding-inline: 1.5rem max(0px, 1.5rem - var(--modal-scrollbar, 0px));
+    padding-inline: 1.25rem max(0px, 1.25rem - var(--modal-scrollbar, 0px));
   }
 }
 
@@ -559,6 +559,12 @@ pre {
 .monarch-quiet-action:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: -2px;
+}
+
+/* Keep keyboard focus distinct from the orange transaction and selection states. */
+.monarch-modal :focus-visible {
+  @apply ring-[var(--color-text-secondary)];
+  outline-color: var(--color-text-secondary);
 }
 
 .monarch-quiet-action:enabled:is(:hover, :focus-visible) {

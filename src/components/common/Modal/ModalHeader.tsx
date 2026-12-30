@@ -38,7 +38,7 @@ export function ModalHeader({
   auxiliaryAction,
 }: ModalHeaderProps) {
   const isStandard = variant === 'standard';
-  const paddingClass = isStandard ? 'pt-6 pb-4' : 'pt-4 pb-3';
+  const paddingClass = isStandard ? 'pt-5 pb-3' : 'pt-4 pb-3';
   const titleSizeClass = isStandard ? 'text-2xl' : 'text-lg';
   const descriptionSizeClass = isStandard ? 'text-sm' : 'text-xs';
   const iconButtonBaseClass = 'monarch-quiet-action flex size-8 items-center justify-center';
@@ -48,7 +48,7 @@ export function ModalHeader({
   }
 
   return (
-    <div className={twMerge('modal-inset flex flex-col gap-2 font-zen font-normal', paddingClass, className)}>
+    <div className={twMerge('modal-inset flex flex-col gap-1 font-zen font-normal', paddingClass, className)}>
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3 text-primary">
           {mainIcon && <div className="shrink-0">{mainIcon}</div>}
@@ -72,9 +72,9 @@ export function ModalHeader({
                 type="button"
                 onClick={onClose}
                 aria-label={closeButtonAriaLabel}
-                className={iconButtonBaseClass}
+                className={`${iconButtonBaseClass} -mr-2`}
               >
-                <Cross2Icon className="size-3.5" />
+                <Cross2Icon className="size-4" />
               </button>
             )}
           </div>

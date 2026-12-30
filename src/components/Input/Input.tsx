@@ -181,7 +181,7 @@ export default function Input({
           onFocus={() => setIsFocused(true)}
           onBlur={handleBlur}
           onChange={onInputChange}
-          className={`w-full rounded focus:border-primary focus:outline-none ${embedded ? 'h-10 bg-transparent py-2 tabular-nums focus-visible:ring-2 focus-visible:ring-primary' : 'bg-hovered h-10 p-2'} ${
+          className={`w-full focus:outline-none ${embedded ? 'h-10 bg-transparent py-2 tabular-nums focus-visible:shadow-[inset_0_-2px_var(--color-text-secondary)]' : 'bg-hovered h-10 rounded p-2 focus:border-primary'} ${
             endAdornment != null && max !== undefined && max !== BigInt(0)
               ? 'pr-20'
               : endAdornment != null || (max !== undefined && max !== BigInt(0))
