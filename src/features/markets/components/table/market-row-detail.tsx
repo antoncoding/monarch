@@ -48,7 +48,7 @@ export function ExpandedMarketDetail({ market, marketMetrics }: ExpandedMarketDe
 
   return (
     <div className="grid gap-4 font-zen text-[13px] font-normal leading-5 lg:grid-cols-3 lg:gap-0 lg:divide-x lg:divide-border">
-      <section className="min-w-0 lg:pr-5">
+      <section className="min-w-0 lg:pr-5 [&_a]:w-auto">
         <h3 className="mb-2 text-base font-normal">Oracle</h3>
         <OracleTypeInfo
           oracleAddress={market.oracleAddress}
