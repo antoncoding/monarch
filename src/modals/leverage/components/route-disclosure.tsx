@@ -79,7 +79,7 @@ export function RouteDisclosure({ action, quote, route }: RouteDisclosureProps):
                 <button
                   type="button"
                   aria-label={`${item.name} route provider`}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
                 >
                   <Image
                     src={item.logo}

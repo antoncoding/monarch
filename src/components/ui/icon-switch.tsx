@@ -184,7 +184,7 @@ export function IconSwitch({
       onClick={handleToggle}
       onKeyDown={handleKeyDown}
       className={cn(
-        'relative inline-flex shrink-0 items-center justify-start overflow-hidden transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+        'relative inline-flex shrink-0 items-center justify-start overflow-hidden transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
         hasIcon ? 'rounded-lg ring-1 ring-[var(--color-background-secondary)]' : 'rounded-full',
         isSelected ? TRACK_COLOR[color] : 'bg-main',
         disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',

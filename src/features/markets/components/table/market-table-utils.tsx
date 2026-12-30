@@ -77,7 +77,7 @@ export function MarketUsdValue({ assets, usd, isEstimated }: { assets: string; u
   // Indexed rows use zero until a price arrives. Only a zero token balance
   // establishes zero dollars without a quote.
   if (assets === '0') return '$0.00';
-  if (usd == null || !Number.isFinite(usd) || usd <= 0) return '—';
+  if (usd == null || !Number.isFinite(usd) || usd <= 0) return '-';
   return (
     <EstimatedValueTooltip
       isEstimated={isEstimated}

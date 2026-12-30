@@ -49,7 +49,7 @@ export function ExpandedMarketDetail({ market, marketMetrics }: ExpandedMarketDe
   return (
     <div className="grid gap-4 font-zen text-[13px] font-normal leading-5 lg:grid-cols-3 lg:gap-0 lg:divide-x lg:divide-border">
       <section className="min-w-0 lg:pr-5 [&_a]:w-auto">
-        <h3 className="mb-2 text-base font-normal">Oracle</h3>
+        <h3 className="monarch-section-label mb-2">Oracle</h3>
         <OracleTypeInfo
           oracleAddress={market.oracleAddress}
           chainId={market.morphoBlue.chain.id}
@@ -57,11 +57,11 @@ export function ExpandedMarketDetail({ market, marketMetrics }: ExpandedMarketDe
       </section>
 
       <section className="min-w-0 lg:px-5">
-        <h3 className="mb-2 flex text-base font-normal">
+        <h3 className="monarch-section-label mb-2 flex">
           <Link
             href={`/market/${market.morphoBlue.chain.id}/${market.uniqueKey}`}
             prefetch={false}
-            className="group inline-flex items-center gap-1 rounded-sm no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            className="group inline-flex items-center gap-1 rounded-sm no-underline focus-visible:outline-2 focus-visible:outline-offset-2"
             aria-label={`Market state for ${market.loanAsset.symbol} / ${market.collateralAsset.symbol}`}
           >
             Market state
@@ -92,7 +92,7 @@ export function ExpandedMarketDetail({ market, marketMetrics }: ExpandedMarketDe
       </section>
 
       <section className="min-w-0 lg:pl-5">
-        <h3 className="mb-2 text-base font-normal">Warnings</h3>
+        <h3 className="monarch-section-label mb-2">Warnings</h3>
         <div className="space-y-2">
           {warningsWithDetail.length === 0 ? (
             <Info

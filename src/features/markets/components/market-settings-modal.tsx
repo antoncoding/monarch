@@ -61,7 +61,7 @@ export default function MarketSettingsModal({ isOpen, onOpenChange, zIndex = 'se
             <div className="space-y-3 border-b border-border pb-4">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-normal">Rows per page</h3>
+                  <h3 className="monarch-section-label">Rows per page</h3>
                   <p className="mt-1 text-xs text-secondary">
                     {automatic ? 'Fit complete rows to the window.' : 'Use a fixed number of rows.'}
                   </p>
@@ -114,7 +114,7 @@ export default function MarketSettingsModal({ isOpen, onOpenChange, zIndex = 'se
               )}
             </div>
             <div className="flex flex-col gap-4">
-              <h3 className="text-xs uppercase text-secondary">Visible Columns</h3>
+              <h3 className="monarch-section-label">Visible Columns</h3>
               <div className="flex flex-col gap-1">
                 {columnKeys.map((key) => (
                   <div

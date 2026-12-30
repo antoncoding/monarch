@@ -69,7 +69,7 @@ function RouteModeBadge({ value, availableModes, onValueChange }: RouteModeBadge
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="inline-flex rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/60"
+          className="inline-flex rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
         >
           {badge}
         </button>

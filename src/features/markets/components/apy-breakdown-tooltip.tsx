@@ -155,7 +155,7 @@ export function APYCell({ market, mode = 'supply', showCampaignDetails = false, 
   });
 
   const baseApyDecimal = mode === 'borrow' ? market.state.borrowApy : market.state.supplyApy;
-  if (baseApyDecimal == null) return '—';
+  if (baseApyDecimal == null) return '-';
   const baseAPY = baseApyDecimal * 100;
   const relevantCampaigns = filterCampaignsByMode(activeCampaigns, mode);
   const hasModeRewards = relevantCampaigns.length > 0;
@@ -194,7 +194,7 @@ export function APYCell({ market, mode = 'supply', showCampaignDetails = false, 
           <button
             type="button"
             onClick={showCampaignDetails ? () => setCampaignsOpen(true) : undefined}
-            className="inline-flex cursor-pointer items-center rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70"
+            className="inline-flex cursor-pointer items-center rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
             aria-label={showCampaignDetails ? `View ${modeLabel} reward campaigns` : `Show ${modeLabel} rate breakdown`}
           >
             {rateDisplay}

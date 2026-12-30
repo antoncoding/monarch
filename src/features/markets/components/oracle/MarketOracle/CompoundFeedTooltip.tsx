@@ -34,7 +34,7 @@ export function CompoundFeedTooltip({ feed, chainId, feedFreshness }: CompoundFe
             />
           </div>
         )}
-        <div className="font-zen font-normal">Compound Feed</div>
+        <div className="monarch-section-label">Compound Feed</div>
       </div>
 
       {/* Feed pair name */}
@@ -57,7 +57,7 @@ export function CompoundFeedTooltip({ feed, chainId, feedFreshness }: CompoundFe
 
       {/* External Links */}
       <div className="border-t border-gray-200/30 pt-3 dark:border-gray-600/20">
-        <div className="mb-2 font-zen text-sm font-normal text-gray-700 dark:text-gray-300">View on:</div>
+        <div className="monarch-section-label mb-2">View on</div>
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href={getExplorerURL(feed.address as Address, chainId)}

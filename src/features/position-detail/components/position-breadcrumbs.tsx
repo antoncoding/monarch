@@ -217,7 +217,7 @@ export function PositionBreadcrumbs({
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              className="flex items-center gap-1.5 rounded px-2 py-1 text-primary hover:bg-hovered/60 border border-transparent hover:border-border/60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/30"
+              className="flex items-center gap-1.5 rounded px-2 py-1 text-primary hover:bg-hovered/60 border border-transparent hover:border-border/60 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             >
               {networkImg && (
                 <Image

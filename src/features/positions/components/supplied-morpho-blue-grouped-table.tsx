@@ -111,10 +111,10 @@ function FirstDayHint() {
         <button
           type="button"
           aria-label="When will my earnings and rate appear?"
-          className="inline-flex h-8 items-center gap-1 rounded px-2 text-secondary hover:text-primary focus-visible:ring-2"
+          className="inline-flex h-8 items-center gap-1 rounded px-2 text-secondary hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2"
           onClick={(event) => event.stopPropagation()}
         >
-          <span aria-hidden>—</span>
+          <span aria-hidden>-</span>
           <ClockIcon aria-hidden />
         </button>
       </PopoverTrigger>
@@ -301,7 +301,7 @@ function GroupedSupplyRateCell({
     >
       <button
         type="button"
-        className="inline-flex cursor-help items-center rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/70"
+        className="inline-flex cursor-help items-center rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
         aria-label="Show weighted supply rate breakdown"
         onClick={(event) => event.stopPropagation()}
       >

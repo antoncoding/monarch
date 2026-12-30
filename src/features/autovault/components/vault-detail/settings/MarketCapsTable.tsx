@@ -123,7 +123,7 @@ export function MarketCapsTable({
                             }}
                             placeholder="100"
                             disabled={!isOwner}
-                            className="w-16 rounded bg-hovered px-2 py-1 text-right text-xs shadow-sm focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50"
+                            className="w-16 rounded bg-hovered px-2 py-1 text-right text-xs shadow-sm outline-hidden focus-visible:inset-shadow-field-focus disabled:opacity-50"
                           />
                           <span className="text-xs text-secondary">%</span>
                           <button
@@ -147,7 +147,7 @@ export function MarketCapsTable({
                             }}
                             placeholder="No limit"
                             disabled={!isOwner}
-                            className="w-24 rounded bg-hovered px-2 py-1 text-right text-xs shadow-sm focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50"
+                            className="w-24 rounded bg-hovered px-2 py-1 text-right text-xs shadow-sm outline-hidden focus-visible:inset-shadow-field-focus disabled:opacity-50"
                           />
                           <button
                             type="button"

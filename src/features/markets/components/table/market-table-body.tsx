@@ -117,7 +117,7 @@ export function MarketTableBody({
       return renderRateLoading();
     }
 
-    return '—';
+    return '-';
   };
 
   // Calculate colspan for expanded row based on visible columns
@@ -332,7 +332,7 @@ export function MarketTableBody({
                 >
                   <div className="flex justify-center text-sm">
                     {item.state.apyAtTarget == null ? (
-                      '—'
+                      '-'
                     ) : (
                       <RateFormatted
                         value={item.state.apyAtTarget}

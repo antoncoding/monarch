@@ -180,7 +180,7 @@ function DatePicker({
               <select
                 value={selectedHour}
                 onChange={(e) => handleHourChange(Number(e.target.value))}
-                className="h-8 w-full rounded-md bg-hovered px-2 font-zen text-xs text-primary focus:border-primary focus:outline-none"
+                className="h-8 w-full rounded-md bg-hovered px-2 font-zen text-xs text-primary focus-visible:inset-shadow-field-focus outline-hidden"
               >
                 {Array.from({ length: 24 }, (_, i) => i).map((hour) => (
                   <option

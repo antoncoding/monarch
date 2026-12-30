@@ -20,7 +20,8 @@
   /* Border and input */
   --color-border: hsl(var(--border));
   --color-input: hsl(var(--input));
-  --color-ring: hsl(var(--ring));
+  --color-ring: var(--color-text-secondary);
+  --inset-shadow-field-focus: inset 0 -1px var(--color-text-secondary);
 
   /* Card colors with DEFAULT and foreground */
   --color-card-DEFAULT: hsl(var(--card));
@@ -80,6 +81,9 @@
   * {
     @apply border-border;
   }
+  :focus-visible {
+    @apply outline-ring;
+  }
   body {
     @apply bg-background text-foreground;
   }
@@ -92,6 +96,11 @@
 }
 
 @layer components {
+  .monarch-section-label {
+    @apply font-zen text-xs font-normal uppercase tracking-wider;
+    color: var(--color-text-secondary);
+  }
+
   .monarch-scrollport {
     scrollbar-gutter: stable;
     scrollbar-width: thin;
@@ -264,7 +273,6 @@
   --destructive-foreground: 0 0% 100%;
   --border: 60 3% 89%;
   --input: var(--border);
-  --ring: 14 100% 57%;
 
   color-scheme: light;
 }
@@ -321,7 +329,6 @@
   --destructive-foreground: 0 0% 100%;
   --border: 210 3% 23%;
   --input: var(--border);
-  --ring: 14 100% 57%;
 
   color-scheme: dark;
 }
@@ -329,7 +336,8 @@
 .dark .shadow-sm,
 .dark .shadow-md,
 .dark .shadow-lg {
-  box-shadow: none; /* Kill the shadow in dark mode */
+  /* Suppress elevation while preserving inset field indicators and focus rings. */
+  @apply shadow-none;
   border: 1px solid rgba(255, 255, 255, 0.08); /* Add a subtle white ring */
 }
 
@@ -560,14 +568,8 @@ pre {
 }
 
 .monarch-quiet-action:focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2px solid var(--color-text-secondary);
   outline-offset: -2px;
-}
-
-/* Keep keyboard focus distinct from the orange transaction and selection states. */
-.monarch-modal :focus-visible {
-  @apply ring-[var(--color-text-secondary)];
-  outline-color: var(--color-text-secondary);
 }
 
 .monarch-quiet-action:enabled:is(:hover, :focus-visible) {

@@ -19,7 +19,7 @@ const SelectTrigger = React.forwardRef<
     ref={ref}
     className={cn(
       'flex h-10 w-full items-center justify-between rounded-md bg-surface px-3 py-2 text-sm text-primary font-zen',
-      'border border-border outline-none focus-visible:ring-2 focus-visible:ring-primary',
+      'border border-border outline-hidden focus-visible:border-ring',
       'disabled:cursor-not-allowed disabled:opacity-50',
       '[&>span]:line-clamp-1',
       className,
@@ -94,7 +94,7 @@ const SelectLabel = React.forwardRef<
   React.ElementRef<typeof SelectPrimitive.Label>,
   React.ComponentPropsWithoutRef<typeof SelectPrimitive.Label>
 >(({ className, ...props }, ref) => (
-  <SelectPrimitive.Label ref={ref} className={cn('py-1.5 pl-8 pr-2 text-sm font-normal font-zen', className)} {...props} />
+  <SelectPrimitive.Label ref={ref} className={cn('monarch-section-label py-1.5 pl-8 pr-2', className)} {...props} />
 ));
 SelectLabel.displayName = SelectPrimitive.Label.displayName;
 

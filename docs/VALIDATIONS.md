@@ -125,6 +125,10 @@ Check the limits in the [Morpho fetcher](../src/data-sources/morpho-api/fetchers
 - Simplify wording to provide a clear call to action; remove unnecessary explanations. Focus on what a user should do and what they should see, not what you want to say.
 - Modals should let the main panel own vertical scrolling; avoid nested scroll regions inside sections unless the content needs an independent fixed context.
 
+### Search and keyboard focus
+
+In light and dark mode, open the Positions address search by clicking the magnifier and again with Enter. The field should accept typing immediately with a thin neutral underline and no outer ring. Escape should close it. Check Markets search, compact search, and a dialog input as well. Tab and Shift+Tab should visibly identify the focused control without an orange outline. Keep validation errors visible.
+
 ### Modal spacing and focus regression
 
 1. Open Supply with a pointer, then with Enter. The dialog should receive initial focus without highlighting the title or close action. Tab and Shift+Tab should show a visible focus indicator and stay in the dialog. Check that Create portfolio still focuses its name field.

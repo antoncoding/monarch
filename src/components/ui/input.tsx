@@ -4,7 +4,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/utils/components';
 
 const inputVariants = cva(
-  'flex w-full rounded-md bg-surface px-3 py-2 text-sm text-primary outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50 font-zen transition-colors motion-reduce:transition-none',
+  'flex w-full rounded-md bg-surface px-3 py-2 text-sm text-primary outline-hidden disabled:cursor-not-allowed disabled:opacity-50 font-zen transition-colors motion-reduce:transition-none',
   {
     variants: {
       variant: {
@@ -91,7 +91,11 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
             type={type}
             className={cn(
               inputVariants({ variant, inputSize: size }),
-              isInvalid && 'border-red-500 focus-visible:ring-red-500/20',
+              isInvalid
+                ? 'border-red-500 focus-visible:ring-2 focus-visible:ring-red-500/20'
+                : variant === 'default'
+                  ? 'focus-visible:border-ring'
+                  : 'focus-visible:inset-shadow-field-focus',
               startContent && 'pl-10',
               endContent && 'pr-10',
               'placeholder-secondary',

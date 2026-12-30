@@ -66,7 +66,7 @@ export function TrustedByCell({ vaults, loading, incomplete, badgeSize = TRUSTED
           N/A
         </span>
       );
-    return <span className="text-xs text-secondary">{loading ? '…' : '–'}</span>;
+    return <span className="text-xs text-secondary">{loading ? '…' : '-'}</span>;
   }
 
   const preview = vaults.slice(0, 3);
@@ -76,7 +76,7 @@ export function TrustedByCell({ vaults, loading, incomplete, badgeSize = TRUSTED
     <Tooltip
       content={
         <TooltipContent
-          title={<span className="text-sm font-normal">Morpho-listed vaults · {vaults.length}</span>}
+          title={<span className="monarch-section-label mb-1 block">Morpho-listed vaults · {vaults.length}</span>}
           secondaryDetail={incomplete ? 'Some vault allocations could not be refreshed.' : undefined}
           detail={
             <div className="flex max-h-[min(21rem,55vh)] flex-col gap-2 overflow-y-auto overscroll-contain">

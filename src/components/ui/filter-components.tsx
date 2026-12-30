@@ -4,7 +4,7 @@ export function FilterSection({ title, helper, children }: { title: ReactNode; h
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col">
-        <span className="font-zen text-sm font-normal text-primary">{title}</span>
+        <span className="monarch-section-label">{title}</span>
         {helper && <span className="font-zen text-xs text-secondary">{helper}</span>}
       </div>
       <div className="flex flex-col gap-3">{children}</div>

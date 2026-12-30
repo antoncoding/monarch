@@ -170,7 +170,7 @@ function Minimum({ threshold }: { threshold: AdvancedFilters['thresholds'][numbe
         />
         {label}
       </label>
-      <label className="flex h-8 items-center gap-1 rounded-md border border-border bg-hovered px-2 text-xs text-secondary focus-within:border-primary">
+      <label className="flex h-8 items-center gap-1 rounded-md border border-border bg-hovered px-2 text-xs text-secondary focus-within:border-ring">
         $
         <input
           type="text"
@@ -232,7 +232,7 @@ export function AdvancedMarketFilters({ controls }: { controls: AdvancedFilters 
     <div className="divide-y divide-border text-[13px] [&_[role=switch][aria-checked=false]]:bg-slate-300! dark:[&_[role=switch][aria-checked=false]]:bg-slate-600!">
       <section className="pb-2">
         <div className="mb-1 flex h-7 items-center justify-between text-xs text-secondary">
-          <h3 className="flex items-center gap-1.5 font-medium">
+          <h3 className="monarch-section-label flex items-center gap-1.5">
             {guardCount > 0 ? <GoShieldCheck /> : <GoShield />}
             Risk guards · {guardCount}/{guards.length}
           </h3>
@@ -256,7 +256,7 @@ export function AdvancedMarketFilters({ controls }: { controls: AdvancedFilters 
         ))}
       </section>
       <section className="py-3">
-        <h3 className="mb-2 text-xs font-medium text-secondary">Minimums · USD</h3>
+        <h3 className="monarch-section-label mb-2">Minimums · USD</h3>
         <div className="grid grid-cols-3 gap-3">
           {thresholds.map((threshold) => (
             <Minimum

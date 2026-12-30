@@ -132,7 +132,6 @@ function MarketsTable({
     <div className={containerClassName}>
       <TableContainerWithHeader
         title="Markets"
-        titleClassName="text-base text-secondary"
         actions={
           <MarketsTableActions
             onRefresh={() => {

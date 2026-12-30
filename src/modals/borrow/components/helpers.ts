@@ -139,7 +139,7 @@ export const computeHealthScoreFromLtv = ({ ltv, lltv }: { ltv: bigint; lltv: bi
 };
 
 export const formatHealthScore = (healthScore: number | null, fractionDigits = 2): string => {
-  if (healthScore == null || !Number.isFinite(healthScore)) return '—';
+  if (healthScore == null || !Number.isFinite(healthScore)) return '-';
   return healthScore.toFixed(fractionDigits);
 };
 
@@ -178,7 +178,7 @@ export const formatRelativeLiquidationPriceMove = ({
   wrapInParentheses?: boolean;
 }): string => {
   if (percentChange == null || !Number.isFinite(percentChange)) {
-    return '—';
+    return '-';
   }
 
   const signedValue =
@@ -203,7 +203,7 @@ export const formatMarketOraclePriceWithSymbol = ({
   loanSymbol: string;
 }): string => {
   if (oraclePrice <= 0n) {
-    return '—';
+    return '-';
   }
 
   return `${formatMarketOraclePrice({

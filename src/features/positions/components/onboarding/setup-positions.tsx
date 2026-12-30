@@ -319,7 +319,7 @@ export function SetupPositions({ onClose }: { onClose: () => void }) {
                             value={amounts[market.uniqueKey] ?? ''}
                             onChange={(e) => handleAmountChange(market.uniqueKey, e.target.value)}
                             placeholder="0.0"
-                            className="bg-hovered focus:border-primary h-7 w-full rounded px-2 text-right tabular-nums text-xs focus:outline-none"
+                            className="bg-hovered focus-visible:inset-shadow-field-focus h-7 w-full rounded px-2 text-right tabular-nums text-xs outline-hidden"
                             disabled={isLocked}
                           />
                         </div>

@@ -128,7 +128,7 @@ function Options({
     <fieldset className="min-w-0 flex-1">
       <legend className="sr-only">{title}</legend>
       <div className="flex h-7 items-center justify-between px-2 text-xs text-secondary">
-        <span className="font-medium">{title}</span>
+        <span className="monarch-section-label">{title}</span>
         <button
           type="button"
           aria-label={`Clear ${title}`}
@@ -144,7 +144,7 @@ function Options({
           <label
             key={id}
             className={cn(
-              'flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] focus-within:ring-inset focus-within:ring-1 focus-within:ring-primary motion-safe:transition-colors motion-safe:duration-100',
+              'flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] has-focus-visible:ring-inset has-focus-visible:ring-1 has-focus-visible:ring-ring motion-safe:transition-colors motion-safe:duration-100',
               selected ? 'bg-primary/15 hover:bg-primary/20' : 'hover:bg-foreground/[0.06]',
             )}
           >
@@ -294,7 +294,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
           )}
         </h1>
         <div className="flex flex-wrap items-center gap-2">
-          <label className="flex h-9 w-[clamp(180px,21vw,290px)] items-center gap-2 rounded-md border border-border bg-surface px-3 focus-within:ring-1 focus-within:ring-primary">
+          <label className="flex h-9 w-[clamp(180px,21vw,290px)] items-center gap-2 rounded-md border border-border bg-surface px-3 focus-within:border-ring">
             <MagnifyingGlassIcon className="size-4 shrink-0 text-secondary" />
             <input
               type="search"
@@ -418,7 +418,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
                     placeholder="Find an asset"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    className="mb-2 h-9 w-full rounded-md border border-border bg-hovered px-3 text-[13px] focus-visible:outline-primary"
+                    className="mb-2 h-9 w-full rounded-md border border-border bg-hovered px-3 text-[13px] outline-hidden focus-visible:border-ring"
                   />
                   <div className="flex gap-2">
                     <Options

@@ -34,7 +34,7 @@ export const getPositionsPeriodShortLabel = (period: EarningsPeriod): string =>
 export function EarningsPeriodRange({ startTimestamp, endTimestamp }: EarningsTimeRange) {
   const timeZone = useAppSettings((state) => state.timeZone);
   const period = formatCompactTimeRange(new Date(startTimestamp * 1000), new Date(endTimestamp * 1000), timeZone);
-  if (!period) return '—';
+  if (!period) return '-';
   return (
     <>
       {period.range}
@@ -59,7 +59,7 @@ export function PositionsPeriodSettingsButton({ period, onPeriodChange, classNam
     <Button
       variant="surface"
       size="xs"
-      className={cn('h-5 min-w-0 px-1.5 text-[11px] font-normal leading-none text-secondary shadow-none focus-visible:ring-2', className)}
+      className={cn('h-5 min-w-0 px-1.5 text-[11px] font-normal leading-none text-secondary shadow-none', className)}
       onClick={onOpen}
       aria-label={`Analytics period settings, currently ${selectedLabel}`}
     >

@@ -48,7 +48,7 @@ export function ExpandableSearchInput({ value, onChange, placeholder = 'Search..
       className={cn(
         'bg-surface flex h-10 items-center gap-2 rounded-md px-3 shadow-sm font-zen',
         'transition-[width] duration-200 ease-out',
-        'focus-within:ring-1 focus-within:ring-primary/50',
+        'focus-within:inset-shadow-field-focus',
         shouldExpand ? 'w-[320px]' : 'w-[180px]',
       )}
     >

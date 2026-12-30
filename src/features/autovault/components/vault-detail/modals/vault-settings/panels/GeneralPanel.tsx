@@ -50,12 +50,12 @@ export function GeneralPanel({ vaultAddress, chainId, onNavigateToDetail }: Gene
         <div className="space-y-4 pt-2">
           <div className="space-y-1">
             <p className="text-xs uppercase text-secondary">Vault Name</p>
-            <p className="text-sm font-medium text-primary">{defaultName || '--'}</p>
+            <p className="text-sm font-medium text-primary">{defaultName || '-'}</p>
           </div>
 
           <div className="space-y-1">
             <p className="text-xs uppercase text-secondary">Vault Symbol</p>
-            <p className="text-sm font-medium text-primary">{defaultSymbol || '--'}</p>
+            <p className="text-sm font-medium text-primary">{defaultSymbol || '-'}</p>
           </div>
         </div>
       </div>

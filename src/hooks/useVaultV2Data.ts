@@ -155,7 +155,7 @@ export function useVaultV2Data({ vaultAddress, chainId }: UseVaultV2DataArgs) {
 
       const assetAddress = monarchVault?.asset || rpcFallback?.assetAddress || '';
       const token = assetAddress ? findToken(assetAddress, chainId) : undefined;
-      const tokenSymbol = token?.symbol ?? '--';
+      const tokenSymbol = token?.symbol ?? '-';
       const tokenDecimals = token?.decimals ?? 18;
       const curator = monarchVault?.curator || rpcFallback?.curator || '';
       const capsData = monarchVault
@@ -181,7 +181,7 @@ export function useVaultV2Data({ vaultAddress, chainId }: UseVaultV2DataArgs) {
         capsData,
         adapters: monarchVault?.adapters ?? rpcFallback?.adapters ?? [],
         adapterDetails: monarchVault?.adapterDetails ?? [],
-        curatorDisplay: curator ? getSlicedAddress(curator as Address) : '--',
+        curatorDisplay: curator ? getSlicedAddress(curator as Address) : '-',
       } satisfies VaultV2Data;
     },
     enabled: Boolean(normalizedVaultAddress),

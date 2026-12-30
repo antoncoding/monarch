@@ -146,7 +146,7 @@ export function PositionStats({ market, userPosition, positionLoading, cardStyle
           <span>{rateLabel}:</span>
           <div className="flex items-center gap-2">
             {market.state.supplyApy == null ? (
-              <span>—</span>
+              <span>-</span>
             ) : (
               <APYCell
                 market={market}
@@ -159,7 +159,7 @@ export function PositionStats({ market, userPosition, positionLoading, cardStyle
           <span>{borrowRateLabel}:</span>
           <div className="flex items-center gap-2">
             {market.state.borrowApy == null ? (
-              <span>—</span>
+              <span>-</span>
             ) : (
               <APYCell
                 market={market}

@@ -7,14 +7,10 @@ type VaultVersionBadgeProps = {
 };
 
 export function VaultVersionBadge({ vault }: VaultVersionBadgeProps) {
-  const isV2 = vault.version === 'v2';
+  if (vault.version === 'v2') return null;
 
   return (
-    <span
-      className={`inline-flex shrink-0 rounded-sm px-1.5 py-0.5 text-[10px] font-medium leading-none ${
-        isV2 ? 'bg-primary/10 text-primary' : 'bg-hovered text-secondary'
-      }`}
-    >
+    <span className="inline-flex shrink-0 rounded-sm bg-hovered px-1.5 py-0.5 text-[10px] font-medium leading-none text-secondary">
       {vault.version}
     </span>
   );

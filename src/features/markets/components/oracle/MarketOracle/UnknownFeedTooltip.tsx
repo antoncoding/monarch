@@ -24,7 +24,7 @@ export function UnknownFeedTooltip({ feed, chainId, feedFreshness }: UnknownFeed
           className="text-secondary"
           size={16}
         />
-        <div className="font-zen font-normal">Unknown Price Feed</div>
+        <div className="monarch-section-label">Unknown Price Feed</div>
       </div>
 
       {/* Description */}
@@ -36,7 +36,7 @@ export function UnknownFeedTooltip({ feed, chainId, feedFreshness }: UnknownFeed
 
       {/* External Links */}
       <div className="border-t border-gray-200/30 pt-3 dark:border-gray-600/20">
-        <div className="mb-2 font-zen text-sm font-normal text-gray-700 dark:text-gray-300">View contract:</div>
+        <div className="monarch-section-label mb-2">View contract</div>
         <div className="flex items-center gap-2">
           <Link
             href={getExplorerURL(feed.address as Address, chainId)}

@@ -167,7 +167,7 @@ export function RebalanceActionRow({
               valueClassName="text-sm text-foreground"
             />
           ) : (
-            <span className="inline-block min-w-[60px] whitespace-nowrap text-right text-sm text-foreground">--</span>
+            <span className="inline-block min-w-[60px] whitespace-nowrap text-right text-sm text-foreground">-</span>
           )}
         </div>
 
@@ -180,7 +180,7 @@ export function RebalanceActionRow({
               previewUtilization={previewState?.utilization ?? null}
             />
           ) : (
-            <span className="inline-block min-w-[60px] whitespace-nowrap text-right text-sm text-foreground">--</span>
+            <span className="inline-block min-w-[60px] whitespace-nowrap text-right text-sm text-foreground">-</span>
           )}
         </div>
       </div>
@@ -195,7 +195,7 @@ export function RebalanceActionRow({
                 value={displayAmount}
                 onChange={(e) => onAmountChange?.(e.target.value)}
                 placeholder="0.0"
-                className="h-full w-32 rounded-md bg-transparent px-2 pr-8 text-right text-sm focus:border-primary focus:outline-none"
+                className="h-full w-32 rounded-md bg-transparent px-2 pr-8 text-right text-sm focus-visible:inset-shadow-field-focus outline-hidden"
               />
               <div className="absolute right-2 top-1/2 -translate-y-1/2">
                 <TokenIcon

@@ -62,7 +62,7 @@ function Calendar({
           defaultClassNames.dropdowns,
         ),
         dropdown_root: cn(
-          'relative border border-border rounded-sm shadow-sm has-focus:border-primary has-focus:ring-primary/50 has-focus:ring-[3px]',
+          'relative border border-border rounded-sm shadow-sm has-focus-visible:inset-shadow-field-focus',
           defaultClassNames.dropdown_root,
         ),
         dropdown: cn('absolute inset-0 opacity-0', defaultClassNames.dropdown),
@@ -144,8 +144,8 @@ function CalendarDayButton({ className, day, modifiers, ...props }: React.Compon
       data-range-end={modifiers.range_end}
       data-range-middle={modifiers.range_middle}
       className={cn(
-        'data-[selected-single=true]:bg-primary data-[selected-single=true]:text-primary-foreground data-[range-middle=true]:bg-hovered data-[range-middle=true]:text-primary data-[range-start=true]:bg-primary data-[range-start=true]:text-primary-foreground data-[range-end=true]:bg-primary data-[range-end=true]:text-primary-foreground group-data-[focused=true]/day:border-primary group-data-[focused=true]/day:ring-primary/50',
-        'flex aspect-square !h-[var(--cell-size)] !w-[var(--cell-size)] !min-w-[var(--cell-size)] flex-col gap-0 font-normal leading-none text-xs group-data-[focused=true]/day:relative group-data-[focused=true]/day:z-10 group-data-[focused=true]/day:ring-[3px] !p-0',
+        'data-[selected-single=true]:bg-primary data-[selected-single=true]:text-primary-foreground data-[range-middle=true]:bg-hovered data-[range-middle=true]:text-primary data-[range-start=true]:bg-primary data-[range-start=true]:text-primary-foreground data-[range-end=true]:bg-primary data-[range-end=true]:text-primary-foreground',
+        'flex aspect-square !h-[var(--cell-size)] !w-[var(--cell-size)] !min-w-[var(--cell-size)] flex-col gap-0 font-normal leading-none text-xs group-data-[focused=true]/day:relative group-data-[focused=true]/day:z-10 !p-0',
         'data-[range-end=true]:rounded-sm data-[range-end=true]:rounded-r-sm data-[range-middle=true]:rounded-none data-[range-start=true]:rounded-sm data-[range-start=true]:rounded-l-sm',
         '[&_svg]:!size-3',
         defaultClassNames.day,

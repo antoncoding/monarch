@@ -21,7 +21,7 @@ function MoreCollateralsBadge({ collaterals, chainId, badgeSize = 20 }: MoreColl
     <Tooltip
       content={
         <TooltipContent
-          title={<span className="text-sm font-normal">More collaterals</span>}
+          title={<span className="monarch-section-label mb-1 block">More collaterals</span>}
           detail={
             <div className="flex flex-col gap-2">
               {collaterals.map((collateral, index) => (

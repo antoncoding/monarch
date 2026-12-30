@@ -353,7 +353,7 @@ export default function VaultContent() {
   }, [baseVaultRate]);
 
   const totalAssetsLabel = useMemo(() => {
-    if (vaultContract.totalAssets === undefined || tokenDecimals === undefined) return '--';
+    if (vaultContract.totalAssets === undefined || tokenDecimals === undefined) return '-';
 
     try {
       const numericAssets = formatBalance(vaultContract.totalAssets, tokenDecimals);
@@ -363,7 +363,7 @@ export default function VaultContent() {
 
       return `${formattedAssets}${tokenSymbol ? ` ${tokenSymbol}` : ''}`.trim();
     } catch (_error) {
-      return '--';
+      return '-';
     }
   }, [tokenDecimals, tokenSymbol, vaultContract.totalAssets]);
 

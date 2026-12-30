@@ -2466,7 +2466,7 @@ test('market balances remain visible before pricing, with a peg estimate or a mi
   assert.equal(pending.isCatalogLoading, true);
   assert.equal(pending.markets[0].state.supplyAssetsUsd, 12);
   assert.equal(pending.markets[0].hasUSDPrice, false);
-  assert.match(cell(pending.markets[1]), /—.*12.00 TEST/);
+  assert.match(cell(pending.markets[1]), />-<.*12\.00 TEST/);
   assert.match(cell({ ...unpriced, state: { supplyAssets: '0', supplyAssetsUsd: 0 } }), /\$0\.00/);
   client.setQueryData(['tokenPrices', 'catalog'], { prices: new Map([[getTokenPriceKey(userAddress, 1), 2]]), error: null });
   const quoted = render();

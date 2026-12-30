@@ -141,7 +141,7 @@ function renderHistoricalRateValue(value: number | null | undefined, isRateEnric
     );
   }
 
-  return '—';
+  return '-';
 }
 
 export function BorrowedMorphoBlueRowDetail({ row }: BorrowedMorphoBlueRowDetailProps) {
@@ -182,7 +182,7 @@ export function BorrowedMorphoBlueRowDetail({ row }: BorrowedMorphoBlueRowDetail
   const { currentLtvLabel, displayLtv, liquidationOraclePrice, lltv, lltvLabel, ltvWidth, oraclePrice } =
     deriveBorrowPositionMetrics(resolvedRow);
   const currentPrice = formatBorrowPositionPrice(resolvedRow, oraclePrice);
-  const liquidationPrice = liquidationOraclePrice == null ? '—' : formatBorrowPositionPrice(resolvedRow, liquidationOraclePrice);
+  const liquidationPrice = liquidationOraclePrice == null ? '-' : formatBorrowPositionPrice(resolvedRow, liquidationOraclePrice);
   const priceMove =
     liquidationOraclePrice == null
       ? null
@@ -196,7 +196,7 @@ export function BorrowedMorphoBlueRowDetail({ row }: BorrowedMorphoBlueRowDetail
       : `font-zen text-sm tabular-nums text-right ${getLTVColor(displayLtv, lltv)}`;
   const ltvBarClassName = displayLtv == null ? 'bg-gray-500/50' : getLTVProgressColor(displayLtv, lltv);
   const liquidationTooltip =
-    liquidationPrice === '—' ? null : (
+    liquidationPrice === '-' ? null : (
       <TooltipContent
         title="Liquidation Price"
         detail={
@@ -274,7 +274,7 @@ export function BorrowedMorphoBlueRowDetail({ row }: BorrowedMorphoBlueRowDetail
               tooltipSecondaryDetail={`Liquidation starts at ${lltvLabel}.`}
               value={
                 currentLtvLabel == null ? (
-                  '—'
+                  '-'
                 ) : (
                   <span>
                     <span>{currentLtvLabel}</span>

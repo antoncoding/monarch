@@ -449,24 +449,27 @@ import Input from '@/components/Input/Input';
 
 #### Text Inputs
 
+Use the shared input for automatic focus styling. Custom filled fields use `outline-hidden focus-visible:inset-shadow-field-focus`. Bordered fields use `focus-visible:border-ring`, or `focus-within:border-ring` on a field wrapper. Keep keyboard focus neutral in both themes.
+
 ```tsx
-<input
-  type="text"
+import { Input } from '@/components/ui/input';
+
+<Input
   placeholder="Enter text..."
   value={inputValue}
-  onChange={(e) => handleChange(e.target.value)}
-  className="bg-hovered h-10 w-full rounded p-2 focus:border-primary focus:outline-none"
+  onValueChange={handleChange}
 />
 ```
 
 #### Error States
 
 ```tsx
-className={`bg-hovered h-10 w-full rounded p-2 focus:border-primary focus:outline-none ${
-  error ? 'border border-red-500 focus:border-red-500' : ''
-}`}
-
-{error && <p className="text-sm text-red-500">{error}</p>}
+<Input
+  value={inputValue}
+  onValueChange={handleChange}
+  isInvalid={Boolean(error)}
+  errorMessage={error}
+/>
 ```
 
 ---

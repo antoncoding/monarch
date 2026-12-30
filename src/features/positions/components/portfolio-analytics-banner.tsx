@@ -47,7 +47,7 @@ const BREAKDOWN_HEADING_CLASS = 'font-zen text-[10px] uppercase leading-4 tracki
 
 function formatRate(value: number | null): string {
   if (value === null || !Number.isFinite(value)) {
-    return '—';
+    return '-';
   }
 
   return `${formatReadable(value * 100)}%`;
@@ -91,7 +91,7 @@ function formatDebtSourceCaption(items: AssetBreakdownItem[]): string {
 
 // Distinguish zero holdings from holdings with no USD quote.
 function formatPricedTotal(total: number, items: AssetBreakdownItem[]): string {
-  return items.length && items.every((item) => item.usdValue === null) ? '—' : formatUsdValue(total);
+  return items.length && items.every((item) => item.usdValue === null) ? '-' : formatUsdValue(total);
 }
 
 function priceCaption(items: AssetBreakdownItem[], caption: string, error: Error | null): string {
@@ -215,7 +215,7 @@ function PortfolioMetricBox({
             margin={2}
           />
         ) : error ? (
-          <span className={cn(METRIC_VALUE_CLASS, 'text-secondary')}>—</span>
+          <span className={cn(METRIC_VALUE_CLASS, 'text-secondary')}>-</span>
         ) : (
           <span className={cn(METRIC_VALUE_CLASS, 'inline-flex items-center gap-1', muted && 'text-secondary')}>{value}</span>
         )}
@@ -347,7 +347,7 @@ export function PortfolioAnalyticsBanner({
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-6 w-6 p-1 text-secondary focus-visible:ring-2 focus-visible:ring-primary"
+                        className="h-6 w-6 p-1 text-secondary"
                         aria-label={`Which positions are included in average ${rateLabel}?`}
                       >
                         <IoWarningOutline

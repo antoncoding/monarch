@@ -22,7 +22,7 @@ export function AutovaultBadge({ allocators }: { allocators: string[] }) {
         type="button"
         aria-label="Autovault"
         onClick={(event) => event.stopPropagation()}
-        className="inline-flex shrink-0 cursor-help rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+        className="inline-flex shrink-0 cursor-help rounded focus-visible:outline focus-visible:outline-2"
       >
         <Badge
           size="sm"
