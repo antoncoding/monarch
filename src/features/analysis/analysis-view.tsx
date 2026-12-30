@@ -842,7 +842,7 @@ function AnalysisTableContainer({ title, children }: { title: string; children: 
   return (
     <div className="rounded-md bg-surface font-zen shadow-sm">
       <div className="flex items-center justify-between border-b border-gray-200 px-6 py-3 dark:border-gray-800">
-        <h3 className="text-xs uppercase text-secondary">{title}</h3>
+        <h3 className="monarch-section-label">{title}</h3>
       </div>
       <div className="overflow-x-auto pb-4">{children}</div>
     </div>

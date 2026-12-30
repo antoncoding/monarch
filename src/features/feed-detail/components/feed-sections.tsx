@@ -484,6 +484,7 @@ export function OracleCoverageSection({ occurrences, chainId }: { occurrences: F
   return (
     <SectionShell
       title="Oracle Contracts"
+      titleClassName="monarch-section-label"
       detail="Oracle contracts that reference this feed."
     >
       {uniqueOccurrences.length === 0 ? (
@@ -548,7 +549,10 @@ export function MarketsSection({ dependencies, chainId }: { dependencies: FeedMa
   const paginatedDependencies = dependencies.slice((safePage - 1) * MARKETS_PAGE_SIZE, safePage * MARKETS_PAGE_SIZE);
 
   return (
-    <SectionShell title="Markets Using This Feed">
+    <SectionShell
+      title="Markets Using This Feed"
+      titleClassName="monarch-section-label"
+    >
       {dependencies.length === 0 ? (
         <p className="text-sm text-secondary">No loaded markets currently use this feed.</p>
       ) : (

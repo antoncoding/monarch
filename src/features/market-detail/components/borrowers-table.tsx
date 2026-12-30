@@ -13,6 +13,7 @@ import { TokenIcon } from '@/components/shared/token-icon';
 import { TooltipContent } from '@/components/shared/tooltip-content';
 import { useAppSettings } from '@/stores/useAppSettings';
 import { useMarketDetailPreferences } from '@/stores/useMarketDetailPreferences';
+import { TableContainerWithHeader } from '@/components/common/table-container-with-header';
 import { MONARCH_PRIMARY } from '@/constants/chartColors';
 import { getKlerosAddressTagKey } from '@/data-sources/kleros/address-tags';
 import { useKlerosAddressTagsQuery } from '@/hooks/queries/useKlerosAddressTagsQuery';
@@ -153,63 +154,65 @@ export function BorrowersTable({ chainId, market, minShares, oraclePrice, onOpen
   const emptyStateColSpan =
     5 + (showHealthScore ? 1 : 0) + (showDaysToLiquidation ? 1 : 0) + (showLiquidationPrice ? 1 : 0) + (showDeveloperOptions ? 1 : 0);
 
+  const headerActions = (
+    <>
+      <Tooltip
+        content={
+          <TooltipContent
+            title="Filters"
+            detail="Filter borrowers by minimum borrow amount"
+            icon={<GoFilter size={14} />}
+          />
+        }
+      >
+        <Button
+          variant="ghost"
+          size="sm"
+          className="min-w-0 px-2 text-secondary"
+          aria-label="Borrower filters"
+          onClick={onOpenFiltersModal}
+        >
+          <GoFilter
+            size={14}
+            style={{ color: hasActiveFilter ? MONARCH_PRIMARY : undefined }}
+          />
+        </Button>
+      </Tooltip>
+
+      <Tooltip
+        content={
+          <TooltipContent
+            title="Table Preferences"
+            detail="Configure borrower table columns"
+          />
+        }
+      >
+        <Button
+          aria-label="Borrower Table Preferences"
+          variant="ghost"
+          size="sm"
+          className="text-secondary min-w-0 px-2"
+          onClick={() => setIsSettingsModalOpen(true)}
+        >
+          <GearIcon className="h-3 w-3" />
+        </Button>
+      </Tooltip>
+    </>
+  );
+
   return (
     <div>
-      <div className="mb-4 flex items-center justify-between">
-        <h4 className="text-lg text-secondary">Top Borrowers</h4>
-        <div className="flex items-center gap-2">
-          <Tooltip
-            content={
-              <TooltipContent
-                title="Filters"
-                detail="Filter borrowers by minimum borrow amount"
-                icon={<GoFilter size={14} />}
-              />
-            }
-          >
-            <Button
-              variant="ghost"
-              size="sm"
-              className="min-w-0 px-2 text-secondary"
-              aria-label="Borrower filters"
-              onClick={onOpenFiltersModal}
-            >
-              <GoFilter
-                size={14}
-                style={{ color: hasActiveFilter ? MONARCH_PRIMARY : undefined }}
-              />
-            </Button>
-          </Tooltip>
+      <TableContainerWithHeader
+        title="Top Borrowers"
+        actions={headerActions}
+      >
+        <div className="relative">
+          {isFetching && (
+            <div className="absolute inset-0 z-10 flex items-center justify-center rounded bg-surface/80 backdrop-blur-sm">
+              <Spinner size={24} />
+            </div>
+          )}
 
-          <Tooltip
-            content={
-              <TooltipContent
-                title="Table Preferences"
-                detail="Configure borrower table columns"
-              />
-            }
-          >
-            <Button
-              aria-label="Borrower Table Preferences"
-              variant="ghost"
-              size="sm"
-              className="text-secondary min-w-0 px-2"
-              onClick={() => setIsSettingsModalOpen(true)}
-            >
-              <GearIcon className="h-3 w-3" />
-            </Button>
-          </Tooltip>
-        </div>
-      </div>
-
-      <div className="relative">
-        {isFetching && (
-          <div className="absolute inset-0 z-10 flex items-center justify-center rounded bg-surface/80 backdrop-blur-sm">
-            <Spinner size={24} />
-          </div>
-        )}
-
-        <div className="bg-surface shadow-sm rounded overflow-hidden">
           <Table
             key={tableKey}
             aria-label="Market borrowers"
@@ -356,7 +359,7 @@ export function BorrowersTable({ chainId, market, minShares, oraclePrice, onOpen
             </TableBody>
           </Table>
         </div>
-      </div>
+      </TableContainerWithHeader>
 
       {totalCount > 0 && (
         <TablePagination

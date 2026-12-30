@@ -180,11 +180,21 @@ export function DetailRow({ label, value }: { label: string; value: ReactNode })
   );
 }
 
-export function SectionShell({ title, children, detail }: { title: string; children: ReactNode; detail?: string }) {
+export function SectionShell({
+  title,
+  children,
+  detail,
+  titleClassName = 'text-sm font-medium text-primary',
+}: {
+  title: string;
+  children: ReactNode;
+  detail?: string;
+  titleClassName?: string;
+}) {
   return (
     <section className="rounded border border-border bg-surface shadow-sm">
       <div className="border-b border-border px-5 py-4">
-        <h2 className="text-sm font-medium text-primary">{title}</h2>
+        <h2 className={titleClassName}>{title}</h2>
         {detail && <p className="mt-1 text-xs text-secondary">{detail}</p>}
       </div>
       <div className="p-5">{children}</div>

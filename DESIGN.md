@@ -241,7 +241,8 @@ Navigation is a fixed top product bar with simple text links, dashed dividers, a
 
 Tables are the core product affordance and should stay dense, scannable, and structurally predictable.
 
-- **Header:** Surface background, small muted labels, generous column padding.
+- **Table title:** Place one 12px uppercase secondary label inside the card, with filters and settings on the right. Use `TableContainerWithHeader` for standard tables.
+- **Column headers:** Surface background, small muted labels, generous column padding.
 - **Rows:** Surface background with hover layer. Existing table row hover and focused indicators are allowed as table-specific orientation signals.
 - **Density:** Prefer compact controls and stable column widths over spacious card layouts.
 - **Pagination / Settings:** Reuse existing compact surface controls and settings modal patterns.
