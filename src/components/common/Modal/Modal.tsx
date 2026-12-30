@@ -44,6 +44,16 @@ const SIZE_MAP: Record<NonNullable<ModalProps['size']>, string> = {
   full: 'max-w-full',
 };
 
+// Native scrollbars take space on some desktops, while overlay scrollbars
+// take none. The stable gutter keeps that width constant for this scrollport.
+export function alignModalScrollport(node: HTMLDivElement | null) {
+  if (!node) return;
+  const borders = getComputedStyle(node);
+  const gutter =
+    node.offsetWidth - node.clientWidth - Number.parseFloat(borders.borderLeftWidth) - Number.parseFloat(borders.borderRightWidth);
+  node.style.setProperty('--modal-scrollbar', `${Math.max(0, gutter)}px`);
+}
+
 export function Modal({
   isOpen,
   onOpenChange,
@@ -83,13 +93,14 @@ export function Modal({
       <Portal>
         <Overlay className={cn('monarch-backdrop fixed inset-0', zIndexClasses.backdrop, backdropStyle)} />
         <Content
+          ref={scrollBehavior === 'inside' ? alignModalScrollport : undefined}
           className={cn(
             'fixed left-[50%] top-[50%] translate-x-[-50%] translate-y-[-50%]',
             flexibleWidth ? 'max-w-[90vw]' : 'w-[90vw]',
             'monarch-modal rounded-xl border border-border bg-surface text-primary shadow-xl font-zen focus:outline-none',
             zIndexClasses.wrapper,
             !flexibleWidth && SIZE_MAP[size],
-            scrollBehavior === 'inside' && 'max-h-[85vh] overflow-y-auto [scrollbar-gutter:stable]',
+            scrollBehavior === 'inside' && 'monarch-scrollport max-h-[85vh] overflow-y-auto',
             className,
           )}
           onPointerDownOutside={(e) => {

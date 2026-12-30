@@ -1,6 +1,5 @@
 import type React from 'react';
-import { Cross2Icon } from '@radix-ui/react-icons';
-import { Modal, ModalBody } from '@/components/common/Modal';
+import { Modal, ModalBody, ModalHeader } from '@/components/common/Modal';
 import { ProcessStepList } from '@/components/common/ProcessStepList';
 import type { ActiveTransaction, TransactionSummaryItem } from '@/stores/useTransactionProcessStore';
 
@@ -92,19 +91,12 @@ export function ProcessModal({ transaction, onDismiss, title, description, child
       isDismissable={false}
       backdrop="blur"
     >
-      <div className="flex items-center justify-between px-6 pt-6 pb-2">
-        <div>
-          <h2 className="font-zen text-lg">{title}</h2>
-          <p className="text-sm text-secondary">{description ?? `${transaction.steps.length} steps`}</p>
-        </div>
-        <button
-          type="button"
-          onClick={onDismiss}
-          className="rounded p-1 text-secondary transition-colors hover:bg-foreground/10 hover:text-foreground"
-        >
-          <Cross2Icon className="h-4 w-4" />
-        </button>
-      </div>
+      <ModalHeader
+        variant="compact"
+        title={title}
+        description={description ?? `${transaction.steps.length} steps`}
+        onClose={onDismiss}
+      />
       <ModalBody className="gap-5">
         {transaction.metadata.summaryItems && transaction.metadata.summaryItems.length > 0 && (
           <SummaryBlock items={transaction.metadata.summaryItems} />

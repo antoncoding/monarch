@@ -15,6 +15,8 @@ type InputProps = {
   error?: string | null; // optional error message to render below the input
   endAdornment?: React.ReactNode;
   inputClassName?: string;
+  /** The surrounding amount card provides the horizontal padding and background. */
+  embedded?: boolean;
   ariaLabel?: string;
   debounceSetValueMs?: number;
   onEmpty?: () => void;
@@ -39,6 +41,7 @@ export default function Input({
   error,
   endAdornment,
   inputClassName,
+  embedded = false,
   ariaLabel,
   debounceSetValueMs = 0,
   onEmpty,
@@ -178,7 +181,7 @@ export default function Input({
           onFocus={() => setIsFocused(true)}
           onBlur={handleBlur}
           onChange={onInputChange}
-          className={`bg-hovered h-10 w-full rounded p-2 focus:border-primary focus:outline-none ${
+          className={`w-full rounded focus:border-primary focus:outline-none ${embedded ? 'h-10 bg-transparent py-2 tabular-nums focus-visible:ring-2 focus-visible:ring-primary' : 'bg-hovered h-10 p-2'} ${
             endAdornment != null && max !== undefined && max !== BigInt(0)
               ? 'pr-20'
               : endAdornment != null || (max !== undefined && max !== BigInt(0))
@@ -191,14 +194,16 @@ export default function Input({
             type="button"
             onClick={handleMax}
             className={`bg-surface absolute top-1/2 -translate-y-1/2 transform rounded p-1 text-sm text-secondary opacity-80 transition-colors duration-150 hover:text-primary hover:opacity-100 motion-reduce:transition-none ${
-              endAdornment == null ? 'right-2' : 'right-9'
+              endAdornment == null ? 'right-2' : embedded ? 'right-7' : 'right-9'
             }`}
           >
             Max
           </button>
         )}
         {endAdornment != null && (
-          <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-secondary">{endAdornment}</span>
+          <span className={`pointer-events-none absolute top-1/2 -translate-y-1/2 text-secondary ${embedded ? 'right-0' : 'right-2'}`}>
+            {endAdornment}
+          </span>
         )}
       </div>
       {error && (

@@ -195,9 +195,6 @@ export function AddCollateralAndBorrow({
       effectiveAvailableLiquidity,
     ],
   );
-  const amountInputClassName = 'h-10 rounded bg-surface px-3 py-2 text-base font-medium tabular-nums';
-  const ltvInputClassName =
-    'h-10 w-full rounded bg-hovered p-2 pr-8 text-base font-medium tabular-nums focus:border-primary focus:outline-none';
 
   return (
     <div className="bg-surface relative w-full max-w-lg rounded-lg">
@@ -232,8 +229,8 @@ export function AddCollateralAndBorrow({
             />
           </div>
 
-          <div className="mt-5 space-y-3">
-            <div className="mb-3 flex items-center justify-between gap-3 px-1">
+          <div className="space-y-3">
+            <div className="mb-3 flex items-center justify-between gap-3">
               <p className="font-zen text-xs uppercase tracking-[0.14em] text-secondary">Borrow More</p>
               <div className="flex items-center gap-3">
                 {isWrappedNativeToken(market.collateralAsset.address, market.morphoBlue.chain.id) && (
@@ -278,7 +275,8 @@ export function AddCollateralAndBorrow({
                 setError={setCollateralInputError}
                 exceedMaxErrMessage="Insufficient Balance"
                 value={collateralAmount}
-                inputClassName={amountInputClassName}
+                embedded
+                inputClassName="text-base"
                 endAdornment={
                   <TokenIcon
                     address={market.collateralAsset.address}
@@ -311,7 +309,8 @@ export function AddCollateralAndBorrow({
                 exceedMaxErrMessage="Exceeds available liquidity"
                 value={borrowAmount}
                 max={effectiveAvailableLiquidity}
-                inputClassName={amountInputClassName}
+                embedded
+                inputClassName="text-base"
                 endAdornment={
                   <TokenIcon
                     address={market.loanAsset.address}
@@ -353,7 +352,8 @@ export function AddCollateralAndBorrow({
                       applyTargetLtv(clampTargetLtv(percentToLtvWad(clampedPercent), lltv));
                     }}
                     value={BigInt(Math.round(clampEditablePercent(ltvWadToPercent(projectedLTV), maxTargetLtvPercent) * 100))}
-                    inputClassName={ltvInputClassName}
+                    embedded
+                    inputClassName="text-base"
                     endAdornment={<span className="text-xs text-secondary">%</span>}
                   />
                 </div>

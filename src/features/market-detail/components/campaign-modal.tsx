@@ -138,7 +138,7 @@ export function CampaignModal({ isOpen, onClose, campaigns }: CampaignModalProps
         mainIcon={<ExternalLinkIcon className="h-5 w-5" />}
         onClose={onClose}
       />
-      <ModalBody className="space-y-4">
+      <ModalBody className="gap-4">
         {campaigns.map((campaign) => (
           <CampaignRow
             key={`${campaign.campaignId}-${campaign.marketId}`}

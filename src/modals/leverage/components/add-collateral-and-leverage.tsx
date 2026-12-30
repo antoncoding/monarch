@@ -193,10 +193,7 @@ export function AddCollateralAndLeverage({
   const netAddedCollateral = useMemo<bigint>(() => {
     return quote.totalCollateralTokenAmountAdded - leverageTransferFee;
   }, [quote.totalCollateralTokenAmountAdded, leverageTransferFee]);
-  const isLeverageFeeReady = useMemo(
-    () => hasQuoteChanges && netAddedCollateral > 0n,
-    [hasQuoteChanges, netAddedCollateral],
-  );
+  const isLeverageFeeReady = useMemo(() => hasQuoteChanges && netAddedCollateral > 0n, [hasQuoteChanges, netAddedCollateral]);
   const leverageFeeReadinessError = useMemo(() => {
     if (!hasQuoteChanges) return null;
     if (netAddedCollateral <= 0n) return 'Net collateral after fee must be positive.';
@@ -636,7 +633,7 @@ export function AddCollateralAndLeverage({
             useCompactAmountDisplay
           />
 
-          <div className="mt-2 space-y-3">
+          <div className="space-y-3">
             <div className="rounded border border-white/10 bg-hovered px-3 py-2.5">
               <div className="mb-1 flex items-center justify-between gap-2">
                 <p className="text-[11px] uppercase tracking-[0.12em] text-secondary">Initial Capital</p>
@@ -663,7 +660,8 @@ export function AddCollateralAndLeverage({
                 setError={setInitialCapitalInputError}
                 exceedMaxErrMessage="Insufficient Balance"
                 value={initialCapitalInputAmount}
-                inputClassName="h-10 rounded bg-surface px-3 py-2 text-base font-medium tabular-nums"
+                embedded
+                inputClassName="text-base"
                 endAdornment={
                   <TokenIcon
                     address={inputTokenIconAddress}
@@ -715,7 +713,8 @@ export function AddCollateralAndLeverage({
                       setTargetMultiplierBps(multiplierBpsFromTargetLtv(clampedTargetLtvBps, maxMultiplierBps));
                     }}
                     value={targetLtvIntentBps}
-                    inputClassName="h-10 rounded bg-hovered px-3 py-2 pr-10 text-base font-medium tabular-nums"
+                    embedded
+                    inputClassName="text-base"
                     endAdornment={<span className="text-xs text-secondary">%</span>}
                     debounceSetValueMs={TARGET_INPUT_DEBOUNCE_MS}
                   />
@@ -724,7 +723,8 @@ export function AddCollateralAndLeverage({
                     decimals={4}
                     setValue={syncInputFieldsFromMultiplier}
                     value={multiplierBps}
-                    inputClassName="h-10 rounded bg-hovered px-3 py-2 pr-10 text-base font-medium tabular-nums"
+                    embedded
+                    inputClassName="text-base"
                     endAdornment={<span className="text-xs text-secondary">x</span>}
                     debounceSetValueMs={TARGET_INPUT_DEBOUNCE_MS}
                   />

@@ -1,4 +1,4 @@
-export { Modal } from './Modal';
+export { Modal, alignModalScrollport } from './Modal';
 export type { ModalVariant, ModalZIndex } from './Modal';
 
 export { ModalHeader } from './ModalHeader';

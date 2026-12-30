@@ -33,7 +33,7 @@ export function ModalIntentSwitcher({ value, options, onValueChange, className }
         <button
           type="button"
           className={cn(
-            'inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-hovered focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
+            'inline-flex cursor-pointer items-center gap-1 -mx-1.5 rounded-md px-1.5 py-0.5 text-left transition-colors hover:bg-foreground/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
             className,
           )}
         >

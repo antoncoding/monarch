@@ -91,6 +91,17 @@
   }
 }
 
+@layer components {
+  .monarch-scrollport {
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+  }
+
+  .modal-inset {
+    padding-inline: 1.5rem max(0px, 1.5rem - var(--modal-scrollbar, 0px));
+  }
+}
+
 /* Custom utilities - migrated from tailwind.config.ts */
 @layer utilities {
   /* Background gradients */

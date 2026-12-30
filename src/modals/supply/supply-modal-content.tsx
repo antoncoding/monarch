@@ -70,8 +70,6 @@ export function SupplyModalContent({ onClose, market, refetch, onAmountChange }:
       void signAndSupply();
     }
   }, [permit2Authorized, useEth, usePermit2Setting, isApproved, approveAndSupply, signAndSupply]);
-  const amountInputClassName =
-    'h-12 rounded-md bg-surface px-3 py-2 text-xl font-medium tabular-nums focus-visible:ring-2 focus-visible:ring-primary';
 
   return (
     <>
@@ -87,7 +85,7 @@ export function SupplyModalContent({ onClose, market, refetch, onAmountChange }:
             onConfirm={handleSupply}
           >
             <div className="space-y-3">
-              <div className="mb-3 flex items-center justify-end gap-3 px-1">
+              <div className="mb-3 flex items-center justify-end gap-3">
                 <div className="flex items-center gap-3">
                   <button
                     type="button"
@@ -145,7 +143,8 @@ export function SupplyModalContent({ onClose, market, refetch, onAmountChange }:
                     supplyAmount && supplyAmount > (useEth ? (ethBalance ?? 0n) : (tokenBalance ?? 0n)) ? 'Insufficient Balance' : undefined
                   }
                   value={supplyAmount}
-                  inputClassName={amountInputClassName}
+                  embedded
+                  inputClassName="h-12 text-xl"
                   endAdornment={
                     <TokenIcon
                       address={market.loanAsset.address}

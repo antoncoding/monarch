@@ -1,5 +1,6 @@
 'use client';
 
+import { alignModalScrollport } from '@/components/common/Modal';
 import { motion, AnimatePresence } from 'framer-motion';
 import { slideVariants, slideTransition, type SlideDirection } from '@/components/common/settings-modal';
 import { SettingsHeader } from './SettingsHeader';
@@ -65,8 +66,8 @@ export function SettingsContent({ category, detailView, slideDirection, onNaviga
               animate="center"
               exit="exit"
               transition={slideTransition}
-              className="absolute inset-0 overflow-y-auto px-6 py-5"
-              style={{ scrollbarGutter: 'stable' }}
+              className="monarch-scrollport modal-inset absolute inset-0 overflow-y-auto py-5"
+              ref={alignModalScrollport}
             >
               <DetailComponent />
             </motion.div>
@@ -74,8 +75,8 @@ export function SettingsContent({ category, detailView, slideDirection, onNaviga
         ) : (
           // No animation for category switching - instant display
           <div
-            className="absolute inset-0 overflow-y-auto px-6 py-5"
-            style={{ scrollbarGutter: 'stable' }}
+            className="monarch-scrollport modal-inset absolute inset-0 overflow-y-auto py-5"
+            ref={alignModalScrollport}
           >
             <PanelComponent onNavigateToDetail={onNavigateToDetail} />
           </div>

@@ -299,8 +299,6 @@ export function WithdrawModalContent({
     </p>
   );
   const isLoading = isSourceConfirming || isWithdrawConfirming;
-  const amountInputClassName =
-    'h-12 rounded-md bg-surface px-3 py-2 text-xl font-medium tabular-nums focus-visible:ring-2 focus-visible:ring-primary';
 
   if (!activeMarket) {
     return (
@@ -334,7 +332,8 @@ export function WithdrawModalContent({
               exceedMaxErrMessage={extraLiquidity > 0n ? 'Exceeds available liquidity (incl. PA)' : 'Insufficient Liquidity'}
               error={inputError}
               value={withdrawAmount}
-              inputClassName={amountInputClassName}
+              embedded
+              inputClassName="h-12 text-xl"
               endAdornment={
                 <TokenIcon
                   address={activeMarket.loanAsset.address}

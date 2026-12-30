@@ -377,8 +377,7 @@ export function AdjustLeveragePosition({
   const targetLtvWad = effectiveTargetLtvBps * WAD_TO_BPS_SCALE;
   const positionProjectedAboveTarget =
     action === 'leverage' && isLeverageFeeReady && targetWasEdited && projectedLTV > targetLtvWad + WAD_TO_BPS_SCALE;
-  const positionProjectedAboveSafeLimit =
-    action === 'leverage' && isLeverageFeeReady && projectedLTV > maxTargetLtvBps * WAD_TO_BPS_SCALE;
+  const positionProjectedAboveSafeLimit = action === 'leverage' && isLeverageFeeReady && projectedLTV > maxTargetLtvBps * WAD_TO_BPS_SCALE;
   const requiresProjectedLtvAcknowledgement = positionProjectedAboveTarget && !positionProjectedAboveSafeLimit;
   const projectedLtvAcknowledgementKey = requiresProjectedLtvAcknowledgement
     ? [
@@ -677,7 +676,7 @@ export function AdjustLeveragePosition({
             useCompactAmountDisplay
           />
 
-          <div className="mt-2 space-y-3">
+          <div className="space-y-3">
             <div className="rounded border border-white/10 bg-hovered px-3 py-2.5">
               <div className="mb-1 flex items-center justify-between gap-2">
                 <p className="text-[11px] uppercase tracking-[0.12em] text-secondary">Add Capital</p>
@@ -704,7 +703,8 @@ export function AdjustLeveragePosition({
                 setError={setAddedCapitalError}
                 exceedMaxErrMessage="Insufficient Balance"
                 value={addedCapitalAmount}
-                inputClassName="h-10 rounded bg-surface px-3 py-2 text-base font-medium tabular-nums"
+                embedded
+                inputClassName="text-base"
                 endAdornment={
                   <TokenIcon
                     address={inputTokenIconAddress}
@@ -747,7 +747,8 @@ export function AdjustLeveragePosition({
                   decimals={2}
                   setValue={handleTargetLtvChange}
                   value={effectiveTargetLtvBps}
-                  inputClassName="h-10 rounded bg-surface px-3 py-2 pr-10 text-base font-medium tabular-nums"
+                  embedded
+                  inputClassName="text-base"
                   endAdornment={<span className="text-xs text-secondary">%</span>}
                   debounceSetValueMs={TARGET_INPUT_DEBOUNCE_MS}
                   onEmpty={clearTargetInput}
@@ -757,7 +758,8 @@ export function AdjustLeveragePosition({
                   decimals={4}
                   setValue={handleMultiplierChange}
                   value={effectiveMultiplierBps > 0n ? effectiveMultiplierBps : LEVERAGE_MIN_MULTIPLIER_BPS}
-                  inputClassName="h-10 rounded bg-surface px-3 py-2 pr-10 text-base font-medium tabular-nums"
+                  embedded
+                  inputClassName="text-base"
                   endAdornment={<span className="text-xs text-secondary">x</span>}
                   debounceSetValueMs={TARGET_INPUT_DEBOUNCE_MS}
                   onEmpty={clearTargetInput}
