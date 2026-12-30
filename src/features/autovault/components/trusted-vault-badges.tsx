@@ -5,7 +5,6 @@ import { TooltipContent } from '@/components/shared/tooltip-content';
 import { VaultIdentity } from '@/features/autovault/components/vault-identity';
 import { VaultVersionBadge } from '@/features/autovault/components/vault-version-badge';
 import type { TrustedVault } from '@/constants/vaults/known_vaults';
-import { isTrustedVaultV2 } from '@/utils/vaults';
 
 const TRUSTED_BY_ICON_SIZE = 16;
 
@@ -31,18 +30,20 @@ export function MoreVaultsBadge({ count, badgeSize = TRUSTED_BY_ICON_SIZE }: Mor
 
 type TrustedByCellProps = {
   vaults: TrustedVault[];
+  loading?: boolean;
+  incomplete?: boolean;
   badgeSize?: number;
 };
 
 function TrustedVaultTooltipRow({ vault }: { vault: TrustedVault }) {
-  const showVaultLink = isTrustedVaultV2(vault);
+  const showVaultLink = vault.version === 'v2';
 
   return (
     <div className="flex items-center gap-2">
       <VaultIdentity
         address={vault.address}
+        asset={vault.asset}
         chainId={vault.chainId}
-        description={vault.metadataDescription}
         imageSrc={vault.metadataImage}
         vaultName={vault.name}
         variant="inline"
@@ -54,9 +55,18 @@ function TrustedVaultTooltipRow({ vault }: { vault: TrustedVault }) {
   );
 }
 
-export function TrustedByCell({ vaults, badgeSize = TRUSTED_BY_ICON_SIZE }: TrustedByCellProps) {
+export function TrustedByCell({ vaults, loading, incomplete, badgeSize = TRUSTED_BY_ICON_SIZE }: TrustedByCellProps) {
   if (!vaults.length) {
-    return <span className="text-xs text-secondary">-</span>;
+    if (incomplete)
+      return (
+        <span
+          className="text-xs text-secondary"
+          title="Vault data unavailable"
+        >
+          N/A
+        </span>
+      );
+    return <span className="text-xs text-secondary">{loading ? '…' : '–'}</span>;
   }
 
   const preview = vaults.slice(0, 3);
@@ -66,9 +76,10 @@ export function TrustedByCell({ vaults, badgeSize = TRUSTED_BY_ICON_SIZE }: Trus
     <Tooltip
       content={
         <TooltipContent
-          title={<span className="text-sm font-normal">Trusted By</span>}
+          title={<span className="text-sm font-normal">Morpho-listed vaults · {vaults.length}</span>}
+          secondaryDetail={incomplete ? 'Some vault allocations could not be refreshed.' : undefined}
           detail={
-            <div className="flex flex-col gap-2">
+            <div className="flex max-h-[min(21rem,55vh)] flex-col gap-2 overflow-y-auto overscroll-contain">
               {vaults.map((vault) => (
                 <TrustedVaultTooltipRow
                   key={`${vault.address}-${vault.chainId}`}
@@ -89,14 +100,14 @@ export function TrustedByCell({ vaults, badgeSize = TRUSTED_BY_ICON_SIZE }: Trus
           >
             <VaultIdentity
               address={vault.address}
+              asset={vault.asset}
               chainId={vault.chainId}
-              description={vault.metadataDescription}
               imageSrc={vault.metadataImage}
               vaultName={vault.name}
               variant="icon"
               iconSize={badgeSize}
               className="rounded-full border border-background/40 bg-surface transition-transform duration-150 hover:-translate-y-1"
-              showLink={isTrustedVaultV2(vault)}
+              showLink={vault.version === 'v2'}
               showTooltip={false}
             />
           </div>

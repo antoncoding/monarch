@@ -1,18 +1,13 @@
 'use client';
 
 import type { TrustedVault } from '@/constants/vaults/known_vaults';
-import { isTrustedVaultV2 } from '@/utils/vaults';
 
 type VaultVersionBadgeProps = {
   vault: TrustedVault;
 };
 
 export function VaultVersionBadge({ vault }: VaultVersionBadgeProps) {
-  if (!vault.version) {
-    return null;
-  }
-
-  const isV2 = isTrustedVaultV2(vault);
+  const isV2 = vault.version === 'v2';
 
   return (
     <span

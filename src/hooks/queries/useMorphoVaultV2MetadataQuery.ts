@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   fetchCurators,
-  fetchListedMorphoVaultV2Metadata,
+  fetchListedVaultsV2,
   fetchMorphoVaultV2Metadata,
   type MorphoVaultV2Metadata,
   type VaultAddressByNetwork,
@@ -14,10 +14,6 @@ const MORPHO_VAULT_V2_METADATA_GC_TIME_MS = 30 * 60 * 1000;
 type UseMorphoVaultV2MetadataQueryOptions = {
   enabled?: boolean;
   vaults: VaultAddressByNetwork[];
-};
-
-type UseListedMorphoVaultV2MetadataQueryOptions = {
-  enabled?: boolean;
 };
 
 const getVaultNetworkId = (vault: VaultAddressByNetwork) => vault.chainId ?? vault.networkId;
@@ -51,17 +47,18 @@ export const useMorphoVaultV2MetadataQuery = ({ enabled = true, vaults }: UseMor
   });
 };
 
-export const useListedMorphoVaultV2MetadataQuery = (options?: UseListedMorphoVaultV2MetadataQueryOptions) => {
-  return useQuery<MorphoVaultV2Metadata[], Error>({
-    queryKey: ['morpho-listed-vault-v2-metadata'],
-    queryFn: fetchListedMorphoVaultV2Metadata,
-    enabled: options?.enabled ?? true,
+export const useListedVaultsV2Query = (enabled: boolean) =>
+  useQuery({
+    queryKey: ['morpho-listed-vaults-v2'],
+    queryFn: ({ signal }) => fetchListedVaultsV2(signal),
+    enabled,
     staleTime: MORPHO_VAULT_V2_METADATA_STALE_TIME_MS,
     gcTime: MORPHO_VAULT_V2_METADATA_GC_TIME_MS,
+    refetchInterval: 30 * 60_000,
     refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     retry: false,
   });
-};
 
 export const useCuratorsQuery = (enabled: boolean) =>
   useQuery({

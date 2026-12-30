@@ -7,6 +7,7 @@ const VAULT_ADAPTER_RELATIONS_GC_TIME_MS = 30 * 60 * 1000;
 
 type UseVaultAdapterRelationsQueryOptions = {
   enabled?: boolean;
+  followListings?: boolean;
 };
 
 export const useVaultAdapterRelationsQuery = (options?: UseVaultAdapterRelationsQueryOptions) => {
@@ -17,6 +18,7 @@ export const useVaultAdapterRelationsQuery = (options?: UseVaultAdapterRelations
     staleTime: VAULT_ADAPTER_RELATIONS_STALE_TIME_MS,
     gcTime: VAULT_ADAPTER_RELATIONS_GC_TIME_MS,
     refetchOnWindowFocus: false,
+    refetchInterval: options?.followListings ? 30 * 60_000 : false,
     ...paginatedQueryOptions,
   });
 };

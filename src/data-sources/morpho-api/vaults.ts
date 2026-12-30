@@ -285,39 +285,24 @@ export const fetchMorphoVaultV2Metadata = async (
   return Array.from(metadataByKey.values());
 };
 
-export const fetchListedMorphoVaultV2Metadata = async (): Promise<MorphoVaultV2Metadata[]> => {
-  const metadata: MorphoVaultV2Metadata[] = [];
+const addressSchema = z.string().regex(/^0x[0-9a-f]{40}$/i);
+const listedVaultV2Schema = z.object({
+  vault_address: addressSchema,
+  chain_id: z.number().int(),
+  asset_address: addressSchema,
+  name: z.string().nullable(),
+  symbol: z.string().nullable(),
+  curator: addressSchema.nullable(),
+});
 
-  try {
-    for (let skip = 0; ; skip += MAX_VAULT_V2_METADATA_PAGE_SIZE) {
-      const response = await morphoGraphqlFetcher<VaultV2MetadataApiResponse>(vaultV2MetadataQuery, {
-        first: MAX_VAULT_V2_METADATA_PAGE_SIZE,
-        skip,
-        where: {
-          chainId_in: MORPHO_SUPPORTED_CHAIN_IDS,
-          listed: true,
-        },
-      });
+export type ListedVaultV2 = z.infer<typeof listedVaultV2Schema>;
 
-      const items = response?.data?.vaultV2s?.items ?? [];
-      for (const item of items) {
-        const vault = transformVaultV2Metadata(item);
-        if (vault) {
-          metadata.push(vault);
-        }
-      }
-
-      if (items.length < MAX_VAULT_V2_METADATA_PAGE_SIZE) {
-        break;
-      }
-    }
-
-    return metadata;
-  } catch (error) {
-    console.warn('Error fetching listed Morpho V2 vault metadata:', error);
-    return [];
-  }
-};
+export async function fetchListedVaultsV2(signal?: AbortSignal): Promise<ListedVaultV2[]> {
+  // This directory is already restricted to Morpho-listed V2 vaults. Reject
+  // malformed pages so that a failed refresh cannot erase a good directory.
+  const rows = await fetchMorphoList('/v0/vaults-v2', { limit: '1000' }, signal);
+  return rows.map((row) => listedVaultV2Schema.parse(row)).filter((row) => supportsMorphoApiChainId(row.chain_id));
+}
 
 export type VaultV2PositionReference = { address: string; chainId: number };
 

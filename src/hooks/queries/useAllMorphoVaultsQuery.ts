@@ -8,8 +8,8 @@ import { fetchAllMorphoVaults, type MorphoVault } from '@/data-sources/morpho-ap
 export const MORPHO_VAULTS_QUERY_KEY = ['morpho-vaults'] as const;
 
 // This directory supplies labels and Trusted By allocations, not live balances.
-// A new consumer can refresh a stale catalog. Leaving the app open must not.
-export const useAllMorphoVaultsQuery = ({ enabled = true } = {}) => {
+// Only a visible Trusted By column keeps the directory in sync.
+export const useAllMorphoVaultsQuery = ({ enabled = true, followListings = false } = {}) => {
   const { entry, isReady, write } = usePersistedApiResponse<MorphoVault[]>('morpho-v1-allocations:v1');
   const query = useQuery<MorphoVault[], Error>({
     queryKey: isReady ? MORPHO_VAULTS_QUERY_KEY : [...MORPHO_VAULTS_QUERY_KEY, 'persisted-cache-loading'],
@@ -19,6 +19,7 @@ export const useAllMorphoVaultsQuery = ({ enabled = true } = {}) => {
     queryFn: ({ signal }) => fetchAllMorphoVaults(signal),
     enabled: enabled && isReady && canRefreshPages,
     staleTime: 30 * 60_000,
+    refetchInterval: followListings ? 30 * 60_000 : false,
     retry: false,
     refetchOnReconnect: false,
     refetchOnWindowFocus: false,

@@ -328,10 +328,17 @@ test('curator branding requires one matching address within each requested vault
   assert.equal(metadata[1].curator, undefined);
 });
 
-test('vault icons prefer curator artwork, keep chain boundaries and never substitute a deposit token', () => {
+test('vault icons prefer curator artwork and fall back to the asset without a nested token tooltip', () => {
   const { VaultIcon } = require('../src/features/autovault/components/vault-icon');
-  const { known_vaults } = require('../src/constants/vaults/known_vaults');
-  const icon = (props) => renderToString(React.createElement(VaultIcon, { address, chainId: 1, alt: 'Vault', size: 20, ...props }));
+  const client = new QueryClient();
+  const icon = (props) =>
+    renderToString(
+      React.createElement(
+        QueryClientProvider,
+        { client },
+        React.createElement(VaultIcon, { address, asset: vault.asset, chainId: 1, alt: 'Vault', size: 20, ...props }),
+      ),
+    );
   const imageSrc = 'https://cdn.morpho.org/vault.svg';
   const curatorImage = 'https://cdn.morpho.org/curator.svg';
   assert.match(icon({ imageSrc, curatorImage }), /src="https:\/\/cdn\.morpho\.org\/curator.svg"/);
@@ -339,11 +346,45 @@ test('vault icons prefer curator artwork, keep chain boundaries and never substi
     icon({ imageSrc, curatorImage: 'https://cdn.morpho.org.example.com/unsafe' }),
     /src="https:\/\/cdn\.morpho\.org\/vault.svg"/,
   );
-  assert.doesNotMatch(icon({ imageSrc: 'http://cdn.morpho.org/example.svg', asset: vault.asset }), /<img/);
-  for (const entry of known_vaults) {
-    assert.match(icon({ address: entry.address.toUpperCase(), chainId: entry.chainId }), /src="https:\/\/cdn\.morpho\.org\//);
-    assert.doesNotMatch(icon({ address: entry.address, chainId: 31337 }), /<img/);
-  }
+  const fallback = icon({ imageSrc: 'http://cdn.morpho.org/example.svg' });
+  assert.match(fallback, /alt="USDC"/);
+  assert.doesNotMatch(fallback, /cdn\.morpho\.org|<svg/);
+  client.clear();
+});
+
+test('Trusted By follows the listed directory across pages, chains, and delistings', async (t) => {
+  const { fetchListedVaultsV2 } = require('../src/data-sources/morpho-api/vaults');
+  const { buildListedVaultMap, getTrustedVaultsForMarket } = require('../src/utils/vaults');
+  const row = { vault_address: address, asset_address: vault.asset, name: 'Listed', symbol: 'L', curator: user };
+  const cursors = [];
+  const get = t.mock.method(globalThis, 'fetch', async (input) => {
+    const url = new URL(input);
+    assert.equal(url.pathname, '/v0/vaults-v2');
+    const cursor = url.searchParams.get('cursor');
+    cursors.push(cursor);
+    return Response.json({ data: [{ ...row, chain_id: cursor ? 1 : 8453 }], cursor: cursor ? null : 'next/+' });
+  });
+  const catalog = await fetchListedVaultsV2();
+  assert.deepEqual(cursors, [null, 'next/+']);
+  const market = { uniqueKey: '0xab', morphoBlue: { chain: { id: 1 } }, supplyingVaults: [{ address: user }, { address }] };
+  const supplier = { chainId: 1, marketId: '0xab', vaultAddress: address.toUpperCase() };
+  const v1 = { address: user, chainId: 1, name: 'Legacy', assetAddress: vault.asset };
+  const lookup = (v2, positions) => getTrustedVaultsForMarket(market, buildListedVaultMap([v1], v2), positions).map((v) => v.name);
+  assert.deepEqual(lookup(catalog, [supplier, supplier]), ['Legacy', 'Listed']);
+  assert.deepEqual(
+    lookup(catalog, [
+      { ...supplier, chainId: 8453 },
+      { ...supplier, marketId: '0xff' },
+    ]),
+    ['Legacy'],
+  );
+  assert.deepEqual(lookup(catalog.slice(0, 1), [supplier]), ['Legacy']);
+  get.mock.mockImplementation(async () => Response.json({ data: [], cursor: null }));
+  assert.deepEqual(lookup(await fetchListedVaultsV2(), [supplier]), ['Legacy']);
+  get.mock.mockImplementation(async () => Response.json({ data: [{}], cursor: null }));
+  await assert.rejects(fetchListedVaultsV2());
+  get.mock.mockImplementation(async () => new Response(null, { status: 503 }));
+  await assert.rejects(fetchListedVaultsV2(), /503/);
 });
 
 test('large vault portfolios do not exceed the 100-address metadata filter', async (t) => {

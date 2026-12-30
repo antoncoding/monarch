@@ -514,61 +514,58 @@ const transformVaultAdapterRelationRecord = (vault: MonarchVaultAdapterRelationR
 };
 
 export const fetchMonarchVaultAdapterRelations = async (): Promise<VaultAdapterRelation[]> => {
-  try {
-    const relationsByKey = new Map<string, VaultAdapterRelation>();
-    const addRelation = (relation: VaultAdapterRelation) => {
-      const key = `${relation.chainId}:${relation.adapterAddress}`;
-      const existing = relationsByKey.get(key);
-      if (!existing || (!existing.adapterType && relation.adapterType)) {
-        relationsByKey.set(key, relation);
+  const relationsByKey = new Map<string, VaultAdapterRelation>();
+  const addRelation = (relation: VaultAdapterRelation) => {
+    const key = `${relation.chainId}:${relation.adapterAddress}`;
+    const existing = relationsByKey.get(key);
+    if (!existing || (!existing.adapterType && relation.adapterType)) {
+      relationsByKey.set(key, relation);
+    }
+  };
+
+  for (let page = 0; page < MONARCH_ADAPTER_RELATION_MAX_PAGES; page++) {
+    const response = await monarchGraphqlFetcher<MonarchAdapterRelationsResponse>(adapterRelationsQuery, {
+      adapterTypes: MORPHO_MARKET_ADAPTER_TYPES,
+      limit: MONARCH_ADAPTER_RELATION_PAGE_SIZE,
+      offset: page * MONARCH_ADAPTER_RELATION_PAGE_SIZE,
+    });
+
+    const records = response.data?.Adapter;
+    if (!Array.isArray(records)) throw new Error('Monarch adapter relations unavailable');
+    for (const record of records) {
+      const relation = transformAdapterRelationRecord(record);
+      if (!relation) {
+        continue;
       }
-    };
 
-    for (let page = 0; page < MONARCH_ADAPTER_RELATION_MAX_PAGES; page++) {
-      const response = await monarchGraphqlFetcher<MonarchAdapterRelationsResponse>(adapterRelationsQuery, {
-        adapterTypes: MORPHO_MARKET_ADAPTER_TYPES,
-        limit: MONARCH_ADAPTER_RELATION_PAGE_SIZE,
-        offset: page * MONARCH_ADAPTER_RELATION_PAGE_SIZE,
-      });
+      addRelation(relation);
+    }
 
-      const records = response.data?.Adapter ?? [];
-      for (const record of records) {
-        const relation = transformAdapterRelationRecord(record);
-        if (!relation) {
-          continue;
-        }
+    if (records.length < MONARCH_ADAPTER_RELATION_PAGE_SIZE) {
+      break;
+    }
+  }
 
+  for (let page = 0; page < MONARCH_ADAPTER_RELATION_MAX_PAGES; page++) {
+    const response = await monarchGraphqlFetcher<MonarchVaultAdapterRelationsResponse>(activeVaultAdapterRelationsQuery, {
+      limit: MONARCH_ADAPTER_RELATION_PAGE_SIZE,
+      offset: page * MONARCH_ADAPTER_RELATION_PAGE_SIZE,
+    });
+
+    const records = response.data?.Vault;
+    if (!Array.isArray(records)) throw new Error('Monarch active vaults unavailable');
+    for (const record of records) {
+      for (const relation of transformVaultAdapterRelationRecord(record)) {
         addRelation(relation);
       }
-
-      if (records.length < MONARCH_ADAPTER_RELATION_PAGE_SIZE) {
-        break;
-      }
     }
 
-    for (let page = 0; page < MONARCH_ADAPTER_RELATION_MAX_PAGES; page++) {
-      const response = await monarchGraphqlFetcher<MonarchVaultAdapterRelationsResponse>(activeVaultAdapterRelationsQuery, {
-        limit: MONARCH_ADAPTER_RELATION_PAGE_SIZE,
-        offset: page * MONARCH_ADAPTER_RELATION_PAGE_SIZE,
-      });
-
-      const records = response.data?.Vault ?? [];
-      for (const record of records) {
-        for (const relation of transformVaultAdapterRelationRecord(record)) {
-          addRelation(relation);
-        }
-      }
-
-      if (records.length < MONARCH_ADAPTER_RELATION_PAGE_SIZE) {
-        break;
-      }
+    if (records.length < MONARCH_ADAPTER_RELATION_PAGE_SIZE) {
+      break;
     }
-
-    return Array.from(relationsByKey.values());
-  } catch (error) {
-    console.warn('Error fetching Monarch vault adapter relations:', error);
-    return [];
   }
+
+  return Array.from(relationsByKey.values());
 };
 
 export const fetchMonarchMarketV2SupplyingVaults = async ({
@@ -615,7 +612,8 @@ export const fetchMonarchMarketV2SupplyingVaults = async ({
       offset: page * MONARCH_MARKET_V2_POSITIONS_PAGE_SIZE,
     });
 
-    const records = response.data?.Position ?? [];
+    const records = response.data?.Position;
+    if (!Array.isArray(records)) throw new Error('Monarch vault positions unavailable');
     positions.push(...records);
 
     if (records.length < MONARCH_MARKET_V2_POSITIONS_PAGE_SIZE) {

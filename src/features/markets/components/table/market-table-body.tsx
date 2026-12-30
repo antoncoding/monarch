@@ -1,3 +1,4 @@
+import type { useTrustedVaultMetadata } from '@/hooks/useTrustedVaultMetadata';
 import React, { useMemo } from 'react';
 import { ChevronRightIcon } from '@radix-ui/react-icons';
 import { GoStarFill, GoStar } from 'react-icons/go';
@@ -10,8 +11,6 @@ import { MarketIndicators } from '@/features/markets/components/market-indicator
 import { MarketRiskIndicators } from '@/features/markets/components/market-risk-indicators';
 import OracleVendorBadge from '@/features/markets/components/oracle-vendor-badge';
 import { TrustedByCell } from '@/features/autovault/components/trusted-vault-badges';
-import type { TrustedVault } from '@/constants/vaults/known_vaults';
-import type { MarketV2SupplyingVault } from '@/data-sources/monarch-api/vaults';
 import type { MarketDiscoveryCategory } from '@/features/markets/market-discovery';
 import { useMarketDiscoveryFlagsMap } from '@/hooks/queries/useMarketDiscoveryFlagsQuery';
 import { useRateLabel } from '@/hooks/useRateLabel';
@@ -25,7 +24,6 @@ import { getMarketIdentityKey } from '@/utils/market-identity';
 import type { SupportedNetworks } from '@/utils/networks';
 import { hasBorrowSidePosition } from '@/utils/positions';
 import type { Market } from '@/utils/types';
-import { getTrustedVaultsForMarket } from '@/utils/vaults';
 import { cn } from '@/utils/components';
 import { APYCell } from '../apy-breakdown-tooltip';
 import { MarketActionsDropdown } from '../market-actions-dropdown';
@@ -37,8 +35,7 @@ type MarketTableBodyProps = {
   currentEntries: Market[];
   expandedRowId: string | null;
   setExpandedRowId: (id: string | null) => void;
-  trustedVaultMap: Map<string, TrustedVault>;
-  v2SupplyingVaultsLookup: Map<string, MarketV2SupplyingVault[]>;
+  vaultsForMarket: ReturnType<typeof useTrustedVaultMetadata>['forMarket'];
   rateEnrichmentPendingChainIds: Set<number>;
   rateEnrichmentLoading: boolean;
 };
@@ -50,8 +47,7 @@ export function MarketTableBody({
   currentEntries,
   expandedRowId,
   setExpandedRowId,
-  trustedVaultMap,
-  v2SupplyingVaultsLookup,
+  vaultsForMarket,
   rateEnrichmentPendingChainIds,
   rateEnrichmentLoading,
 }: MarketTableBodyProps) {
@@ -237,7 +233,6 @@ export function MarketTableBody({
               <TableCell
                 data-label="Oracle"
                 className="z-50"
-                style={{ minWidth: '90px' }}
               >
                 <div className="flex justify-center">
                   <OracleVendorBadge
@@ -257,9 +252,9 @@ export function MarketTableBody({
                 <TableCell
                   data-label="Trusted By"
                   className="z-50 text-center"
-                  style={{ minWidth: '110px', paddingLeft: 6, paddingRight: 6 }}
+                  style={{ minWidth: '72px', paddingLeft: 6, paddingRight: 6 }}
                 >
-                  <TrustedByCell vaults={getTrustedVaultsForMarket(item, trustedVaultMap, v2SupplyingVaultsLookup)} />
+                  <TrustedByCell {...vaultsForMarket(item)} />
                 </TableCell>
               )}
               {columnVisibility.totalSupply && (
@@ -405,7 +400,7 @@ export function MarketTableBody({
                   <div className="flex justify-center text-sm">{renderHistoricalRateCell(item, 'monthlyBorrowApy')}</div>
                 </TableCell>
               )}
-              <TableCell style={{ minWidth: '90px' }}>
+              <TableCell>
                 <MarketRiskIndicators
                   market={item}
                   marketMetrics={metrics ?? null}

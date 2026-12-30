@@ -5,8 +5,6 @@ import { TablePagination } from '@/components/shared/table-pagination';
 import { TableContainerWithHeader } from '@/components/common/table-container-with-header';
 import EmptyScreen from '@/components/status/empty-screen';
 import LoadingScreen from '@/components/status/loading-screen';
-import { useMarketV2SupplyingVaultsQuery } from '@/hooks/queries/useMarketV2SupplyingVaultsQuery';
-import { useEffectiveTrustedVaults } from '@/hooks/useEffectiveTrustedVaults';
 import type { MarketRefreshState, MarketUpdate } from '@/hooks/useFilteredMarkets';
 import { useRateLabel } from '@/hooks/useRateLabel';
 import { useTrustedVaultMetadata } from '@/hooks/useTrustedVaultMetadata';
@@ -67,14 +65,6 @@ function MarketsTable({
     starredMarkets,
   } = useMarketPreferences();
 
-  const trustedVaults = useEffectiveTrustedVaults();
-  const trustedVaultCount = trustedVaults.length;
-  const shouldLoadTrustedVaultMetadata = columnVisibility.trustedBy && trustedVaultCount > 0;
-  const { trustedVaultMap } = useTrustedVaultMetadata({
-    enabled: shouldLoadTrustedVaultMetadata,
-    trustedVaults,
-  });
-
   const isEmpty = !rawMarkets;
   const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
   const { label: supplyRateLabel } = useRateLabel({ prefix: 'Supply' });
@@ -104,11 +94,7 @@ function MarketsTable({
   const indexOfLastEntry = currentPage * entriesPerPage;
   const indexOfFirstEntry = indexOfLastEntry - entriesPerPage;
   const currentEntries = markets.slice(indexOfFirstEntry, indexOfLastEntry);
-  const { lookup: v2SupplyingVaultsLookup } = useMarketV2SupplyingVaultsQuery({
-    enabled: shouldLoadTrustedVaultMetadata && !measuring,
-    markets: currentEntries,
-    trustedVaults,
-  });
+  const { forMarket, refresh: refreshVaults } = useTrustedVaultMetadata(currentEntries, columnVisibility.trustedBy && !measuring);
 
   const totalPages = Math.ceil(markets.length / entriesPerPage);
   const shouldUseFullWidthState = loading || isEmpty || markets.length === 0;
@@ -148,7 +134,10 @@ function MarketsTable({
         title="Market overview"
         actions={
           <MarketsTableActions
-            onRefresh={onRefresh}
+            onRefresh={() => {
+              refreshVaults();
+              onRefresh();
+            }}
             refreshState={refreshState}
             isTableLoading={loading}
             isMobile={isMobile}
@@ -356,8 +345,7 @@ function MarketsTable({
               currentEntries={currentEntries}
               expandedRowId={expandedRowId}
               setExpandedRowId={setExpandedRowId}
-              trustedVaultMap={trustedVaultMap}
-              v2SupplyingVaultsLookup={v2SupplyingVaultsLookup}
+              vaultsForMarket={forMarket}
               rateEnrichmentPendingChainIds={rateEnrichmentPendingChainIds}
               rateEnrichmentLoading={rateEnrichmentLoading}
             />

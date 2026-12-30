@@ -233,10 +233,18 @@ export const useMarketPreferences = create<MarketPreferencesStore>()(
     }),
     {
       name: 'monarch_store_marketPreferences',
-      version: 3,
+      version: 4,
       migrate: (persistedState: unknown, version: number) => {
         try {
           const state = persistedState as Record<string, unknown>;
+
+          if (version < 4) {
+            state.columnVisibility = {
+              ...DEFAULT_COLUMN_VISIBILITY,
+              ...(state.columnVisibility as Partial<ColumnVisibility>),
+              trustedBy: true,
+            };
+          }
 
           if (version < 3) {
             const size = state.entriesPerPage;

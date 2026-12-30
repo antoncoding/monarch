@@ -13,6 +13,7 @@ type VaultIdentityVariant = 'chip' | 'inline' | 'icon';
 
 type VaultIdentityProps = {
   address: `0x${string}`;
+  asset: string;
   curator?: MorphoVaultCurator;
   chainId: number;
   vaultName?: string;
@@ -27,6 +28,7 @@ type VaultIdentityProps = {
 
 export function VaultIdentity({
   address,
+  asset,
   curator,
   chainId,
   vaultName,
@@ -43,6 +45,7 @@ export function VaultIdentity({
   const icon = (
     <VaultIcon
       address={address}
+      asset={asset}
       chainId={chainId}
       imageSrc={imageSrc}
       curatorImage={curator?.image}
@@ -79,6 +82,7 @@ export function VaultIdentity({
   const interactiveContent = showLink ? (
     <Link
       href={getMonarchVaultHref(chainId, address)}
+      prefetch={false}
       className="no-underline"
       onClick={(e) => e.stopPropagation()}
     >

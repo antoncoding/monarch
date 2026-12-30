@@ -109,7 +109,7 @@ export function TDTotalSupplyOrBorrow({
     <TableCell
       data-label={dataLabel}
       className="z-50"
-      style={{ minWidth: '120px' }}
+      style={{ minWidth: '100px' }}
     >
       <p className="z-50">
         <span className={valueClassName}>
