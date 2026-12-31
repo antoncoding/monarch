@@ -21,7 +21,6 @@ import { getMetricsKey, useMarketMetricsMap } from '@/hooks/queries/useMarketMet
 import type { MarketRateEnrichment } from '@/utils/market-rate-enrichment';
 import useUserPositions from '@/hooks/useUserPositions';
 import { getMarketIdentityKey } from '@/utils/market-identity';
-import { legacyWusdlMarketIds } from '@/utils/markets';
 import type { SupportedNetworks } from '@/utils/networks';
 import { hasBorrowSidePosition } from '@/utils/positions';
 import type { Market } from '@/utils/types';
@@ -225,9 +224,6 @@ export function MarketTableBody({
                   chainId={item.morphoBlue.chain.id}
                   showNetworkIcon
                 />
-                {item.morphoBlue.chain.id === 1 && legacyWusdlMarketIds.includes(item.uniqueKey.toLowerCase()) && (
-                  <span className="block whitespace-nowrap text-xs text-red-700 dark:text-red-300">Legacy · 18→6 decimals</span>
-                )}
               </TableCell>
               <TDAsset
                 dataLabel="Loan"

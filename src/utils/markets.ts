@@ -82,7 +82,7 @@ const legacyWusdlLoanMarketIds = [
 ];
 
 // Ethereum markets created before the wUSDL migration at block 24042677.
-export const legacyWusdlMarketIds = [
+const legacyWusdlMarketIds = [
   ...legacyWusdlLoanMarketIds,
   '0x0bdde77fdaeaea9bd6e2a91021bf26c2b97a1c25d2070caaa10504698ab9159e', // PYUSD loan
   '0x3593fc5578aef832953314d7a54ded669e614ccdf2a586954e7de61d2b29a42d', // USDC loan
