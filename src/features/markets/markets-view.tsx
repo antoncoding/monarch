@@ -1,6 +1,5 @@
 'use client';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { Chain } from 'viem';
 
 import Header from '@/components/layout/header/Header';
 import { parseMarketFilterUrlState } from '@/features/markets/market-filter-url-state';
@@ -11,7 +10,6 @@ import { useMarketsFilters } from '@/stores/useMarketsFilters';
 import { usePagination } from '@/hooks/usePagination';
 import { useStyledToast } from '@/hooks/useStyledToast';
 import { useMarketPreferences } from '@/stores/useMarketPreferences';
-import type { UnknownERC20Token } from '@/utils/tokens';
 
 import { CompactFilterBar } from './components/filters/compact-filter-bar';
 import { MarketFilterDependencyBanner } from './components/filter-dependency-banner';
@@ -69,75 +67,6 @@ export default function Markets() {
   const isLoadingTableState = loading;
   const isTableFallbackState = !rawMarkets || markets.length === 0;
   const shouldUseFullWidthTableLayout = isLoadingTableState || isTableFallbackState || effectiveTableViewMode === 'compact';
-
-  const { uniqueCollaterals, uniqueLoanAssets } = useMemo(() => {
-    if (!rawMarkets) {
-      return {
-        uniqueCollaterals: [],
-        uniqueLoanAssets: [],
-      };
-    }
-
-    const processTokens = (
-      tokenInfoList: {
-        address: string;
-        chainId: number;
-        symbol: string;
-        decimals: number;
-      }[],
-    ) => {
-      if (!includeUnknownTokens) return allTokens;
-
-      // Process unknown tokens
-      const unknownTokensBySymbol = tokenInfoList.reduce(
-        (acc, token) => {
-          if (
-            !allTokens.some((known) =>
-              known.networks.some((n) => n.address.toLowerCase() === token.address.toLowerCase() && n.chain.id === token.chainId),
-            )
-          ) {
-            if (!acc[token.symbol]) {
-              acc[token.symbol] = {
-                symbol: token.symbol.length > 10 ? `${token.symbol.slice(0, 10)}...` : token.symbol,
-                img: undefined,
-                decimals: token.decimals,
-                networks: [],
-                isUnknown: true,
-                source: 'unknown',
-              };
-            }
-            acc[token.symbol].networks.push({
-              chain: { id: token.chainId } as Chain,
-              address: token.address,
-            });
-          }
-          return acc;
-        },
-        {} as Record<string, UnknownERC20Token>,
-      );
-
-      return [...allTokens, ...Object.values(unknownTokensBySymbol)];
-    };
-
-    const collatList = rawMarkets.map((m) => ({
-      address: m.collateralAsset.address,
-      chainId: m.morphoBlue.chain.id,
-      symbol: m.collateralAsset.symbol,
-      decimals: m.collateralAsset.decimals,
-    }));
-
-    const loanList = rawMarkets.map((m) => ({
-      address: m.loanAsset.address,
-      chainId: m.morphoBlue.chain.id,
-      symbol: m.loanAsset.symbol,
-      decimals: m.loanAsset.decimals,
-    }));
-
-    return {
-      uniqueCollaterals: processTokens(collatList),
-      uniqueLoanAssets: processTokens(loanList),
-    };
-  }, [rawMarkets, includeUnknownTokens, allTokens]);
 
   useLayoutEffect(() => {
     if (!urlFilterState.signature) {
@@ -217,8 +146,8 @@ export default function Markets() {
         <CompactFilterBar
           assetCandidates={assetCandidates}
           resultCount={markets.length}
-          loanAssetItems={uniqueLoanAssets}
-          collateralItems={uniqueCollaterals}
+          tokens={allTokens}
+          includeUnknown={includeUnknownTokens}
           loading={loading}
         />
         <div className="market-notices flow-root">

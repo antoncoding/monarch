@@ -12,8 +12,8 @@ const assert = require('node:assert/strict');
 const { test, mock, afterEach } = require('node:test');
 const React = require('react');
 const { renderToString } = require('react-dom/server');
-const { QueryClient, QueryClientProvider } = require('@tanstack/react-query');
-const { useOracleMetadata } = require('../src/hooks/useOracleMetadata');
+const { QueryClient, QueryClientProvider, QueryObserver } = require('@tanstack/react-query');
+const { useOracleMetadata, useAllOracleMetadata } = require('../src/hooks/useOracleMetadata');
 
 globalThis.React = React;
 const { OracleTypeInfo } = require('../src/features/markets/components/oracle/MarketOracle/OracleTypeInfo');
@@ -55,6 +55,50 @@ test('a failed refresh keeps the last known oracle classification', async () => 
   const result = await refreshOracle();
   assert.equal(result.isRefetchError, true);
   assert.equal(result.data[oracleAddress].type, 'standard');
+});
+
+test('failed guard checks stay settled across row mounts and can be retried without reloading healthy chains', async () => {
+  let failed = true;
+  const reads = [];
+  mock.method(globalThis, 'fetch', async (url) => {
+    const chainId = Number(url.match(/oracles\.(\d+)\.json/)[1]);
+    reads.push(chainId);
+    if (failed && chainId === 1) return new Response(null, { status: 503 });
+    return Response.json({ chainId, oracles: [{ address: oracleAddress, chainId, type: 'standard', data: {} }] });
+  });
+  let status;
+  function Guards() {
+    status = useAllOracleMetadata();
+    return null;
+  }
+  const paint = () => render(React.createElement(Guards));
+  paint();
+  await Promise.all(
+    client
+      .getQueryCache()
+      .findAll({ queryKey: ['persisted-api-response'] })
+      .map((query) => query.fetch()),
+  );
+  paint();
+  const chain = (id) => client.getQueryCache().find({ queryKey: ['oracle-metadata', 'https://metadata.example', id] });
+  await assert.rejects(chain(1).fetch(), /503/);
+  await chain(8453).fetch();
+  paint();
+  const observer = new QueryObserver(client, { ...chain(1).options, retryOnMount: true });
+  const unsubscribe = observer.subscribe(() => {});
+  try {
+    assert.equal(observer.getCurrentResult().isFetching, false);
+    assert.equal(status.isError, true);
+    assert.ok(status.data[`8453-${oracleAddress}`]);
+    failed = false;
+    await status.retryFailed();
+    paint();
+    assert.deepEqual(reads, [1, 8453, 1]);
+    assert.ok(status.data[`1-${oracleAddress}`]);
+    assert.equal(status.retryFailed, undefined);
+  } finally {
+    unsubscribe();
+  }
 });
 
 test('market details distinguish loading and unavailable metadata from a custom oracle', async () => {

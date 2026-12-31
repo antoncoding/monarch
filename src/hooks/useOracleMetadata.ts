@@ -1,9 +1,12 @@
 import { useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { createMonarchFetch } from '@/data-sources/monarch-api/fetchers';
 import { useDeferredQueryEnable } from '@/hooks/useDeferredQueryEnable';
 import { usePersistedApiResponse } from '@/hooks/usePersistedApiResponse';
 import { SupportedNetworks } from '@/utils/networks';
+import { canRefreshPages, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
 import { createPersistedApiResponseKey } from '@/utils/persistedApiResponseCache';
+import { createReadQueue } from '@/utils/read-queue';
 
 /**
  * Oracle Metadata Types
@@ -149,6 +152,8 @@ export type OracleMetadataRecord = Record<string, OracleOutput>;
 export type OracleMetadataMap = Map<string, OracleOutput>;
 
 const ORACLE_GIST_BASE_URL = process.env.NEXT_PUBLIC_ORACLE_GIST_BASE_URL?.replace(/\/+$/, '');
+const oracleReads = createReadQueue(3, 125);
+const fetchOracle = createMonarchFetch('monarch_oracle_metadata_retry_at');
 const STEAKHOUSE_DUMMY_FEED_ADDRESS = '0xc3866d726c204c0836e0677a31973c649888973d';
 
 // Existing cached scanner payloads classify this live contract as unknown. Normalize it at
@@ -188,13 +193,21 @@ async function fetchOracleMetadata(chainId: number): Promise<OracleMetadataFile>
     throw new Error('Oracle metadata source is not configured.');
   }
 
-  const response = await fetch(`${ORACLE_GIST_BASE_URL}/oracles.${chainId}.json`, { cache: 'no-store' });
-  if (!response.ok) {
-    // A failed refresh must preserve the last successful query/cache result.
-    throw new Error(`Failed to fetch oracle metadata for chain ${chainId}: ${response.status}`);
-  }
-
-  return response.json();
+  // Bound the whole wait, including queued chains during a scanner outage.
+  const signal = AbortSignal.timeout(15_000);
+  return oracleReads(async () => {
+    const response = await fetchOracle(`${ORACLE_GIST_BASE_URL}/oracles.${chainId}.json`, { cache: 'no-store', signal });
+    if (!response.ok) throw new Error(`Failed to fetch oracle metadata for chain ${chainId}: ${response.status}`);
+    const data: OracleMetadataFile = await response.json();
+    if (
+      !Array.isArray(data?.oracles) ||
+      (data.chainId !== undefined && data.chainId !== chainId) ||
+      data.oracles.some((row) => typeof row?.address !== 'string' || !row.address || row.chainId !== chainId)
+    ) {
+      throw new Error(`Invalid oracle metadata for chain ${chainId}`);
+    }
+    return data;
+  }, signal);
 }
 
 /**
@@ -272,10 +285,12 @@ export function useOracleMetadata(chainId: SupportedNetworks | number | undefine
       ? ['oracle-metadata', ORACLE_GIST_BASE_URL ?? 'unset', chainId]
       : ['oracle-metadata', 'persisted-cache-loading', cacheKey],
     queryFn: () => (chainId ? fetchOracleMetadata(chainId) : Promise.resolve(null)),
-    enabled: enabled && isPersistedCacheReady,
+    // Rendering rows after a failed check mounts more observers for these
+    // same chains. Do not restart the guard on every deferred observer.
+    ...paginatedQueryOptions,
+    enabled: enabled && isPersistedCacheReady && canRefreshPages,
     initialData: requestedEnabled && isPersistedCacheReady ? cachedMetadata?.data : undefined,
     initialDataUpdatedAt: requestedEnabled && isPersistedCacheReady ? cachedMetadata?.updatedAt : undefined,
-    refetchOnMount: true,
     staleTime: 1000 * 60 * 30, // 30 minutes
     gcTime: 1000 * 60 * 60, // 1 hour
   });
@@ -420,5 +435,9 @@ export function useAllOracleMetadata(options?: OracleMetadataQueryOptions) {
     data: mergedRecord,
     isLoading,
     isError,
+    retryFailed:
+      requestedEnabled && queries.some((query) => query.isError)
+        ? () => Promise.all(queries.filter((query) => query.isError).map((query) => query.refetch({ cancelRefetch: false })))
+        : undefined,
   };
 }

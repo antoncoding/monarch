@@ -29,7 +29,7 @@ function monarchReadSignal(signal?: AbortSignal, timeoutMs = DEFAULT_READ_TIMEOU
 
 // Each service has its own quota. Check after queuing so a 429 also
 // stops already queued reads and fallbacks from other tabs.
-function createMonarchFetch(retryKey: string) {
+export function createMonarchFetch(retryKey: string) {
   let retryAt = 0;
   return async (url: string, init: RequestInit) => {
     try {

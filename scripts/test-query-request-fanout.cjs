@@ -2504,6 +2504,140 @@ test('the Markets filter indicator includes saved guards even without an explici
   assert.equal(render().active, false);
 });
 
+test('both asset pickers rank every registered token before unknowns and count each market once', () => {
+  const { getMarketAssetOptions } = require('../src/features/markets/market-asset-options');
+  const { toChainAssetKey } = require('../src/utils/chain-asset-key');
+  const token = (symbol, address, chainIds) => ({
+    symbol,
+    networks: chainIds.map((id) => ({ chain: { id }, address })),
+  });
+  const other = `0x${'be'.repeat(20)}`;
+  const listed = `0x${'cd'.repeat(20)}`;
+  const registry = [token('USDC', userAddress, [1, 8453]), token('Listed without logo', listed, [1])];
+  for (const side of ['loanAsset', 'collateralAsset']) {
+    let sequence = 0;
+    const row = (address, symbol, id = 1) => ({
+      uniqueKey: String(++sequence),
+      [side]: { address, symbol },
+      morphoBlue: { chain: { id } },
+    });
+    const rows = [
+      row(listed.toUpperCase(), 'OTHER'),
+      row(userAddress, 'USDC'),
+      row(userAddress, 'USDC', 8453),
+      ...Array.from({ length: 310 }, () => row(other, 'XYZ')),
+      row(other, 'XYZ', 8453),
+    ];
+    const options = getMarketAssetOptions(registry, rows, side, [toChainAssetKey(other, 1)], 'all');
+    assert.deepEqual(
+      options.map(({ label, count, selected }) => [label, count, selected]),
+      [
+        ['USDC', 2, false],
+        ['Listed without logo', 1, false],
+        ['XYZ', 310, true],
+        ['XYZ', 1, false],
+      ],
+    );
+    assert.equal(options[2].id, toChainAssetKey(other, 1));
+    assert.equal(options[3].id, toChainAssetKey(other, 8453));
+    assert.equal(options[2].addressHint, '…bebe · Mainnet');
+    assert.equal(options[3].addressHint, '…bebe · Base');
+    assert.equal(getMarketAssetOptions(registry, rows, side, [], 'known').length, 2);
+  }
+});
+
+test('USDC lookalikes stay out of the picker without removing the Polygon bridge or matching other chains', () => {
+  const { getMarketAssetOptions } = require('../src/features/markets/market-asset-options');
+  const { supportedTokens, blacklistTokens } = require('../src/utils/tokens');
+  const { blacklistedMarketAssets } = require('../src/utils/markets');
+  const { getBlacklistedAssetKeys, getAssetBlacklistKey } = require('../src/stores/useBlacklistedAssets');
+  const native = '0x3c499c542cef5e3811e1192ce70d8cc03d5c3359';
+  const bridge = '0x2791bca1f2de4661ed88a30c99a7a9449aa84174';
+  const imitation = '0x59d5c6f5fdf8fa53c6fe44bb053b41ab1eaaaa23';
+  const blocked = getBlacklistedAssetKeys(blacklistedMarketAssets);
+  assert.ok(blocked.has(getAssetBlacklistKey(1, imitation)));
+  assert.ok(!blocked.has(getAssetBlacklistKey(137, bridge)));
+  for (const side of ['loanAsset', 'collateralAsset']) {
+    let sequence = 0;
+    const row = (address, id) => ({ uniqueKey: String(++sequence), [side]: { address, symbol: 'USDC' }, morphoBlue: { chain: { id } } });
+    const rows = [
+      row(imitation.toUpperCase(), 1),
+      row(blacklistTokens[0], 8453),
+      row(native, 137),
+      ...Array.from({ length: 313 }, () => row(bridge, 137)),
+    ];
+    const options = getMarketAssetOptions(supportedTokens, rows, side, [], 'all');
+    assert.deepEqual(
+      options.map(({ label, count }) => [label, count]),
+      [
+        ['USDC', 1],
+        ['USDC.e', 313],
+      ],
+    );
+    assert.equal(options[1].id, `${bridge}-137`);
+    const other = getMarketAssetOptions([], [row(imitation, 8453)], side, [], 'all');
+    assert.equal(other[0].id, `${imitation}-8453`);
+  }
+});
+
+test('market filters keep registered assets usable without publishing provisional oracle counts', () => {
+  const { getMarketAssetOptions } = require('../src/features/markets/market-asset-options');
+  const base = `0x${'bc'.repeat(20)}`;
+  const registry = [{ symbol: 'USDC', networks: [{ address: userAddress, chain: { id: 1 } }] }];
+  for (const side of ['loanAsset', 'collateralAsset']) {
+    const visible = { [side]: { address: userAddress, symbol: 'USDC' }, uniqueKey: id, morphoBlue: { chain: { id: 1 } } };
+    const pending = Array.from({ length: 21 }, (_, i) => ({
+      [side]: { address: base, symbol: 'jEUR' },
+      uniqueKey: `0x${i.toString(16).padStart(64, '0')}`,
+      morphoBlue: { chain: { id: 8453 } },
+    }));
+    const checking = getMarketAssetOptions(registry, [visible, ...pending], side, [], 'checking');
+    assert.deepEqual(
+      checking.map((row) => [row.label, row.count]),
+      [['USDC', undefined]],
+    );
+    const selected = getMarketAssetOptions(registry, [visible, ...pending], side, [`${base}-8453`], 'checking');
+    assert.equal(selected.find((row) => row.selected).id, `${base}-8453`);
+    assert.ok(selected.every((row) => row.count === undefined));
+    for (const count of [7, 21]) {
+      const ready = getMarketAssetOptions(registry, [visible, ...pending.slice(0, count)], side, [], 'all');
+      assert.deepEqual(
+        ready.map((row) => [row.label, row.count]),
+        [
+          ['USDC', 1],
+          ['jEUR', count],
+        ],
+      );
+    }
+  }
+});
+
+test('asset counts ignore duplicate market rows and preserve identical IDs on different chains', () => {
+  const { getMarketAssetOptions } = require('../src/features/markets/market-asset-options');
+  const market = (chainId, uniqueKey) => ({
+    morphoBlue: { chain: { id: chainId } },
+    loanAsset: { address: userAddress, symbol: 'USDC' },
+    uniqueKey,
+  });
+  const registry = [{ symbol: 'USDC', networks: [1, 1, 8453].map((id) => ({ address: userAddress, chain: { id } })) }];
+  const rows = [market(1, id), market(1, id.toUpperCase()), market(8453, id)];
+  const options = getMarketAssetOptions(registry, rows, 'loanAsset', [], 'all');
+  assert.deepEqual(
+    options.map(({ count, id }) => [count, id]),
+    [[2, `${userAddress}-1|${userAddress}-8453`]],
+  );
+});
+
+test('saved repeated loan and collateral keys retain the bridge and valid registry groups without lookalikes', () => {
+  const { migrateMarketAssetSelections } = require('../src/features/markets/market-filter-selection');
+  const bridge = '0x2791bca1f2de4661ed88a30c99a7a9449aa84174-137';
+  const blocked = '0x59d5c6f5fdf8fa53c6fe44bb053b41ab1eaaaa23-1';
+  const registered = `${userAddress}-1|${userAddress}-8453`;
+  const legacy = [blocked, ...new Array(313).fill(bridge), blocked].join('|');
+  assert.deepEqual(migrateMarketAssetSelections([legacy, registered]), [bridge, registered]);
+  assert.deepEqual(migrateMarketAssetSelections([blocked, legacy]), [bridge]);
+});
+
 test('asset counts use guarded markets and keep alternative loans available on the selected chain', (t) => {
   const { useFilteredMarkets } = require('../src/hooks/useFilteredMarkets');
   const { useMarketPreferences } = require('../src/stores/useMarketPreferences');

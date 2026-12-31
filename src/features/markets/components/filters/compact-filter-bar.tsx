@@ -11,13 +11,13 @@ import { GoAlert, GoShield, GoShieldCheck } from 'react-icons/go';
 import { AdvancedMarketFilters, useAdvancedMarketFilters } from '@/features/positions/components/markets-filter-compact';
 import { useAppSettings } from '@/stores/useAppSettings';
 import { MARKET_DISCOVERY_CATEGORY_META } from '@/features/markets/market-discovery';
-import { getMarketFilterAssetSelectionKey, type MarketFilterAsset } from '@/features/markets/market-filter-selection';
+import { getMarketAssetOptions, type MarketAssetVisibility } from '@/features/markets/market-asset-options';
 import { useMarketFilterPreferences } from '@/stores/useMarketFilterPreferences';
 import { useMarketsFilters } from '@/stores/useMarketsFilters';
 import { useMarketPreferences } from '@/stores/useMarketPreferences';
 import { networks } from '@/utils/networks';
 import { OracleVendorIcons, PriceFeedVendors } from '@/utils/oracle';
-import { toChainAssetKey } from '@/utils/chain-asset-key';
+import type { ERC20Token } from '@/utils/tokens';
 import { createCollateralFilter, createLoanAssetFilter } from '@/utils/marketFilters';
 import { cn } from '@/utils/components';
 import type { Market } from '@/utils/types';
@@ -25,8 +25,8 @@ import DiscoveryFilter from './discovery-filter';
 
 type FilterProps = {
   assetCandidates: Market[];
-  loanAssetItems: MarketFilterAsset[];
-  collateralItems: MarketFilterAsset[];
+  tokens: ERC20Token[];
+  includeUnknown: boolean;
   loading: boolean;
   resultCount: number;
 };
@@ -34,6 +34,7 @@ type FilterProps = {
 type Option = {
   id: string;
   label: string;
+  addressHint?: string;
   icon?: ReactNode;
   count?: number;
   selected: boolean;
@@ -43,32 +44,23 @@ type Option = {
 const toggle = <T,>(items: T[], value: T) => (items.includes(value) ? items.filter((item) => item !== value) : [...items, value]);
 
 function assetOptions(
-  items: MarketFilterAsset[],
+  tokens: ERC20Token[],
+  visibility: MarketAssetVisibility,
   markets: Market[],
   side: 'loanAsset' | 'collateralAsset',
   selected: string[],
   setSelected: (values: string[]) => void,
 ) {
-  const counts = new Map<string, number>();
-  for (const market of markets) {
-    const key = toChainAssetKey(market[side].address, market.morphoBlue.chain.id);
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
-  const options = new Map<string, Option>();
-  for (const item of items) {
-    const id = getMarketFilterAssetSelectionKey(item);
-    if (!id || options.has(id)) continue;
-    const count = id.split('|').reduce((sum, key) => sum + (counts.get(key) ?? 0), 0);
-    const active = selected.includes(id);
-    if (!count && !active) continue;
-    options.set(id, {
+  return getMarketAssetOptions(tokens, markets, side, selected, visibility).map(
+    ({ id, label, img, count, addressHint, selected: active }) => ({
       id,
-      label: item.symbol,
+      label,
+      addressHint,
       count,
       selected: active,
-      icon: item.img ? (
+      icon: img ? (
         <Image
-          src={item.img}
+          src={img}
           alt=""
           width={16}
           height={16}
@@ -78,19 +70,8 @@ function assetOptions(
         <span className="w-4 text-center text-secondary">?</span>
       ),
       toggle: () => setSelected(toggle(selected, id)),
-    });
-  }
-  // Persisted selections can outlive registry entries. Keep them removable while metadata loads.
-  for (const id of selected) {
-    if (!options.has(id))
-      options.set(id, {
-        id,
-        label: `${id.slice(0, 6)}…${id.split('-')[0].slice(-4)}`,
-        selected: true,
-        toggle: () => setSelected(toggle(selected, id)),
-      });
-  }
-  return [...options.values()].sort((a, b) => (b.count ?? 0) - (a.count ?? 0) || a.label.localeCompare(b.label));
+    }),
+  );
 }
 
 // Each column shows seven rows. Paint two screens immediately, then let React
@@ -140,7 +121,7 @@ function Options({
         </button>
       </div>
       <div className="custom-scrollbar max-h-[15.75rem] overflow-y-auto">
-        {visible.map(({ id, label, icon, count, selected, toggle: choose }) => (
+        {visible.map(({ id, label, addressHint, icon, count, selected, toggle: choose }) => (
           <label
             key={id}
             className={cn(
@@ -151,9 +132,10 @@ function Options({
             {icon}
             <span
               className="min-w-0 flex-1 truncate"
-              title={label}
+              title={addressHint ? `${label} · ${id}` : label}
             >
               {label}
+              {addressHint && <span className="block truncate text-[11px] text-secondary">{addressHint}</span>}
             </span>
             {count !== undefined && (
               <span
@@ -181,11 +163,13 @@ function Options({
   );
 }
 
-export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralItems, loading, resultCount }: FilterProps) {
+export function CompactFilterBar({ assetCandidates, tokens, includeUnknown, loading, resultCount }: FilterProps) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState('Assets');
   const [confirmRemoval, setConfirmRemoval] = useState(false);
   const controls = useAdvancedMarketFilters(true);
+  const checking = loading || controls.guards.some((guard) => guard.selected && guard.status?.readiness === 'loading');
+  const visibility = checking ? 'checking' : includeUnknown ? 'all' : 'known';
 
   const [query, setQuery] = useState('');
   const prefs = useMarketFilterPreferences();
@@ -195,24 +179,26 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
   const loans = useMemo(
     () =>
       assetOptions(
-        loanAssetItems,
+        tokens,
+        visibility,
         assetCandidates.filter(createCollateralFilter(selectedCollaterals)),
         'loanAsset',
         selectedLoanAssets,
         setSelectedLoanAssets,
       ),
-    [loanAssetItems, assetCandidates, selectedCollaterals, selectedLoanAssets, setSelectedLoanAssets],
+    [tokens, visibility, assetCandidates, selectedCollaterals, selectedLoanAssets, setSelectedLoanAssets],
   );
   const collateral = useMemo(
     () =>
       assetOptions(
-        collateralItems,
+        tokens,
+        visibility,
         assetCandidates.filter(createLoanAssetFilter(selectedLoanAssets)),
         'collateralAsset',
         selectedCollaterals,
         setSelectedCollaterals,
       ),
-    [collateralItems, assetCandidates, selectedLoanAssets, selectedCollaterals, setSelectedCollaterals],
+    [tokens, visibility, assetCandidates, selectedLoanAssets, selectedCollaterals, setSelectedCollaterals],
   );
   const chains = networks.map(({ network, logo, name }) => ({
     id: String(network),
@@ -287,7 +273,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="flex items-center gap-2 py-0! font-zen text-3xl">
           Markets
-          {!loading && (
+          {!checking && (
             <span className="rounded border border-border bg-surface px-1.5 py-0.5 font-zen text-xs tabular-nums text-secondary">
               {resultCount}
             </span>
@@ -426,7 +412,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
                       options={loans}
                       query={query}
                       onPick={() => setQuery('')}
-                      loading={loading}
+                      loading={checking}
                       clear={() => setSelectedLoanAssets([])}
                     />
                     <div className="border-l border-border" />
@@ -435,7 +421,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
                       options={collateral}
                       query={query}
                       onPick={() => setQuery('')}
-                      loading={loading}
+                      loading={checking}
                       clear={() => setSelectedCollaterals([])}
                     />
                   </div>
@@ -534,7 +520,7 @@ export function CompactFilterBar({ assetCandidates, loanAssetItems, collateralIt
                         role="status"
                         className="text-xs tabular-nums text-secondary"
                       >
-                        {loading ? 'Updating…' : `${resultCount.toLocaleString('en-US')} result${resultCount === 1 ? '' : 's'}`}
+                        {checking ? 'Updating…' : `${resultCount.toLocaleString('en-US')} result${resultCount === 1 ? '' : 's'}`}
                       </span>
                       <Button
                         size="sm"

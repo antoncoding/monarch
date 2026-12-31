@@ -184,7 +184,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     includeKnownTroubledMarkets: preferences.showKnownTroubledMarkets,
   });
   const shouldWaitForRateTargetUsd = isPriceCatalogLoading && (isUsdSensitiveSort || hasActiveUsdFilter);
-  const { isOracleMetadataLoading, oracleMetadataMap, whitelistChainIds } = useMarketFilterDependencyStatus();
+  const { isOracleMetadataLoading, oracleMetadataMap, whitelistChainIds, retryFailedOracles } = useMarketFilterDependencyStatus();
   const shouldWaitForOracleMetadata = isOracleMetadataLoading && (!preferences.showUnknownOracle || filters.selectedOracles.length > 0);
   const { findToken } = useTokensQuery();
   const { isError: robinhoodTokensFailed, refetch: refetchRobinhoodTokens } = useRobinhoodTokensQuery();
@@ -363,13 +363,14 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
       // catalog nor its missing-price batches should lock the refresh button.
       void refetchPrices(true);
       void retryMetadata?.(join);
-      const [registry, robinhood, ratesReady, vaults, listings, rewards] = await Promise.all([
+      const [registry, robinhood, ratesReady, vaults, listings, rewards, oracles] = await Promise.all([
         refetch(join),
         robinhoodTokensFailed ? refetchRobinhoodTokens(join) : undefined,
         refetchRates(),
         showVaultNotice ? refetchVaults(join) : undefined,
         listingsFailed ? refetchListings(join) : undefined,
         showFullRewardAPY ? refetchRewards(join) : undefined,
+        retryFailedOracles?.(),
       ]);
       const incomplete: string[] = [];
       if (registry.data?.tokenMetadataUnavailable) incomplete.push('token details');
@@ -378,6 +379,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
       if (vaults && (!vaults.isSuccess || vaults.data.some((vault) => vault.marketIds === null))) incomplete.push('vault allocations');
       if (listings && !listings.isSuccess) incomplete.push('market listings');
       if (rewards && (!rewards.isSuccess || rewards.data.incomplete)) incomplete.push('rewards');
+      if (oracles?.some((query) => !query.isSuccess)) incomplete.push('oracle metadata');
       return { listUpdated: registry.isSuccess, incomplete };
     } finally {
       setIsManuallyRefreshing(false);
@@ -385,6 +387,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
   }, [
     refetch,
     retryMetadata,
+    retryFailedOracles,
     refetchRewards,
     showFullRewardAPY,
     refetchRobinhoodTokens,

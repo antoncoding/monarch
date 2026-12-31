@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { MARKET_DISCOVERY_CATEGORIES, type MarketDiscoveryCategory } from '@/features/markets/market-discovery';
+import { migrateMarketAssetSelections } from '@/features/markets/market-filter-selection';
 import type { SupportedNetworks } from '@/utils/supported-networks';
 
 export type MarketFilterPreferencesState = {
@@ -89,7 +90,7 @@ export const useMarketFilterPreferences = create<MarketFilterPreferencesStore>()
     }),
     {
       name: 'monarch_store_marketFilterPreferences',
-      version: 2,
+      version: 3,
       migrate: (state) => {
         if (!state || typeof state !== 'object') {
           return DEFAULT_STATE;
@@ -99,8 +100,8 @@ export const useMarketFilterPreferences = create<MarketFilterPreferencesStore>()
           ...DEFAULT_STATE,
           ...savedState,
           discoveryCategories: normalizeDiscoveryCategories(savedState.discoveryCategories),
-          selectedCollaterals: normalizeStringSelections(savedState.selectedCollaterals),
-          selectedLoanAssets: normalizeStringSelections(savedState.selectedLoanAssets),
+          selectedCollaterals: migrateMarketAssetSelections(normalizeStringSelections(savedState.selectedCollaterals)),
+          selectedLoanAssets: migrateMarketAssetSelections(normalizeStringSelections(savedState.selectedLoanAssets)),
           selectedNetwork: savedState.selectedNetwork ?? null,
         };
       },
