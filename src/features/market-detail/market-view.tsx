@@ -37,7 +37,7 @@ import { useMarketWarnings } from '@/hooks/useMarketWarnings';
 import { useAllMarketBorrowers, useAllMarketSuppliers } from '@/hooks/useAllMarketPositions';
 import { getMetricsKey, useMarketMetricsMap } from '@/hooks/queries/useMarketMetricsQuery';
 import { withMarketPriceBadDebtWarning } from '@/features/markets/utils/market-price-debt-risk';
-import { normalizeMarketUniqueKey } from '@/utils/markets';
+import { getConfirmedOracleIssue, getMarketReportingView, normalizeMarketUniqueKey } from '@/utils/markets';
 import { ProActivitiesTable } from './components/pro-activities-table';
 import { MarketHeader } from './components/market-header';
 import { TokenIcon } from '@/components/shared/token-icon';
@@ -222,42 +222,46 @@ function MarketContent() {
     return formatUnits(adjusted, ORACLE_PRICE_SCALE);
   }, [oraclePrice, market]);
 
+  // Only read-only tables, charts and their filters use historical units.
+  // All action handlers and the header's leverage modal keep the live market.
+  const report = useMemo(() => market && getMarketReportingView(market), [market]);
+
   // Convert filter amounts to token amounts
   const scaledMinSupplyAmount = useMemo(
-    () => (market ? scaleToTokenAmount(minSupplyAmount, market.loanAsset.decimals) : '0'),
-    [minSupplyAmount, market],
+    () => (report ? scaleToTokenAmount(minSupplyAmount, report.loanAsset.decimals) : '0'),
+    [minSupplyAmount, report],
   );
 
   const scaledMinBorrowAmount = useMemo(
-    () => (market ? scaleToTokenAmount(minBorrowAmount, market.loanAsset.decimals) : '0'),
-    [minBorrowAmount, market],
+    () => (report ? scaleToTokenAmount(minBorrowAmount, report.loanAsset.decimals) : '0'),
+    [minBorrowAmount, report],
   );
 
   // Convert user-specified asset amounts to shares for filtering suppliers/borrowers
   const scaledMinSupplierShares = useMemo(
     () =>
-      market
+      report
         ? convertAssetToShares(
             minSupplierShares,
-            BigInt(market.state.supplyAssets),
-            BigInt(market.state.supplyShares),
-            market.loanAsset.decimals,
+            BigInt(report.state.supplyAssets),
+            BigInt(report.state.supplyShares),
+            report.loanAsset.decimals,
           )
         : '1',
-    [minSupplierShares, market],
+    [minSupplierShares, report],
   );
 
   const scaledMinBorrowerShares = useMemo(
     () =>
-      market
+      report
         ? convertAssetToShares(
             minBorrowerShares,
-            BigInt(market.state.borrowAssets),
-            BigInt(market.state.borrowShares),
-            market.loanAsset.decimals,
+            BigInt(report.state.borrowAssets),
+            BigInt(report.state.borrowShares),
+            report.loanAsset.decimals,
           )
         : '1',
-    [minBorrowerShares, market],
+    [minBorrowerShares, report],
   );
 
   // Prepare concentration data for borrowers
@@ -295,8 +299,17 @@ function MarketContent() {
 
   // 7. Early returns for loading/error states
   if (!market && !isMarketLoading) {
+    const issue = getConfirmedOracleIssue(network, marketKey);
     return (
       <div className="flex flex-col items-center gap-3 py-8">
+        {issue && (
+          <p
+            role="alert"
+            className="mx-4 max-w-xl rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-400/20 dark:bg-red-400/10 dark:text-red-300"
+          >
+            {issue.description}
+          </p>
+        )}
         <p>{marketError ? 'Market data is unavailable.' : 'Market not found.'}</p>
         <Button
           variant="ghost"
@@ -310,7 +323,7 @@ function MarketContent() {
     );
   }
 
-  if (isMarketLoading || !market) {
+  if (isMarketLoading || !market || !report) {
     const marketIdLabel = marketKey && marketKey.length > 10 ? `${marketKey.slice(0, 6)}...${marketKey.slice(-4)}` : 'Market';
 
     return (
@@ -515,14 +528,14 @@ function MarketContent() {
             <VolumeChart
               marketId={marketKey ?? ''}
               chainId={network}
-              market={market}
+              market={report}
             />
 
             <div className="mt-6">
               <MarketFlowChart
                 marketId={marketKey ?? ''}
                 chainId={network}
-                market={market}
+                market={report}
               />
             </div>
 
@@ -530,11 +543,11 @@ function MarketContent() {
               <RateChart
                 marketId={marketKey ?? ''}
                 chainId={network}
-                market={market}
+                market={report}
               />
               <RateAtTargetProjection
                 key={market.uniqueKey}
-                market={market}
+                market={report}
               />
             </div>
 
@@ -543,7 +556,7 @@ function MarketContent() {
                 <SupplierPositionsChart
                   marketId={marketKey ?? ''}
                   chainId={network}
-                  market={market}
+                  market={report}
                 />
               </div>
             )}
@@ -563,14 +576,14 @@ function MarketContent() {
               <>
                 <SuppliesTable
                   chainId={network}
-                  market={market}
+                  market={report}
                   minAssets={scaledMinSupplyAmount}
                   onOpenFiltersModal={() => setShowTransactionFiltersModal(true)}
                 />
                 <div className="mt-6">
                   <BorrowsTable
                     chainId={network}
-                    market={market}
+                    market={report}
                     minAssets={scaledMinBorrowAmount}
                     onOpenFiltersModal={() => setShowTransactionFiltersModal(true)}
                   />
@@ -579,7 +592,7 @@ function MarketContent() {
             ) : (
               <ProActivitiesTable
                 chainId={network}
-                market={market}
+                market={report}
                 onSwitchToBasic={() => setActivitiesView('basic')}
               />
             )}
@@ -587,7 +600,7 @@ function MarketContent() {
             <div className="mt-6">
               <LiquidationsTable
                 chainId={network}
-                market={market}
+                market={report}
               />
             </div>
           </TabsContent>
@@ -596,7 +609,7 @@ function MarketContent() {
             <div className="mt-6">
               <SuppliersTable
                 chainId={network}
-                market={market}
+                market={report}
                 minShares={scaledMinSupplierShares}
                 onOpenFiltersModal={() => setShowSupplierFiltersModal(true)}
               />
@@ -604,7 +617,7 @@ function MarketContent() {
             <div className="mt-6">
               <BorrowersTable
                 chainId={network}
-                market={market}
+                market={report}
                 minShares={scaledMinBorrowerShares}
                 oraclePrice={oraclePrice}
                 onOpenFiltersModal={() => setShowBorrowerFiltersModal(true)}
@@ -617,7 +630,7 @@ function MarketContent() {
             <div className="grid gap-6 lg:grid-cols-2">
               <SuppliersPieChart
                 chainId={network}
-                market={market}
+                market={report}
               />
               <ConcentrationChart
                 positions={supplierConcentrationData}
@@ -632,7 +645,7 @@ function MarketContent() {
             <div className="mt-6 grid gap-6 lg:grid-cols-2">
               <BorrowersPieChart
                 chainId={network}
-                market={market}
+                market={report}
                 oraclePrice={oraclePrice}
               />
               <ConcentrationChart
@@ -648,7 +661,7 @@ function MarketContent() {
             <div className="mt-6">
               <DebtAtRiskChart
                 chainId={network}
-                market={market}
+                market={report}
                 oraclePrice={oraclePrice}
               />
             </div>

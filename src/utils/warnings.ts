@@ -5,7 +5,7 @@ import {
   type OracleMetadataRecord,
 } from '@/hooks/useOracleMetadata';
 import type { Market } from '@/utils/types';
-import { monarchWhitelistedMarkets, getMarketOverrideWarnings } from './markets';
+import { getConfirmedOracleIssue, hasBlacklistedMarketAsset, monarchWhitelistedMarkets, getMarketOverrideWarnings } from './markets';
 import {
   getOracleType,
   getOracleVendorInfo,
@@ -32,6 +32,18 @@ export const UNRECOGNIZED_COLLATERAL = {
 // Morpho Official Warnings
 
 const morphoOfficialWarnings: WarningWithDetail[] = [
+  {
+    code: 'oracle_price_derivation',
+    level: 'alert',
+    description: 'Morpho reports a discrepancy between the oracle price and the market price.',
+    category: WarningCategory.oracle,
+  },
+  {
+    code: 'sustained_low_liquidity',
+    level: 'alert',
+    description: 'Morpho reports prolonged low liquidity. Lenders may be unable to withdraw their funds.',
+    category: WarningCategory.general,
+  },
   {
     code: 'hardcoded_oracle',
     level: 'warning',
@@ -142,8 +154,18 @@ export const getMarketWarningsWithDetail = (market: Market, optionsOrWhitelist?:
   const { considerWhitelist = false, oracleMetadataMap } = options;
   const result: WarningWithDetail[] = [];
 
+  if (hasBlacklistedMarketAsset(market)) {
+    result.push({
+      code: 'blacklisted_market_asset',
+      category: WarningCategory.asset,
+      level: 'alert',
+      description: 'This market uses a token contract on Monarch’s blacklist. Verify both token addresses before interacting.',
+    });
+  }
+
   const chainId = market.morphoBlue.chain.id;
-  const oracleRiskWarning = oracleRiskFlags[getOracleMetadataKey(chainId, market.oracleAddress)];
+  const confirmedIssue = getConfirmedOracleIssue(chainId, market.uniqueKey);
+  const oracleRiskWarning = confirmedIssue?.description ?? oracleRiskFlags[getOracleMetadataKey(chainId, market.oracleAddress)];
   if (oracleRiskWarning) {
     result.push({
       code: ORACLE_RISK_WARNING_CODE,
@@ -161,6 +183,7 @@ export const getMarketWarningsWithDetail = (market: Market, optionsOrWhitelist?:
 
   // process official warnings
   for (const warning of market.warnings) {
+    if (confirmedIssue && warning.type === 'oracle_price_derivation') continue;
     const foundWarning = allDetails.find((w) => w.code === warning.type);
 
     // if this market is whitelisted, there might be warnings we want to "offset"

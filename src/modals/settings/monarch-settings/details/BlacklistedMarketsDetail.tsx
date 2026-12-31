@@ -8,6 +8,7 @@ import { MarketIdentity, MarketIdentityMode, MarketIdentityFocus } from '@/featu
 import { useProcessedMarkets } from '@/hooks/useProcessedMarkets';
 import { getBlacklistedMarketKeys, useBlacklistedMarkets } from '@/stores/useBlacklistedMarkets';
 import { useStyledToast } from '@/hooks/useStyledToast';
+import { hasBlacklistedMarketAsset } from '@/utils/markets';
 import type { Market } from '@/utils/types';
 import { SettingToggleItem } from '../SettingItem';
 
@@ -39,7 +40,7 @@ export function BlacklistedMarketsDetail() {
 
     rawMarketsUnfiltered.forEach((market) => {
       const isPersonal = personalMarketKeys.has(market.uniqueKey.toLowerCase());
-      if (isPersonal || isDefaultBlacklisted(market.uniqueKey)) {
+      if (isPersonal || isDefaultBlacklisted(market.uniqueKey) || hasBlacklistedMarketAsset(market)) {
         blacklisted.push(market);
       }
       if (!isPersonal) {
@@ -104,7 +105,7 @@ export function BlacklistedMarketsDetail() {
           <h3 className="text-xs uppercase text-secondary">Blacklisted ({blacklistedMarkets.length})</h3>
           <div className="flex flex-col gap-1.5">
             {blacklistedMarkets.map((market) => {
-              const isDefault = isDefaultBlacklisted(market.uniqueKey);
+              const isDefault = isDefaultBlacklisted(market.uniqueKey) || hasBlacklistedMarketAsset(market);
 
               return (
                 <div

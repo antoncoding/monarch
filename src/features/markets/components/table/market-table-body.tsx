@@ -21,6 +21,7 @@ import { getMetricsKey, useMarketMetricsMap } from '@/hooks/queries/useMarketMet
 import type { MarketRateEnrichment } from '@/utils/market-rate-enrichment';
 import useUserPositions from '@/hooks/useUserPositions';
 import { getMarketIdentityKey } from '@/utils/market-identity';
+import { getPositionLoanDecimals } from '@/utils/markets';
 import type { SupportedNetworks } from '@/utils/networks';
 import { hasBorrowSidePosition } from '@/utils/positions';
 import type { Market } from '@/utils/types';
@@ -141,6 +142,7 @@ export function MarketTableBody({
   return (
     <TableBody className="text-sm">
       {currentEntries.map((item) => {
+        const loanDecimals = getPositionLoanDecimals(item);
         const isStared = starredMarkets.includes(item.uniqueKey);
         const rowId = getMarketIdentityKey(item.morphoBlue.chain.id, item.uniqueKey);
         const position = positionsByMarket.get(rowId);
@@ -270,7 +272,7 @@ export function MarketTableBody({
                   valueClassName={quoteClassName}
                   assetsUSD={item.state.supplyAssetsUsd}
                   assets={item.state.supplyAssets}
-                  decimals={item.loanAsset.decimals}
+                  decimals={loanDecimals}
                   symbol={item.loanAsset.symbol}
                   isEstimated={!item.hasUSDPrice}
                 />
@@ -281,7 +283,7 @@ export function MarketTableBody({
                   valueClassName={quoteClassName}
                   assetsUSD={item.state.borrowAssetsUsd}
                   assets={item.state.borrowAssets}
-                  decimals={item.loanAsset.decimals}
+                  decimals={loanDecimals}
                   symbol={item.loanAsset.symbol}
                   isEstimated={!item.hasUSDPrice}
                 />
@@ -292,7 +294,7 @@ export function MarketTableBody({
                   valueClassName={quoteClassName}
                   assetsUSD={item.state.liquidityAssetsUsd}
                   assets={item.state.liquidityAssets}
-                  decimals={item.loanAsset.decimals}
+                  decimals={loanDecimals}
                   symbol={item.loanAsset.symbol}
                   isEstimated={!item.hasUSDPrice}
                 />

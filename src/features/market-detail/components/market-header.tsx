@@ -40,6 +40,7 @@ import {
 } from '@/features/markets/market-discovery';
 import { useMarketDiscoveryFlagsMap, type MarketDiscoveryFlag } from '@/hooks/queries/useMarketDiscoveryFlagsQuery';
 import { formatReadable } from '@/utils/balance';
+import { getConfirmedOracleIssue, getMarketReportingView } from '@/utils/markets';
 import { getIRMTitle } from '@/utils/morpho';
 import { getNetworkImg, getNetworkName, type SupportedNetworks } from '@/utils/networks';
 import { hasBorrowSidePosition } from '@/utils/positions';
@@ -286,6 +287,7 @@ function ActionButtons({
   const hasBorrow = userPosition !== null && BigInt(userPosition.state.borrowShares) > 0n;
   const hasCollateral = userPosition !== null && BigInt(userPosition.state.collateral) > 0n;
   const hasBorrowPosition = hasBorrowSidePosition(userPosition);
+  const report = getMarketReportingView(market);
   const leverageActionLabel = hasBorrowPosition ? 'Adjust Leverage' : 'Leverage';
 
   const supplyTooltip =
@@ -301,7 +303,7 @@ function ActionButtons({
         <div>
           <p className="text-xs text-secondary">Supplied</p>
           <p className="text-sm font-medium tabular-nums">
-            {formatReadable(Number(formatUnits(BigInt(userPosition.state.supplyAssets), market.loanAsset.decimals)))}{' '}
+            {formatReadable(Number(formatUnits(BigInt(userPosition.state.supplyAssets), report.loanAsset.decimals)))}{' '}
             {market.loanAsset.symbol}
           </p>
         </div>
@@ -323,7 +325,7 @@ function ActionButtons({
             <div>
               <p className="text-xs text-secondary">Collateral</p>
               <p className="text-sm font-medium tabular-nums">
-                {formatReadable(Number(formatUnits(BigInt(userPosition.state.collateral), market.collateralAsset.decimals)))}{' '}
+                {formatReadable(Number(formatUnits(BigInt(userPosition.state.collateral), report.collateralAsset.decimals)))}{' '}
                 {market.collateralAsset.symbol}
               </p>
             </div>
@@ -341,7 +343,7 @@ function ActionButtons({
             <div>
               <p className="text-xs text-secondary">Borrowed</p>
               <p className="text-sm font-medium tabular-nums">
-                {formatReadable(Number(formatUnits(BigInt(userPosition.state.borrowAssets), market.loanAsset.decimals)))}{' '}
+                {formatReadable(Number(formatUnits(BigInt(userPosition.state.borrowAssets), report.loanAsset.decimals)))}{' '}
                 {market.loanAsset.symbol}
               </p>
             </div>
@@ -550,7 +552,8 @@ export function MarketHeader({
   const isStarred = starredMarkets.includes(market.uniqueKey);
   const isPersonallyBlacklisted = isCustomBlacklisted(market.uniqueKey);
   const resolvedMarketId = marketId ?? market.uniqueKey;
-  const resolvedOraclePrice = oraclePrice ?? '0';
+  const oracleIssue = getConfirmedOracleIssue(market.morphoBlue.chain.id, market.uniqueKey);
+  const oracleDisplay = oracleIssue?.oracleStatus ?? Number(oraclePrice ?? '0').toFixed(2);
 
   const handleToggleStar = () => {
     if (isStarred) {
@@ -588,7 +591,7 @@ export function MarketHeader({
   // Filter warnings by category
   const assetWarnings = allWarnings.filter((w) => w.category === WarningCategory.asset);
   const oracleWarnings = allWarnings.filter((w) => w.category === WarningCategory.oracle);
-  const oracleRiskWarnings = oracleWarnings.filter((w) => w.code === ORACLE_RISK_WARNING_CODE);
+  const prominentWarnings = allWarnings.filter((w) => w.code === ORACLE_RISK_WARNING_CODE || w.code === 'blacklisted_market_asset');
   const otherOracleWarnings = oracleWarnings.filter((w) => w.code !== ORACLE_RISK_WARNING_CODE);
   const globalWarnings = allWarnings.filter((w) => w.category === WarningCategory.debt || w.category === WarningCategory.general);
 
@@ -650,8 +653,8 @@ export function MarketHeader({
   return (
     <div className="mt-6 mb-6 space-y-4">
       <WarningBlock
-        warnings={oracleRiskWarnings}
-        riskLevel={getRiskLevel(oracleRiskWarnings)}
+        warnings={prominentWarnings}
+        riskLevel={getRiskLevel(prominentWarnings)}
       />
       {/* Main Header */}
       <div className="rounded border border-border bg-surface px-3 py-4 shadow-sm sm:px-6">
@@ -738,13 +741,17 @@ export function MarketHeader({
                   content={
                     <TooltipContent
                       title="Oracle Price"
-                      detail={`1 ${market.collateralAsset.symbol} = ${Number(resolvedOraclePrice).toPrecision(6)} ${market.loanAsset.symbol}`}
+                      detail={
+                        oracleIssue
+                          ? oracleIssue.description
+                          : `1 ${market.collateralAsset.symbol} = ${Number(oraclePrice ?? '0').toPrecision(6)} ${market.loanAsset.symbol}`
+                      }
                     />
                   }
                 >
                   <div className="cursor-help">
                     <p className="text-xs uppercase tracking-wider text-secondary">Oracle</p>
-                    <p className="tabular-nums text-lg">{Number(resolvedOraclePrice).toFixed(2)}</p>
+                    <p className="tabular-nums text-lg">{oracleDisplay}</p>
                   </div>
                 </Tooltip>
               </div>
@@ -847,7 +854,7 @@ export function MarketHeader({
           </div>
           <div>
             <p className="text-xs text-secondary">Oracle</p>
-            <p className="tabular-nums">{Number(resolvedOraclePrice).toFixed(2)}</p>
+            <p className="tabular-nums">{oracleDisplay}</p>
           </div>
         </div>
 
