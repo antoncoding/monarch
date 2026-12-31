@@ -110,7 +110,10 @@ export function scaleReportingAmount(amount: bigint, decimals: number, groupDeci
 const explicitlyBlacklistedMarkets = [
   '0x7e79c25831c97175922df132d09b02f93103a2306b1d71e57a7714ddd4c15d13', // Relend USDC / USDC: Should be considered unrecoverable
   '0x1dca6989b0d2b0a546530b3a739e91402eee2e1536a2d3ded4f5ce589a9cd1c2', // USR / BONDUSD
+  // Ethereum USDT loans against the same unrecognized USDT lookalike.
   '0xb74aae3bada73b0bd1087bd110d35afaa390de0451e5745091fbb5d296684e1c',
+  '0xa23d5a03779d1b54b2ea1f9224f9a5567594cf43916257514bda4344ec83466d',
+  '0x5dd281933e74e576825deda2f28764f1ad3818faa485cbefc808bef0fc1518e5', // Arbitrum USDC / GVLT
 
   // Base markets reported as scams
   '0x2f8575b969c805ddf210592d3c0feaa59bd97b89facdd8afc72608d9bf5bf373',
@@ -196,19 +199,32 @@ function oracleIncident(marketIds: string[], description: string): MarketOverrid
   };
 }
 
-export const marketOverrideRules: MarketOverrideRule[] = [
-  {
-    marketIds: explicitlyBlacklistedMarkets,
+function troubledMarket(marketIds: string[], description: string): MarketOverrideRule {
+  return {
+    marketIds,
     hideByDefault: true,
-    warnings: [
-      {
-        code: 'known_troubled_market',
-        level: 'alert',
-        category: 'general',
-        description: 'Monarch lists this market as troubled and hides it by default.',
-      },
+    warnings: [{ code: 'known_troubled_market', level: 'alert', category: 'general', description }],
+  };
+}
+
+export const marketOverrideRules: MarketOverrideRule[] = [
+  troubledMarket(explicitlyBlacklistedMarkets, 'Monarch lists this market as troubled and hides it by default.'),
+  troubledMarket(
+    [
+      // Base USDC / RSS
+      '0xa4ec527128b425ee3fcb7f60eca37677b63b3d003345ec2a72ef6a2e72da53fc',
+      '0x41c08085ddcfd1dc1c5eb82d7dc031593d1a1a831958380e8b60469c45bf7d88',
+      '0x40ac09f34c5bc0b0b6d9b5f1ec1b97a6a149ff6278104797c9cb740453a2b794',
     ],
-  },
+    'Flash loans were used to supply USDC and borrow it back in the same transaction. This inflated the reported supply without adding withdrawal liquidity.',
+  ),
+  troubledMarket(
+    [
+      '0x8eecdd03f1e12e03c04abefdb3f536067e071ad2c3f63e7b04c9a034889d0ba5', // HyperEVM USD₮0 / AVLT
+      '0xbd1ad3b968f5f0552dbd8cf1989a62881407c5cccf9e49fb3657c8731caf0c1f', // Ethereum USDC / deUSD
+    ],
+    'Morpho has flagged unrealized bad debt in this market. Unpaid interest can increase the reported supply even when no funds are available to withdraw.',
+  ),
   oracleIncident(
     ['0xfd0d72a4f0469598b566b1bc5fe64835f828f90b1fb7d746148c086164cd4cc2'], // Ethereum USDC / AZND
     'Mu Digital announced a wind-down. This oracle fixes 1 AZND at 1 USDC. Unpaid interest keeps increasing the reported balance even when no USDC is available to withdraw.',
@@ -219,6 +235,9 @@ export const marketOverrideRules: MarketOverrideRule[] = [
       '0x8e7cc042d739a365c43d0a52d5f24160fa7ae9b7e7c9a479bd02a56041d4cf77', // Ethereum USDC / USR
       '0x1cfdc0154ae6b9f1887a8250f2582d55606e1a2008e65108fb83dd50a928593e', // Ethereum USDC / PT-RLP-9APR2026
       '0xe1b65304edd8ceaea9b629df4c3c926a37d1216e27900505c04f14b2ed279f33', // Ethereum USDC / RLP
+      '0x4b86442549b52826e0fc11770ec5154450cb3c5c14dc751a761d81dcfbe7a7b2', // Ethereum AUSD / RLP
+      '0xc7670063349ac19dfa324ead7bd7da2985ae931e1b09fb0e31b62c6486b730bd', // Arbitrum USDC / RLP
+      '0x1478d70d1fde3fd5b8eb5766e82b03aa56a1df72a54fc8cd33aad666b0bd5008', // Base USDC / RLP
     ],
     'The March 2026 Resolv exploit impaired this collateral. The oracle price may overstate its value. Limited liquidity can prevent withdrawals.',
   ),
