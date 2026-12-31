@@ -5,7 +5,7 @@ import {
   type OracleMetadataRecord,
 } from '@/hooks/useOracleMetadata';
 import type { Market } from '@/utils/types';
-import { getConfirmedOracleIssue, hasBlacklistedMarketAsset, monarchWhitelistedMarkets, getMarketOverrideWarnings } from './markets';
+import { getMarketOverrideWarnings, hasBlacklistedMarketAsset, monarchWhitelistedMarkets, ORACLE_RISK_WARNING_CODE } from './markets';
 import {
   getOracleType,
   getOracleVendorInfo,
@@ -106,7 +106,7 @@ const BAD_DEBT: WarningWithDetail = {
 
 const OVER_UTILIZATION_ALERT_THRESHOLD = 1.01;
 
-export const ORACLE_RISK_WARNING_CODE = 'oracle_risk';
+export { ORACLE_RISK_WARNING_CODE } from './markets';
 
 const oracleRiskFlags: Partial<Record<string, string>> = {
   // Runtime bytecode: https://eth.blockscout.com/address/0x70E0B687b85A79Aa8d936AFFc8BA6F9a1Fb7beFE?tab=contract
@@ -154,6 +154,12 @@ export const getMarketWarningsWithDetail = (market: Market, optionsOrWhitelist?:
   const { considerWhitelist = false, oracleMetadataMap } = options;
   const result: WarningWithDetail[] = [];
 
+  // Inject custom market warnings from override rules
+  const overrideWarnings = getMarketOverrideWarnings(market.uniqueKey);
+  for (const warning of overrideWarnings) {
+    result.push({ ...warning, category: warning.category as WarningCategory });
+  }
+
   if (hasBlacklistedMarketAsset(market)) {
     result.push({
       code: 'blacklisted_market_asset',
@@ -164,8 +170,7 @@ export const getMarketWarningsWithDetail = (market: Market, optionsOrWhitelist?:
   }
 
   const chainId = market.morphoBlue.chain.id;
-  const confirmedIssue = getConfirmedOracleIssue(chainId, market.uniqueKey);
-  const oracleRiskWarning = confirmedIssue?.description ?? oracleRiskFlags[getOracleMetadataKey(chainId, market.oracleAddress)];
+  const oracleRiskWarning = oracleRiskFlags[getOracleMetadataKey(chainId, market.oracleAddress)];
   if (oracleRiskWarning) {
     result.push({
       code: ORACLE_RISK_WARNING_CODE,
@@ -183,7 +188,7 @@ export const getMarketWarningsWithDetail = (market: Market, optionsOrWhitelist?:
 
   // process official warnings
   for (const warning of market.warnings) {
-    if (confirmedIssue && warning.type === 'oracle_price_derivation') continue;
+    if (warning.type === 'oracle_price_derivation' && overrideWarnings.some((w) => w.code === ORACLE_RISK_WARNING_CODE)) continue;
     const foundWarning = allDetails.find((w) => w.code === warning.type);
 
     // if this market is whitelisted, there might be warnings we want to "offset"
@@ -280,12 +285,6 @@ export const getMarketWarningsWithDetail = (market: Market, optionsOrWhitelist?:
         }
       }
     }
-  }
-
-  // Inject custom market warnings from override rules
-  const overrideWarnings = getMarketOverrideWarnings(market.uniqueKey);
-  for (const warning of overrideWarnings) {
-    result.push({ ...warning, category: warning.category as WarningCategory });
   }
 
   return result;

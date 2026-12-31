@@ -30,7 +30,6 @@ import { formatReadable } from '@/utils/balance';
 import { formatChartTime } from '@/utils/chart';
 import { useMarketFlowActivities } from '@/hooks/useMarketFlowActivities';
 import { useMarketHistoricalData } from '@/hooks/useMarketHistoricalData';
-import { getAccruedTrendBalances } from '@/features/market-detail/utils/trend-balances';
 import { TIMEFRAME_CONFIG, type ChartTimeframe, useMarketDetailChartState } from '@/stores/useMarketDetailChartState';
 import {
   TIMEFRAME_LABELS,
@@ -203,11 +202,9 @@ const formatBucketTimeRange = (bucket: FlowBucketData): string => {
 };
 
 const getFlowConfig = (flowKind: MarketFlowKind, market: Market) => {
-  const estimate = getAccruedTrendBalances(market);
-  const balances = estimate ?? market.state;
   if (flowKind === 'borrow') {
     return {
-      currentLabel: estimate ? 'Estimated borrow' : 'Borrow',
+      currentLabel: 'Borrow',
       positiveLabel: 'Borrowed',
       negativeLabel: 'Repaid',
       liquidationLabel: 'Liquidated',
@@ -217,12 +214,12 @@ const getFlowConfig = (flowKind: MarketFlowKind, market: Market) => {
       liquidationActorLabel: 'Liquidated Borrowers',
       tokenDecimals: market.loanAsset.decimals,
       tokenSymbol: market.loanAsset.symbol,
-      currentRaw: safeBigInt(balances.borrowAssets),
+      currentRaw: safeBigInt(market.state.borrowAssets),
     };
   }
 
   return {
-    currentLabel: estimate ? 'Estimated supply' : 'Supply',
+    currentLabel: 'Supply',
     positiveLabel: 'Supplied',
     negativeLabel: 'Withdrawn',
     liquidationLabel: null,
@@ -232,7 +229,7 @@ const getFlowConfig = (flowKind: MarketFlowKind, market: Market) => {
     liquidationActorLabel: null,
     tokenDecimals: market.loanAsset.decimals,
     tokenSymbol: market.loanAsset.symbol,
-    currentRaw: safeBigInt(balances.supplyAssets),
+    currentRaw: safeBigInt(market.state.supplyAssets),
   };
 };
 
@@ -305,11 +302,13 @@ const getFlowAxisMax = (buckets: FlowBucketData[]): number => {
 
 const buildFlowAnalytics = (
   activities: MarketFlowEvent[],
-  config: ReturnType<typeof getFlowConfig>,
+  flowKind: MarketFlowKind,
+  market: Market,
   timeframe: ChartTimeframe,
   startTimestamp: number,
   endTimestamp: number,
 ): FlowAnalytics => {
+  const config = getFlowConfig(flowKind, market);
   const intervalSeconds = TIMEFRAME_CONFIG[timeframe].intervalSeconds;
   const bucketMap = new Map<number, MutableFlowBucket>();
 
@@ -393,9 +392,10 @@ const buildFlowAnalytics = (
 const getFlowTotalSeries = (
   flowKind: MarketFlowKind,
   historicalData: ReturnType<typeof useMarketHistoricalData>['data'],
-  config: ReturnType<typeof getFlowConfig>,
+  market: Market,
   selectedTimeRange: { endTimestamp: number },
 ) => {
+  const config = getFlowConfig(flowKind, market);
   const historicalPoints = flowKind === 'supply' ? historicalData?.volumes.supplyAssets : historicalData?.volumes.borrowAssets;
 
   return [
@@ -741,15 +741,15 @@ export function MarketFlowChart({ marketId, chainId, market }: VolumeChartProps)
   const intervalSeconds = TIMEFRAME_CONFIG[selectedTimeframe].intervalSeconds;
   const flowColors = useMemo(() => getFlowChartColors(chartColors), [chartColors]);
   const flowAnalytics = useMemo(() => {
-    const config = getFlowConfig(flowKind, market);
     const baseAnalytics = buildFlowAnalytics(
       flowActivitiesData?.activities ?? [],
-      config,
+      flowKind,
+      market,
       selectedTimeframe,
       selectedTimeRange.startTimestamp,
       selectedTimeRange.endTimestamp,
     );
-    const totals = getFlowTotalSeries(flowKind, historicalData, config, selectedTimeRange);
+    const totals = getFlowTotalSeries(flowKind, historicalData, market, selectedTimeRange);
 
     return attachFlowTotals(baseAnalytics, totals, intervalSeconds);
   }, [flowActivitiesData?.activities, flowKind, historicalData, intervalSeconds, market, selectedTimeframe, selectedTimeRange]);
@@ -1124,17 +1124,18 @@ function VolumeChart({ marketId, chainId, market }: VolumeChartProps) {
     return Number(formatUnits(raw ?? 0n, market.loanAsset.decimals));
   };
 
-  const estimated = useMemo(() => getAccruedTrendBalances(market), [market]);
-  const balances = estimated ?? market.state;
   const chartData = useMemo(() => {
     const stateReadByTimestamp = new Map(stateReadPoints.map((point) => [point.targetTimestamp, point]));
-    const nowPoint = {
-      x: selectedTimeRange.endTimestamp,
-      supply: convertValue(BigInt(balances.supplyAssets ?? 0)),
-      borrow: convertValue(BigInt(balances.borrowAssets ?? 0)),
-      liquidity: convertValue(BigInt(balances.liquidityAssets ?? 0)),
-    };
-    if (!historicalData?.volumes) return [nowPoint];
+    if (!historicalData?.volumes) {
+      return [
+        {
+          x: selectedTimeRange.endTimestamp,
+          supply: convertValue(BigInt(market.state.supplyAssets ?? 0)),
+          borrow: convertValue(BigInt(market.state.borrowAssets ?? 0)),
+          liquidity: convertValue(BigInt(market.state.liquidityAssets ?? 0)),
+        },
+      ];
+    }
 
     const supplyData = historicalData.volumes.supplyAssets;
     const borrowData = historicalData.volumes.borrowAssets;
@@ -1157,8 +1158,23 @@ function VolumeChart({ marketId, chainId, market }: VolumeChartProps) {
       })
       .filter((point): point is NonNullable<typeof point> => point !== null);
 
+    const nowPoint = {
+      x: selectedTimeRange.endTimestamp,
+      supply: convertValue(BigInt(market.state.supplyAssets ?? 0)),
+      borrow: convertValue(BigInt(market.state.borrowAssets ?? 0)),
+      liquidity: convertValue(BigInt(market.state.liquidityAssets ?? 0)),
+    };
+
     return [...historicalPoints, nowPoint];
-  }, [historicalData?.volumes, market.loanAsset.decimals, balances, selectedTimeRange.endTimestamp, stateReadPoints]);
+  }, [
+    historicalData?.volumes,
+    market.loanAsset.decimals,
+    market.state.supplyAssets,
+    market.state.borrowAssets,
+    market.state.liquidityAssets,
+    selectedTimeRange.endTimestamp,
+    stateReadPoints,
+  ]);
 
   const formatValue = (value: number) => {
     const formattedValue = formatReadable(value);
@@ -1172,8 +1188,9 @@ function VolumeChart({ marketId, chainId, market }: VolumeChartProps) {
   } as const;
 
   const getVolumeStats = (type: 'supply' | 'borrow' | 'liquidity') => {
+    // Get current value from market.state (always in asset units)
     const stateKey = STATE_KEY_MAP[type];
-    const currentRaw = balances[stateKey] ?? 0;
+    const currentRaw = market.state[stateKey] ?? 0;
     const current = Number(formatUnits(BigInt(currentRaw), market.loanAsset.decimals));
 
     const assetData = historicalData?.volumes[`${type}Assets`];
@@ -1208,7 +1225,7 @@ function VolumeChart({ marketId, chainId, market }: VolumeChartProps) {
         {/* Live Stats */}
         <div className="flex flex-wrap gap-x-6 gap-y-4">
           <div>
-            <p className="text-xs uppercase tracking-wider text-secondary">{estimated ? 'Estimated supply' : 'Supply'}</p>
+            <p className="text-xs uppercase tracking-wider text-secondary">Supply</p>
             <div className="flex items-baseline gap-2">
               <span className="tabular-nums text-lg">{formatValue(supplyStats.current)}</span>
               <span className={`text-xs tabular-nums ${supplyStats.netChangePercentage >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
@@ -1217,7 +1234,7 @@ function VolumeChart({ marketId, chainId, market }: VolumeChartProps) {
             </div>
           </div>
           <div>
-            <p className="text-xs uppercase tracking-wider text-secondary">{estimated ? 'Estimated borrow' : 'Borrow'}</p>
+            <p className="text-xs uppercase tracking-wider text-secondary">Borrow</p>
             <div className="flex items-baseline gap-2">
               <span className="tabular-nums text-lg">{formatValue(borrowStats.current)}</span>
               <span className={`text-xs tabular-nums ${borrowStats.netChangePercentage >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
@@ -1262,13 +1279,6 @@ function VolumeChart({ marketId, chainId, market }: VolumeChartProps) {
         </div>
       </div>
 
-      {estimated && (
-        <p className="px-6 pt-3 text-xs text-secondary">
-          Estimates include interest since the last on-chain update. At that update, supply was{' '}
-          {formatValue(convertValue(BigInt(market.state.supplyAssets)))} and borrow was{' '}
-          {formatValue(convertValue(BigInt(market.state.borrowAssets)))}.
-        </p>
-      )}
       {/* Chart Body - Full Width */}
       <div className="relative z-20 w-full overflow-visible">
         {isLoading ? (

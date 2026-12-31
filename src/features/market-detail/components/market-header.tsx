@@ -40,7 +40,6 @@ import {
 } from '@/features/markets/market-discovery';
 import { useMarketDiscoveryFlagsMap, type MarketDiscoveryFlag } from '@/hooks/queries/useMarketDiscoveryFlagsQuery';
 import { formatReadable } from '@/utils/balance';
-import { getConfirmedOracleIssue, getMarketReportingView } from '@/utils/markets';
 import { getIRMTitle } from '@/utils/morpho';
 import { getNetworkImg, getNetworkName, type SupportedNetworks } from '@/utils/networks';
 import { hasBorrowSidePosition } from '@/utils/positions';
@@ -287,7 +286,6 @@ function ActionButtons({
   const hasBorrow = userPosition !== null && BigInt(userPosition.state.borrowShares) > 0n;
   const hasCollateral = userPosition !== null && BigInt(userPosition.state.collateral) > 0n;
   const hasBorrowPosition = hasBorrowSidePosition(userPosition);
-  const report = getMarketReportingView(market);
   const leverageActionLabel = hasBorrowPosition ? 'Adjust Leverage' : 'Leverage';
 
   const supplyTooltip =
@@ -303,7 +301,7 @@ function ActionButtons({
         <div>
           <p className="text-xs text-secondary">Supplied</p>
           <p className="text-sm font-medium tabular-nums">
-            {formatReadable(Number(formatUnits(BigInt(userPosition.state.supplyAssets), report.loanAsset.decimals)))}{' '}
+            {formatReadable(Number(formatUnits(BigInt(userPosition.state.supplyAssets), market.loanAsset.decimals)))}{' '}
             {market.loanAsset.symbol}
           </p>
         </div>
@@ -325,7 +323,7 @@ function ActionButtons({
             <div>
               <p className="text-xs text-secondary">Collateral</p>
               <p className="text-sm font-medium tabular-nums">
-                {formatReadable(Number(formatUnits(BigInt(userPosition.state.collateral), report.collateralAsset.decimals)))}{' '}
+                {formatReadable(Number(formatUnits(BigInt(userPosition.state.collateral), market.collateralAsset.decimals)))}{' '}
                 {market.collateralAsset.symbol}
               </p>
             </div>
@@ -343,7 +341,7 @@ function ActionButtons({
             <div>
               <p className="text-xs text-secondary">Borrowed</p>
               <p className="text-sm font-medium tabular-nums">
-                {formatReadable(Number(formatUnits(BigInt(userPosition.state.borrowAssets), report.loanAsset.decimals)))}{' '}
+                {formatReadable(Number(formatUnits(BigInt(userPosition.state.borrowAssets), market.loanAsset.decimals)))}{' '}
                 {market.loanAsset.symbol}
               </p>
             </div>
@@ -552,8 +550,7 @@ export function MarketHeader({
   const isStarred = starredMarkets.includes(market.uniqueKey);
   const isPersonallyBlacklisted = isCustomBlacklisted(market.uniqueKey);
   const resolvedMarketId = marketId ?? market.uniqueKey;
-  const oracleIssue = getConfirmedOracleIssue(market.morphoBlue.chain.id, market.uniqueKey);
-  const oracleDisplay = oracleIssue?.oracleStatus ?? Number(oraclePrice ?? '0').toFixed(2);
+  const resolvedOraclePrice = oraclePrice ?? '0';
 
   const handleToggleStar = () => {
     if (isStarred) {
@@ -741,17 +738,13 @@ export function MarketHeader({
                   content={
                     <TooltipContent
                       title="Oracle Price"
-                      detail={
-                        oracleIssue
-                          ? oracleIssue.description
-                          : `1 ${market.collateralAsset.symbol} = ${Number(oraclePrice ?? '0').toPrecision(6)} ${market.loanAsset.symbol}`
-                      }
+                      detail={`1 ${market.collateralAsset.symbol} = ${Number(resolvedOraclePrice).toPrecision(6)} ${market.loanAsset.symbol}`}
                     />
                   }
                 >
                   <div className="cursor-help">
                     <p className="text-xs uppercase tracking-wider text-secondary">Oracle</p>
-                    <p className="tabular-nums text-lg">{oracleDisplay}</p>
+                    <p className="tabular-nums text-lg">{Number(resolvedOraclePrice).toFixed(2)}</p>
                   </div>
                 </Tooltip>
               </div>
@@ -854,7 +847,7 @@ export function MarketHeader({
           </div>
           <div>
             <p className="text-xs text-secondary">Oracle</p>
-            <p className="tabular-nums">{oracleDisplay}</p>
+            <p className="tabular-nums">{Number(resolvedOraclePrice).toFixed(2)}</p>
           </div>
         </div>
 

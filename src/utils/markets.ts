@@ -73,43 +73,28 @@ export const isMarketRegistryEntryAllowed = ({
   return true;
 };
 
-const revertingWusdlLoanMarketIds = [
-  '0x8d18658cd2688b702222c11467133c1c2237bd058ba2467e47bc360067ebe038', // cbBTC
-  '0xa9d6a0caea685bb0099ba2d52a58fb7ed33a6447616c25df93bdb8330337a9c3', // csUSDC
-  '0x394494c539655eb489089b33eba5119ff7e322646cac3fa3e817814164bab094', // PAXG
+const legacyWusdlLoanMarketIds = [
+  '0xfd3e5c20340aeba93f78f7dc4657dc1e11b553c68c545acc836321a14b47e457',
+  '0x8d18658cd2688b702222c11467133c1c2237bd058ba2467e47bc360067ebe038',
+  '0xa9d6a0caea685bb0099ba2d52a58fb7ed33a6447616c25df93bdb8330337a9c3',
+  '0x394494c539655eb489089b33eba5119ff7e322646cac3fa3e817814164bab094',
+  '0x50e26162f35945381884ea34bf5c1d5d9f15c9305febbc1f890c916963ba0f2b',
 ];
 
-const mispricedWusdlLoanMarketIds = [
-  '0xfd3e5c20340aeba93f78f7dc4657dc1e11b553c68c545acc836321a14b47e457', // wstETH
-  '0x50e26162f35945381884ea34bf5c1d5d9f15c9305febbc1f890c916963ba0f2b', // WBTC
+// Ethereum markets created before the wUSDL migration at block 24042677.
+export const legacyWusdlMarketIds = [
+  ...legacyWusdlLoanMarketIds,
+  '0x0bdde77fdaeaea9bd6e2a91021bf26c2b97a1c25d2070caaa10504698ab9159e', // PYUSD loan
+  '0x3593fc5578aef832953314d7a54ded669e614ccdf2a586954e7de61d2b29a42d', // USDC loan
 ];
 
-const legacyWusdlLoanMarketIds = [...revertingWusdlLoanMarketIds, ...mispricedWusdlLoanMarketIds];
-
-const legacyWusdlCollateralMarketIds = [
-  '0x0bdde77fdaeaea9bd6e2a91021bf26c2b97a1c25d2070caaa10504698ab9159e', // PYUSD
-  '0x3593fc5578aef832953314d7a54ded669e614ccdf2a586954e7de61d2b29a42d', // USDC
-];
-
-// At Ethereum block 24042677 Paxos switched the underlying to USDG. decimals()
-// changed from 18 to 6 without rescaling balances. 10^18 shares still redeem
-// for ~1.044 USDG. Keep the historical units confined to reports and charts.
-function legacyWusdlSide(market: Pick<Market, 'uniqueKey' | 'morphoBlue'>) {
-  if (market.morphoBlue.chain.id !== 1) return;
-  const id = market.uniqueKey?.toLowerCase();
-  if (legacyWusdlLoanMarketIds.includes(id)) return 'loanAsset';
-  if (legacyWusdlCollateralMarketIds.includes(id)) return 'collateralAsset';
-}
-
+// The contract now reports 6 decimals. Morpho's five legacy Ethereum markets
+// still account for the old 18-decimal amounts. Only use this scale for
+// position reporting, never for wallet balances, approvals or token transfers.
 export function getPositionLoanDecimals(market: Pick<Market, 'uniqueKey' | 'morphoBlue' | 'loanAsset'>): number {
-  return legacyWusdlSide(market) === 'loanAsset' ? 18 : market.loanAsset.decimals;
-}
-
-// Never pass this view to wallet reads, transaction modals or the shared cache.
-export function getMarketReportingView(market: Market): Market {
-  const side = legacyWusdlSide(market);
-  if (!side || market[side].decimals === 18) return market;
-  return { ...market, [side]: { ...market[side], decimals: 18 } };
+  return market.morphoBlue.chain.id === 1 && market.uniqueKey && legacyWusdlLoanMarketIds.includes(market.uniqueKey.toLowerCase())
+    ? 18
+    : market.loanAsset.decimals;
 }
 
 // Different generations of a market may use different scales for the same
@@ -122,60 +107,7 @@ export function scaleReportingAmount(amount: bigint, decimals: number, groupDeci
   return decimals === groupDecimals ? amount : amount * 10n ** BigInt(groupDecimals - decimals);
 }
 
-// Confirmed incidents drive Known Troubled Markets, discovery and the shared
-// oracle risk indicator even when the metadata service is unavailable.
-const wusdlUnits = 'Paxos changed wUSDL from 18 to 6 decimals. This page reports the original 18-decimal units.';
-const confirmedOracleIssues = [
-  {
-    // https://forum.morpho.org/t/retrospective-paxg-usdc-market-oracle-configuration/891
-    chainId: 1,
-    marketIds: ['0x8eaf7b29f02ba8d8c1d7aeb587403dcb16e2e943e4e2f5f94b0963c2386406c9'],
-    oracleStatus: 'Mispriced',
-    description: 'This oracle has priced PAXG one trillion times too high since launch. This allowed loans worth more than the collateral.',
-  },
-  {
-    // https://medium.com/mamori-finance/kinto-is-shutting-down-fca59862f0e7
-    chainId: 42161,
-    marketIds: ['0xfdb8221edcae73f73485d55c30e706906114bc2ff4634870c5c57e8fb83eae6a'],
-    oracleStatus: 'Stale',
-    description:
-      'The K price feed has been stale since September 2025. Kinto shut down after the K token exploit on Arbitrum. This market has realized bad debt.',
-  },
-  {
-    chainId: 1,
-    marketIds: revertingWusdlLoanMarketIds,
-    oracleStatus: 'Unavailable',
-    description: `The oracle divides by zero when pricing the collateral. ${wusdlUnits}`,
-  },
-  {
-    chainId: 1,
-    marketIds: mispricedWusdlLoanMarketIds,
-    oracleStatus: 'Mispriced',
-    description: `The oracle values the collateral at about one trillion times its worth. ${wusdlUnits}`,
-  },
-  {
-    chainId: 1,
-    marketIds: legacyWusdlCollateralMarketIds,
-    oracleStatus: 'Mispriced',
-    description: `The oracle values wUSDL collateral at about one trillionth of its redemption value. ${wusdlUnits}`,
-  },
-  {
-    chainId: 1,
-    marketIds: ['0x0f9563442d64ab3bd3bcb27058db0b0d4046a4c46f0acd811dacae9551d2b129'],
-    oracleStatus: 'Unavailable',
-    description:
-      'Elixir discontinued deUSD. The sdeUSD oracle cannot return a price. Supply and borrow totals include unpaid interest. Only available liquidity can be withdrawn.',
-  },
-];
-
-export function getConfirmedOracleIssue(chainId: number, marketId: string | undefined) {
-  if (!marketId) return;
-  const id = marketId.toLowerCase();
-  return confirmedOracleIssues.find((issue) => issue.chainId === chainId && issue.marketIds.includes(id));
-}
-
 const explicitlyBlacklistedMarkets = [
-  ...confirmedOracleIssues.flatMap((issue) => issue.marketIds),
   '0x7e79c25831c97175922df132d09b02f93103a2306b1d71e57a7714ddd4c15d13', // Relend USDC / USDC: Should be considered unrecoverable
   '0x1dca6989b0d2b0a546530b3a739e91402eee2e1536a2d3ded4f5ce589a9cd1c2', //
   '0xb74aae3bada73b0bd1087bd110d35afaa390de0451e5745091fbb5d296684e1c',
@@ -257,7 +189,34 @@ export type MarketOverrideRule = {
   warnings?: MarketOverrideWarning[];
 };
 
+export const ORACLE_RISK_WARNING_CODE = 'oracle_risk';
+
+function oracleIncident(marketIds: string[], description: string): MarketOverrideRule {
+  return {
+    marketIds,
+    hideByDefault: true,
+    warnings: [{ code: ORACLE_RISK_WARNING_CODE, level: 'alert', category: 'oracle', description }],
+  };
+}
+
 export const marketOverrideRules: MarketOverrideRule[] = [
+  oracleIncident(
+    legacyWusdlMarketIds,
+    'Legacy wUSDL configuration. wUSDL changed from 18 to 6 decimals after this market was created. The oracle may fail or misprice collateral. Displayed amounts and USD values can be misleading.',
+  ),
+  // https://forum.morpho.org/t/retrospective-paxg-usdc-market-oracle-configuration/891
+  oracleIncident(
+    ['0x8eaf7b29f02ba8d8c1d7aeb587403dcb16e2e943e4e2f5f94b0963c2386406c9'],
+    'A configuration error caused this oracle to overvalue PAXG by a factor of one trillion from launch.',
+  ),
+  oracleIncident(
+    ['0xfdb8221edcae73f73485d55c30e706906114bc2ff4634870c5c57e8fb83eae6a'],
+    'The K price feed has been stale since September 2025. This market has realized bad debt.',
+  ),
+  oracleIncident(
+    ['0x0f9563442d64ab3bd3bcb27058db0b0d4046a4c46f0acd811dacae9551d2b129'],
+    'Elixir discontinued deUSD. The sdeUSD oracle cannot return a price. Supply and borrow totals include unpaid interest.',
+  ),
   {
     marketIds: [
       '0xdb2cf3ad3ef91c9bb673bf35744e7141bc2950b27a75c8d11b0ead9f6742d927',

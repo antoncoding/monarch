@@ -21,7 +21,7 @@ import { getMetricsKey, useMarketMetricsMap } from '@/hooks/queries/useMarketMet
 import type { MarketRateEnrichment } from '@/utils/market-rate-enrichment';
 import useUserPositions from '@/hooks/useUserPositions';
 import { getMarketIdentityKey } from '@/utils/market-identity';
-import { getPositionLoanDecimals } from '@/utils/markets';
+import { legacyWusdlMarketIds } from '@/utils/markets';
 import type { SupportedNetworks } from '@/utils/networks';
 import { hasBorrowSidePosition } from '@/utils/positions';
 import type { Market } from '@/utils/types';
@@ -142,7 +142,6 @@ export function MarketTableBody({
   return (
     <TableBody className="text-sm">
       {currentEntries.map((item) => {
-        const loanDecimals = getPositionLoanDecimals(item);
         const isStared = starredMarkets.includes(item.uniqueKey);
         const rowId = getMarketIdentityKey(item.morphoBlue.chain.id, item.uniqueKey);
         const position = positionsByMarket.get(rowId);
@@ -226,6 +225,9 @@ export function MarketTableBody({
                   chainId={item.morphoBlue.chain.id}
                   showNetworkIcon
                 />
+                {item.morphoBlue.chain.id === 1 && legacyWusdlMarketIds.includes(item.uniqueKey.toLowerCase()) && (
+                  <span className="block whitespace-nowrap text-xs text-red-700 dark:text-red-300">Legacy · 18→6 decimals</span>
+                )}
               </TableCell>
               <TDAsset
                 dataLabel="Loan"
@@ -272,7 +274,7 @@ export function MarketTableBody({
                   valueClassName={quoteClassName}
                   assetsUSD={item.state.supplyAssetsUsd}
                   assets={item.state.supplyAssets}
-                  decimals={loanDecimals}
+                  decimals={item.loanAsset.decimals}
                   symbol={item.loanAsset.symbol}
                   isEstimated={!item.hasUSDPrice}
                 />
@@ -283,7 +285,7 @@ export function MarketTableBody({
                   valueClassName={quoteClassName}
                   assetsUSD={item.state.borrowAssetsUsd}
                   assets={item.state.borrowAssets}
-                  decimals={loanDecimals}
+                  decimals={item.loanAsset.decimals}
                   symbol={item.loanAsset.symbol}
                   isEstimated={!item.hasUSDPrice}
                 />
@@ -294,7 +296,7 @@ export function MarketTableBody({
                   valueClassName={quoteClassName}
                   assetsUSD={item.state.liquidityAssetsUsd}
                   assets={item.state.liquidityAssets}
-                  decimals={loanDecimals}
+                  decimals={item.loanAsset.decimals}
                   symbol={item.loanAsset.symbol}
                   isEstimated={!item.hasUSDPrice}
                 />

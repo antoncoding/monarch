@@ -1,7 +1,6 @@
 import { useMemo } from 'react';
 import { getTokenPriceKey, type TokenPriceInput } from '@/data-sources/morpho-api/prices';
 import { formatBalance } from '@/utils/balance';
-import { getMarketReportingView } from '@/utils/markets';
 import type { Market } from '@/utils/types';
 import { useTokenPrices } from './useTokenPrices';
 
@@ -102,24 +101,23 @@ export function applyMarketUsdEnrichment({
     const hasDirectLoanPrice = directPriceKeys.has(loanPriceKey);
     const shouldReplaceEstimatedLoanUsd = !market.hasUSDPrice && hasDirectLoanPrice;
     const shouldReplaceEstimatedCollateralUsd = !market.hasUSDPrice && directPriceKeys.has(collateralPriceKey);
-    const { loanAsset, collateralAsset } = getMarketReportingView(market);
 
     let nextState = market.state;
     let changed = false;
 
     if (loanPrice !== undefined && Number.isFinite(loanPrice)) {
       if (shouldResolveUsdValue(nextState.supplyAssetsUsd, nextState.supplyAssets, shouldReplaceEstimatedLoanUsd)) {
-        nextState = { ...nextState, supplyAssetsUsd: computeUsdValue(nextState.supplyAssets, loanAsset.decimals, loanPrice) };
+        nextState = { ...nextState, supplyAssetsUsd: computeUsdValue(nextState.supplyAssets, market.loanAsset.decimals, loanPrice) };
         changed = true;
       }
       if (shouldResolveUsdValue(nextState.borrowAssetsUsd, nextState.borrowAssets, shouldReplaceEstimatedLoanUsd)) {
-        nextState = { ...nextState, borrowAssetsUsd: computeUsdValue(nextState.borrowAssets, loanAsset.decimals, loanPrice) };
+        nextState = { ...nextState, borrowAssetsUsd: computeUsdValue(nextState.borrowAssets, market.loanAsset.decimals, loanPrice) };
         changed = true;
       }
       if (shouldResolveUsdValue(nextState.liquidityAssetsUsd, nextState.liquidityAssets, shouldReplaceEstimatedLoanUsd)) {
         nextState = {
           ...nextState,
-          liquidityAssetsUsd: computeUsdValue(nextState.liquidityAssets, loanAsset.decimals, loanPrice),
+          liquidityAssetsUsd: computeUsdValue(nextState.liquidityAssets, market.loanAsset.decimals, loanPrice),
         };
         changed = true;
       }
@@ -133,7 +131,7 @@ export function applyMarketUsdEnrichment({
     ) {
       nextState = {
         ...nextState,
-        collateralAssetsUsd: computeUsdValue(nextState.collateralAssets, collateralAsset.decimals, collateralPrice),
+        collateralAssetsUsd: computeUsdValue(nextState.collateralAssets, market.collateralAsset.decimals, collateralPrice),
       };
       changed = true;
     }
