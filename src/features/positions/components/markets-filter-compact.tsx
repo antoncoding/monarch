@@ -32,6 +32,7 @@ type Guard = {
   selected: boolean;
   onChange: (checked: boolean) => void;
   status?: MarketFilterGuardStatus;
+  preserveOnClear?: boolean;
 };
 
 // The button and open panel read the same saved settings. A missing data source
@@ -74,6 +75,7 @@ export function useAdvancedMarketFilters(directory: boolean) {
     guards.push({
       label: 'Hide known troubled markets',
       description: 'Markets flagged for scams or known incidents.',
+      preserveOnClear: true,
       selected: !prefs.showKnownTroubledMarkets,
       onChange: (checked) => prefs.setShowKnownTroubledMarkets(!checked),
     });
@@ -102,13 +104,13 @@ export function useAdvancedMarketFilters(directory: boolean) {
     },
   ];
   const guardCount = guards.filter((g) => g.selected).length;
-  const active =
-    guardCount > 0 ||
+  const canClear =
+    guards.some((g) => g.selected && !g.preserveOnClear) ||
     thresholds.some((t) => t.enabled && parseNumericThreshold(t.value) > 0) ||
     session.starredOnly ||
     session.trendingMode ||
     session.customTagMode;
-  return { guards, guardCount, thresholds, active, hasAffectedGuards };
+  return { guards, guardCount, thresholds, active: guardCount > 0 || canClear, canClear, hasAffectedGuards };
 }
 
 type AdvancedFilters = ReturnType<typeof useAdvancedMarketFilters>;

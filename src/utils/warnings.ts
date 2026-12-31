@@ -5,7 +5,7 @@ import {
   type OracleMetadataRecord,
 } from '@/hooks/useOracleMetadata';
 import type { Market } from '@/utils/types';
-import { monarchWhitelistedMarkets, getMarketOverrideWarnings } from './markets';
+import { getMarketOverrideWarnings, hasBlacklistedMarketAsset, monarchWhitelistedMarkets, ORACLE_RISK_WARNING_CODE } from './markets';
 import {
   getOracleType,
   getOracleVendorInfo,
@@ -32,6 +32,18 @@ export const UNRECOGNIZED_COLLATERAL = {
 // Morpho Official Warnings
 
 const morphoOfficialWarnings: WarningWithDetail[] = [
+  {
+    code: 'oracle_price_derivation',
+    level: 'alert',
+    description: 'Morpho reports a discrepancy between the oracle price and the market price.',
+    category: WarningCategory.oracle,
+  },
+  {
+    code: 'sustained_low_liquidity',
+    level: 'alert',
+    description: 'Morpho reports prolonged low liquidity. Lenders may be unable to withdraw their funds.',
+    category: WarningCategory.general,
+  },
   {
     code: 'hardcoded_oracle',
     level: 'warning',
@@ -94,7 +106,7 @@ const BAD_DEBT: WarningWithDetail = {
 
 const OVER_UTILIZATION_ALERT_THRESHOLD = 1.01;
 
-export const ORACLE_RISK_WARNING_CODE = 'oracle_risk';
+export { ORACLE_RISK_WARNING_CODE } from './markets';
 
 const oracleRiskFlags: Partial<Record<string, string>> = {
   // Runtime bytecode: https://eth.blockscout.com/address/0x70E0B687b85A79Aa8d936AFFc8BA6F9a1Fb7beFE?tab=contract
@@ -142,6 +154,23 @@ export const getMarketWarningsWithDetail = (market: Market, optionsOrWhitelist?:
   const { considerWhitelist = false, oracleMetadataMap } = options;
   const result: WarningWithDetail[] = [];
 
+  // Inject custom market warnings from override rules
+  const overrideWarnings = getMarketOverrideWarnings(market.uniqueKey);
+  const blockedAsset = hasBlacklistedMarketAsset(market);
+  for (const warning of overrideWarnings) {
+    if (blockedAsset && warning.code === 'known_troubled_market') continue;
+    result.push({ ...warning, category: warning.category as WarningCategory });
+  }
+
+  if (blockedAsset) {
+    result.push({
+      code: 'blacklisted_market_asset',
+      category: WarningCategory.asset,
+      level: 'alert',
+      description: 'This market uses a token contract on Monarch’s blacklist. Verify both token addresses before interacting.',
+    });
+  }
+
   const chainId = market.morphoBlue.chain.id;
   const oracleRiskWarning = oracleRiskFlags[getOracleMetadataKey(chainId, market.oracleAddress)];
   if (oracleRiskWarning) {
@@ -161,6 +190,7 @@ export const getMarketWarningsWithDetail = (market: Market, optionsOrWhitelist?:
 
   // process official warnings
   for (const warning of market.warnings) {
+    if (warning.type === 'oracle_price_derivation' && overrideWarnings.some((w) => w.code === ORACLE_RISK_WARNING_CODE)) continue;
     const foundWarning = allDetails.find((w) => w.code === warning.type);
 
     // if this market is whitelisted, there might be warnings we want to "offset"
@@ -257,12 +287,6 @@ export const getMarketWarningsWithDetail = (market: Market, optionsOrWhitelist?:
         }
       }
     }
-  }
-
-  // Inject custom market warnings from override rules
-  const overrideWarnings = getMarketOverrideWarnings(market.uniqueKey);
-  for (const warning of overrideWarnings) {
-    result.push({ ...warning, category: warning.category as WarningCategory });
   }
 
   return result;

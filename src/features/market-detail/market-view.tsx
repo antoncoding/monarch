@@ -37,7 +37,7 @@ import { useMarketWarnings } from '@/hooks/useMarketWarnings';
 import { useAllMarketBorrowers, useAllMarketSuppliers } from '@/hooks/useAllMarketPositions';
 import { getMetricsKey, useMarketMetricsMap } from '@/hooks/queries/useMarketMetricsQuery';
 import { withMarketPriceBadDebtWarning } from '@/features/markets/utils/market-price-debt-risk';
-import { normalizeMarketUniqueKey } from '@/utils/markets';
+import { getMarketOverrideWarnings, normalizeMarketUniqueKey } from '@/utils/markets';
 import { ProActivitiesTable } from './components/pro-activities-table';
 import { MarketHeader } from './components/market-header';
 import { TokenIcon } from '@/components/shared/token-icon';
@@ -295,8 +295,17 @@ function MarketContent() {
 
   // 7. Early returns for loading/error states
   if (!market && !isMarketLoading) {
+    const issue = marketKey && getMarketOverrideWarnings(marketKey)[0];
     return (
       <div className="flex flex-col items-center gap-3 py-8">
+        {issue && (
+          <p
+            role="alert"
+            className="mx-4 max-w-xl rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-400/20 dark:bg-red-400/10 dark:text-red-300"
+          >
+            {issue.description}
+          </p>
+        )}
         <p>{marketError ? 'Market data is unavailable.' : 'Market not found.'}</p>
         <Button
           variant="ghost"

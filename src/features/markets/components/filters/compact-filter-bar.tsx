@@ -244,7 +244,8 @@ export function CompactFilterBar({ assetCandidates, tokens, includeUnknown, load
   const active = groups
     .map((group) => ({ ...group, items: group.items.filter((option) => option.selected) }))
     .filter((group) => group.items.length);
-  const hasFilters = active.length > 0 || controls.active || filters.searchQuery.trim().length > 0;
+  const hasSelections = active.length > 0 || filters.searchQuery.trim().length > 0;
+  const hasFilters = hasSelections || controls.active;
   const guardStatus = `${controls.guardCount} risk guard${controls.guardCount === 1 ? '' : 's'} enabled`;
   const show = (next: string) => {
     setConfirmRemoval(false);
@@ -253,14 +254,13 @@ export function CompactFilterBar({ assetCandidates, tokens, includeUnknown, load
     setOpen(true);
   };
   const removeAllFilters = () => {
-    // This is an explicit opt-out. Clearing individual chips never changes visibility guards.
+    // Only the dedicated toggle can opt in to known troubled markets.
     prefs.reset();
     filters.resetFilters();
     useMarketPreferences.getState().setAll({
       includeUnknownTokens: true,
       showUnknownOracle: true,
       showLockedMarkets: true,
-      showKnownTroubledMarkets: true,
       minSupplyEnabled: false,
       minBorrowEnabled: false,
       minLiquidityEnabled: false,
@@ -468,8 +468,8 @@ export function CompactFilterBar({ assetCandidates, tokens, includeUnknown, load
                       role="alert"
                       className="text-xs leading-relaxed text-secondary"
                     >
-                      This clears your search and selections. Risk guards stay off until restored, even on future visits. Unverified markets
-                      and reported scams may appear. Personal blocks stay in place.
+                      This clears your search and selections and shows unverified and locked markets on future visits. Your preference for
+                      known troubled markets and your personal blocks stay in place.
                     </p>
                     <div className="flex justify-end gap-2">
                       <Button
@@ -495,7 +495,7 @@ export function CompactFilterBar({ assetCandidates, tokens, includeUnknown, load
                       <Button
                         variant="ghost"
                         size="sm"
-                        disabled={!hasFilters}
+                        disabled={!hasSelections && !controls.canClear}
                         className="monarch-quiet-action"
                         onClick={() => setConfirmRemoval(true)}
                       >
