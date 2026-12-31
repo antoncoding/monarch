@@ -1,4 +1,5 @@
 import { isAddress, zeroAddress } from 'viem';
+import { UNLISTED_USDC_LOOKALIKES } from '@/constants/markets';
 import { blacklistTokens } from '@/utils/tokens';
 import type { Market, MarketPosition } from '@/utils/types';
 
@@ -129,6 +130,7 @@ const explicitlyBlacklistedMarkets = [
 ];
 
 export const blacklistedMarketAssets = [
+  ...UNLISTED_USDC_LOOKALIKES,
   // GVLT (Trinity Gold Vault Token) on Arbitrum
   { chainId: 42161, address: '0xf24e1f3a17200a7c8ff8f61bd7a65745ad42d8dd' },
 ];

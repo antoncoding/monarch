@@ -145,6 +145,7 @@ export const useMarketFilterDependencyStatus = () => {
     affectedGuards,
     hasAffectedGuards: affectedGuards.length > 0,
     isOracleMetadataLoading: oracleReadiness === 'loading',
+    retryFailedOracles: oracleQuery.retryFailed,
     oracleMetadataMap,
     oracleChainIds,
     whitelistChainIds: whitelistQuery.availableWhitelistChainIds,
