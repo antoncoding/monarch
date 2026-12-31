@@ -57,6 +57,22 @@ test('a failed refresh keeps the last known oracle classification', async () => 
   assert.equal(result.data[oracleAddress].type, 'standard');
 });
 
+test('oracle reads keep valid rows and preserve them if the next file has no usable rows or the wrong chain', async () => {
+  const good = { address: oracleAddress, chainId: 1, type: 'standard', data: {} };
+  const invalid = [null, { ...good, address: 42 }, { ...good, chainId: 8453, type: 'custom' }];
+  const request = mock.method(globalThis, 'fetch', async () => Response.json({ chainId: 1, oracles: [good, ...invalid] }));
+  const partial = await refreshOracle();
+  assert.equal(partial.isSuccess, true);
+  assert.deepEqual(Object.keys(partial.data), [oracleAddress]);
+  assert.equal(partial.data[oracleAddress].type, 'standard');
+  for (const payload of [{ oracles: invalid }, { chainId: 8453, oracles: [good] }, { oracles: null }]) {
+    request.mock.mockImplementation(async () => Response.json(payload));
+    const failed = await refreshOracle();
+    assert.equal(failed.isRefetchError, true);
+    assert.equal(failed.data[oracleAddress].type, 'standard');
+  }
+});
+
 test('failed guard checks stay settled across row mounts and can be retried without reloading healthy chains', async () => {
   let failed = true;
   const reads = [];

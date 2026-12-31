@@ -1,25 +1,12 @@
 import { UNLISTED_USDC_LOOKALIKES } from '@/constants/markets';
 import { toChainAssetKey } from '@/utils/chain-asset-key';
 import type { SupportedNetworks } from '@/utils/supported-networks';
-import type { ERC20Token, UnknownERC20Token } from '@/utils/tokens';
+import { type ERC20Token, supportedTokens, type UnknownERC20Token } from '@/utils/tokens';
 
 export type MarketFilterAsset = ERC20Token | UnknownERC20Token;
 
 const hiddenAssets = new Set(UNLISTED_USDC_LOOKALIKES.map(({ address, chainId }) => toChainAssetKey(address, chainId)));
 export const isHiddenMarketAsset = (key: string) => hiddenAssets.has(key);
-
-// Old unknown-token selections contained one address per market, grouped by
-// symbol. Split those into individual deployments, keeping registry groups intact.
-export function migrateMarketAssetSelections(selections: string[]) {
-  const migrated = new Set<string>();
-  for (const selection of selections) {
-    const keys = selection.split('|');
-    const distinct = new Set(keys.filter((key) => !isHiddenMarketAsset(key)));
-    if (distinct.size === keys.length) migrated.add(selection);
-    else for (const key of distinct) migrated.add(key);
-  }
-  return [...migrated];
-}
 
 export type MarketFilterTokenSelector =
   | {
@@ -36,6 +23,20 @@ export const getMarketFilterAssetSelectionKey = (token: MarketFilterAsset): stri
   const keys = token.networks.map((network) => toChainAssetKey(network.address, network.chain.id));
   return [...new Set(keys)].join('|');
 };
+
+// Only the local registry defines multi-chain tokens. The old picker also
+// grouped unrelated deployments by symbol, even when each appeared just once.
+export function migrateMarketAssetSelections(selections: string[]) {
+  const registryGroups = new Set(supportedTokens.map(getMarketFilterAssetSelectionKey));
+  const migrated = new Set<string>();
+  for (const selection of selections) {
+    const keys = selection.split('|').filter((key) => !isHiddenMarketAsset(key));
+    const group = keys.join('|');
+    if (registryGroups.has(group)) migrated.add(group);
+    else for (const key of keys) migrated.add(key);
+  }
+  return [...migrated];
+}
 
 export const marketFilterSelectionIncludesAsset = (selectionKey: string, address: string, chainId: number): boolean => {
   return selectionKey.split('|').includes(toChainAssetKey(address, chainId));

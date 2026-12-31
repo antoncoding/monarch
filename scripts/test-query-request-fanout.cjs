@@ -2632,10 +2632,31 @@ test('saved repeated loan and collateral keys retain the bridge and valid regist
   const { migrateMarketAssetSelections } = require('../src/features/markets/market-filter-selection');
   const bridge = '0x2791bca1f2de4661ed88a30c99a7a9449aa84174-137';
   const blocked = '0x59d5c6f5fdf8fa53c6fe44bb053b41ab1eaaaa23-1';
-  const registered = `${userAddress}-1|${userAddress}-8453`;
+  const { supportedTokens } = require('../src/utils/tokens');
+  const { getMarketFilterAssetSelectionKey } = require('../src/features/markets/market-filter-selection');
+  const registered = getMarketFilterAssetSelectionKey(supportedTokens.find((token) => token.symbol === 'USDC'));
+  assert.ok(registered.includes('|'));
   const legacy = [blocked, ...new Array(313).fill(bridge), blocked].join('|');
   assert.deepEqual(migrateMarketAssetSelections([legacy, registered]), [bridge, registered]);
   assert.deepEqual(migrateMarketAssetSelections([blocked, legacy]), [bridge]);
+});
+
+test('distinct unregistered deployments in a saved symbol group remain individually selected', () => {
+  const { migrateMarketAssetSelections } = require('../src/features/markets/market-filter-selection');
+  const { getMarketAssetOptions } = require('../src/features/markets/market-asset-options');
+  const keys = [`${userAddress}-1`, `${userAddress}-8453`];
+  const migrated = migrateMarketAssetSelections([keys.join('|')]);
+  const rows = [1, 8453].map((chainId) => ({
+    uniqueKey: id,
+    morphoBlue: { chain: { id: chainId } },
+    loanAsset: { address: userAddress, symbol: 'XYZ' },
+  }));
+  const options = getMarketAssetOptions([], rows, 'loanAsset', migrated, 'all');
+  assert.deepEqual(
+    options.map((row) => row.id),
+    keys,
+  );
+  assert.ok(options.every((row) => row.selected && row.count === 1));
 });
 
 test('asset counts use guarded markets and keep alternative loans available on the selected chain', (t) => {

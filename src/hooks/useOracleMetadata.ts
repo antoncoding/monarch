@@ -199,14 +199,12 @@ async function fetchOracleMetadata(chainId: number): Promise<OracleMetadataFile>
     const response = await fetchOracle(`${ORACLE_GIST_BASE_URL}/oracles.${chainId}.json`, { cache: 'no-store', signal });
     if (!response.ok) throw new Error(`Failed to fetch oracle metadata for chain ${chainId}: ${response.status}`);
     const data: OracleMetadataFile = await response.json();
-    if (
-      !Array.isArray(data?.oracles) ||
-      (data.chainId !== undefined && data.chainId !== chainId) ||
-      data.oracles.some((row) => typeof row?.address !== 'string' || !row.address || row.chainId !== chainId)
-    ) {
+    if (!Array.isArray(data?.oracles) || (data.chainId !== undefined && data.chainId !== chainId)) {
       throw new Error(`Invalid oracle metadata for chain ${chainId}`);
     }
-    return data;
+    const oracles = data.oracles.filter((row) => typeof row?.address === 'string' && row.address && row.chainId === chainId);
+    if (data.oracles.length && !oracles.length) throw new Error(`No valid oracle records for chain ${chainId}`);
+    return { ...data, oracles };
   }, signal);
 }
 
