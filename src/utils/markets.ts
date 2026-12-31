@@ -109,7 +109,7 @@ export function scaleReportingAmount(amount: bigint, decimals: number, groupDeci
 
 const explicitlyBlacklistedMarkets = [
   '0x7e79c25831c97175922df132d09b02f93103a2306b1d71e57a7714ddd4c15d13', // Relend USDC / USDC: Should be considered unrecoverable
-  '0x1dca6989b0d2b0a546530b3a739e91402eee2e1536a2d3ded4f5ce589a9cd1c2', //
+  '0x1dca6989b0d2b0a546530b3a739e91402eee2e1536a2d3ded4f5ce589a9cd1c2', // USR / BONDUSD
   '0xb74aae3bada73b0bd1087bd110d35afaa390de0451e5745091fbb5d296684e1c',
 
   // Base markets reported as scams
@@ -126,9 +126,6 @@ const explicitlyBlacklistedMarkets = [
   '0x5d46483aa8dda7876be78f42f1fe2c93856918e26ed027ad4bb551cb74a68366', // Base USDC / eUSD
   '0x9e90aec7d768403dacc9dd0d8320307fda3f980eed4df43e3e52168a1c667709', // Arbitrum USDC / xUSD
   '0x9cc1248e9e14dc880a7787801084eb3dfc6378f59163ccb475cf64cab09d73bc', // Base WETH / sUSDX
-
-  // Ethereum market reported as troubled
-  '0xe1b65304edd8ceaea9b629df4c3c926a37d1216e27900505c04f14b2ed279f33',
 ];
 
 export const blacklistedMarketAssets = [
@@ -200,6 +197,31 @@ function oracleIncident(marketIds: string[], description: string): MarketOverrid
 }
 
 export const marketOverrideRules: MarketOverrideRule[] = [
+  {
+    marketIds: explicitlyBlacklistedMarkets,
+    hideByDefault: true,
+    warnings: [
+      {
+        code: 'known_troubled_market',
+        level: 'alert',
+        category: 'general',
+        description: 'Monarch lists this market as troubled and hides it by default.',
+      },
+    ],
+  },
+  oracleIncident(
+    ['0xfd0d72a4f0469598b566b1bc5fe64835f828f90b1fb7d746148c086164cd4cc2'], // Ethereum USDC / AZND
+    'Mu Digital announced a wind-down. This oracle fixes 1 AZND at 1 USDC. Unpaid interest keeps increasing the reported balance even when no USDC is available to withdraw.',
+  ),
+  oracleIncident(
+    [
+      '0xff0f2bd52ca786a4f8149f96622885e880222d8bed12bbbf5950296be8d03f89', // Base USDC / USR
+      '0x8e7cc042d739a365c43d0a52d5f24160fa7ae9b7e7c9a479bd02a56041d4cf77', // Ethereum USDC / USR
+      '0x1cfdc0154ae6b9f1887a8250f2582d55606e1a2008e65108fb83dd50a928593e', // Ethereum USDC / PT-RLP-9APR2026
+      '0xe1b65304edd8ceaea9b629df4c3c926a37d1216e27900505c04f14b2ed279f33', // Ethereum USDC / RLP
+    ],
+    'The March 2026 Resolv exploit impaired this collateral. The oracle price may overstate its value. Limited liquidity can prevent withdrawals.',
+  ),
   oracleIncident(
     legacyWusdlMarketIds,
     'Legacy wUSDL configuration. wUSDL changed from 18 to 6 decimals after this market was created. The oracle may fail or misprice collateral. Displayed amounts and USD values can be misleading.',
@@ -265,10 +287,9 @@ export const marketOverrideRules: MarketOverrideRule[] = [
   },
 ];
 
-export const blacklistedMarkets = [
-  ...explicitlyBlacklistedMarkets,
-  ...marketOverrideRules.flatMap((rule) => (rule.forceUnwhitelisted || rule.hideByDefault ? rule.marketIds : [])),
-];
+export const blacklistedMarkets = marketOverrideRules.flatMap((rule) =>
+  rule.forceUnwhitelisted || rule.hideByDefault ? rule.marketIds : [],
+);
 
 // Helper functions to query the override rules
 export const isForceUnwhitelisted = (marketId: string): boolean => {

@@ -588,9 +588,13 @@ export function MarketHeader({
   // Filter warnings by category
   const assetWarnings = allWarnings.filter((w) => w.category === WarningCategory.asset);
   const oracleWarnings = allWarnings.filter((w) => w.category === WarningCategory.oracle);
-  const prominentWarnings = allWarnings.filter((w) => w.code === ORACLE_RISK_WARNING_CODE || w.code === 'blacklisted_market_asset');
+  const prominentWarnings = allWarnings.filter(
+    (w) => w.code === ORACLE_RISK_WARNING_CODE || w.code === 'blacklisted_market_asset' || w.code === 'known_troubled_market',
+  );
   const otherOracleWarnings = oracleWarnings.filter((w) => w.code !== ORACLE_RISK_WARNING_CODE);
-  const globalWarnings = allWarnings.filter((w) => w.category === WarningCategory.debt || w.category === WarningCategory.general);
+  const globalWarnings = allWarnings.filter(
+    (w) => w.category === WarningCategory.debt || (w.category === WarningCategory.general && w.code !== 'known_troubled_market'),
+  );
 
   // Compute risk levels for each category
   const assetRiskLevel = getRiskLevel(assetWarnings);

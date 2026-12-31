@@ -156,11 +156,13 @@ export const getMarketWarningsWithDetail = (market: Market, optionsOrWhitelist?:
 
   // Inject custom market warnings from override rules
   const overrideWarnings = getMarketOverrideWarnings(market.uniqueKey);
+  const blockedAsset = hasBlacklistedMarketAsset(market);
   for (const warning of overrideWarnings) {
+    if (blockedAsset && warning.code === 'known_troubled_market') continue;
     result.push({ ...warning, category: warning.category as WarningCategory });
   }
 
-  if (hasBlacklistedMarketAsset(market)) {
+  if (blockedAsset) {
     result.push({
       code: 'blacklisted_market_asset',
       category: WarningCategory.asset,

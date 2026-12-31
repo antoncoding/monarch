@@ -37,7 +37,7 @@ import { useMarketWarnings } from '@/hooks/useMarketWarnings';
 import { useAllMarketBorrowers, useAllMarketSuppliers } from '@/hooks/useAllMarketPositions';
 import { getMetricsKey, useMarketMetricsMap } from '@/hooks/queries/useMarketMetricsQuery';
 import { withMarketPriceBadDebtWarning } from '@/features/markets/utils/market-price-debt-risk';
-import { getMarketOverrideWarnings, normalizeMarketUniqueKey, ORACLE_RISK_WARNING_CODE } from '@/utils/markets';
+import { getMarketOverrideWarnings, normalizeMarketUniqueKey } from '@/utils/markets';
 import { ProActivitiesTable } from './components/pro-activities-table';
 import { MarketHeader } from './components/market-header';
 import { TokenIcon } from '@/components/shared/token-icon';
@@ -295,7 +295,7 @@ function MarketContent() {
 
   // 7. Early returns for loading/error states
   if (!market && !isMarketLoading) {
-    const issue = marketKey && getMarketOverrideWarnings(marketKey).find((w) => w.code === ORACLE_RISK_WARNING_CODE);
+    const issue = marketKey && getMarketOverrideWarnings(marketKey)[0];
     return (
       <div className="flex flex-col items-center gap-3 py-8">
         {issue && (

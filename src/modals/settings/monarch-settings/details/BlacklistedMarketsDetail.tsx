@@ -8,7 +8,7 @@ import { MarketIdentity, MarketIdentityMode, MarketIdentityFocus } from '@/featu
 import { useProcessedMarkets } from '@/hooks/useProcessedMarkets';
 import { getBlacklistedMarketKeys, useBlacklistedMarkets } from '@/stores/useBlacklistedMarkets';
 import { useStyledToast } from '@/hooks/useStyledToast';
-import { hasBlacklistedMarketAsset } from '@/utils/markets';
+import { blacklistedMarkets as defaultMarketIds, hasBlacklistedMarketAsset } from '@/utils/markets';
 import type { Market } from '@/utils/types';
 import { SettingToggleItem } from '../SettingItem';
 
@@ -17,7 +17,7 @@ const ITEMS_PER_PAGE = 20;
 export function BlacklistedMarketsDetail() {
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
-  const { rawMarketsUnfiltered } = useProcessedMarkets();
+  const { rawMarketsUnfiltered, loading, isLoadingMore } = useProcessedMarkets();
   const {
     customBlacklistedMarkets,
     showBlacklistedPositions,
@@ -34,14 +34,17 @@ export function BlacklistedMarketsDetail() {
     setCurrentPage(1);
   }, []);
 
-  const { blacklistedMarkets, availableMarkets } = useMemo(() => {
+  const { blacklistedMarkets, availableMarkets, missingDefaultIds } = useMemo(() => {
     const blacklisted: Market[] = [];
     const available: Market[] = [];
+    // The token guard can exclude a market before its metadata reaches Settings.
+    const missing = new Set(defaultMarketIds);
 
     rawMarketsUnfiltered.forEach((market) => {
       const isPersonal = personalMarketKeys.has(market.uniqueKey.toLowerCase());
       if (isPersonal || isDefaultBlacklisted(market.uniqueKey) || hasBlacklistedMarketAsset(market)) {
         blacklisted.push(market);
+        missing.delete(market.uniqueKey.toLowerCase());
       }
       if (!isPersonal) {
         available.push(market);
@@ -49,10 +52,13 @@ export function BlacklistedMarketsDetail() {
     });
 
     return {
+      missingDefaultIds: loading || isLoadingMore ? [] : [...missing],
       blacklistedMarkets: blacklisted.sort((a, b) => (a.loanAsset?.symbol ?? '').localeCompare(b.loanAsset?.symbol ?? '')),
       availableMarkets: available.sort((a, b) => (a.loanAsset?.symbol ?? '').localeCompare(b.loanAsset?.symbol ?? '')),
     };
-  }, [rawMarketsUnfiltered, personalMarketKeys, isDefaultBlacklisted]);
+  }, [rawMarketsUnfiltered, personalMarketKeys, isDefaultBlacklisted, loading, isLoadingMore]);
+
+  const blacklistCount = blacklistedMarkets.length + missingDefaultIds.length;
 
   const filteredAvailableMarkets = useMemo(() => {
     const query = searchQuery.trim();
@@ -100,9 +106,9 @@ export function BlacklistedMarketsDetail() {
       </div>
 
       {/* Blacklisted Markets Section */}
-      {blacklistedMarkets.length > 0 && (
+      {blacklistCount > 0 && (
         <div className="flex flex-col gap-4 rounded bg-surface p-4">
-          <h3 className="text-xs uppercase text-secondary">Blacklisted ({blacklistedMarkets.length})</h3>
+          <h3 className="text-xs uppercase text-secondary">Blacklisted ({blacklistCount})</h3>
           <div className="flex flex-col gap-1.5">
             {blacklistedMarkets.map((market) => {
               const isDefault = isDefaultBlacklisted(market.uniqueKey) || hasBlacklistedMarketAsset(market);
@@ -144,6 +150,20 @@ export function BlacklistedMarketsDetail() {
                 </div>
               );
             })}
+            {missingDefaultIds.map((id) => (
+              <div
+                key={id}
+                className="flex items-center gap-3 rounded bg-surface-soft p-2 text-xs text-secondary"
+              >
+                <span
+                  className="min-w-0 truncate font-monospace"
+                  title={id}
+                >
+                  {id}
+                </span>
+                <span className="shrink-0">Default · Details unavailable</span>
+              </div>
+            ))}
           </div>
         </div>
       )}
