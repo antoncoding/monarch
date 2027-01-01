@@ -1475,6 +1475,69 @@ test('the 101st live market starts a new multicall without splitting the balance
   );
 });
 
+test('read-only Blue fallback batches failed chains, rejects missing amounts and never replaces onchain zero', async (t) => {
+  const hints = marketHints.map((hint) => ({
+    ...hint,
+    market: {
+      ...hint.market,
+      state: { supplyAssets: '100', supplyShares: '100000000', borrowAssets: '50', borrowShares: '50000000', supplyApy: 0 },
+    },
+  }));
+  let allowIndexedBalances = true;
+  const { render, query } = observe(t, () =>
+    useUserPositions(userAddress, false, undefined, { marketHints: hints, sourceMarketKeysProvided: true, allowIndexedBalances }),
+  );
+  const { encodeFunctionResult, multicall3Abi } = require('viem');
+  const morpho = require('../src/abis/morpho').default;
+  const reads = [];
+  let healthy = [];
+  let payload = [
+    { ...row, supply_shares: '50300000' },
+    { ...row, chain_id: 8453, borrow_shares: '15100000', collateral_assets: '123' },
+  ];
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    const endpoint = new URL(url);
+    if (endpoint.host === 'api.morpho.org') {
+      assert.equal(endpoint.pathname, `/v0/blue/users/${userAddress}/positions`);
+      reads.push(endpoint.searchParams.get('chain_ids'));
+      return Response.json({ data: payload, cursor: null });
+    }
+    if (!healthy.includes(endpoint.host)) return new Response(null, { status: 401 });
+    const returnData = encodeFunctionResult({ abi: morpho, functionName: 'position', result: [0n, 0n, 0n] });
+    const result = encodeFunctionResult({ abi: multicall3Abi, functionName: 'aggregate3', result: [{ success: true, returnData }] });
+    return Response.json({ jsonrpc: '2.0', id: JSON.parse(init.body).id, result });
+  });
+  render();
+  const enhanced = query('enhanced-positions');
+  await enhanced.fetch();
+  const data = render().data;
+  assert.deepEqual(reads, ['1,8453']);
+  assert.ok(data.every((p) => p.isIndexed));
+  assert.equal(data[0].state.supplyAssets, '50');
+  assert.equal(data[1].state.borrowAssets, '16');
+  assert.equal(data[1].state.collateral, '123');
+  // Non-display consumers cannot observe estimated balances from the same account cache.
+  allowIndexedBalances = false;
+  assert.equal(render().data.length, 0);
+  allowIndexedBalances = true;
+  render();
+  healthy = ['ethereum.invalid'];
+  await enhanced.fetch();
+  assert.deepEqual(reads, ['1,8453', '8453']);
+  assert.deepEqual(
+    render().data.map((p) => p.market.morphoBlue.chain.id),
+    [8453],
+  );
+  payload = [{ ...row, chain_id: 8453, supply_shares: 'bad' }];
+  await assert.rejects(enhanced.fetch(), /position balances/);
+  assert.equal(render().data[0].state.borrowAssets, '16');
+  healthy = ['ethereum.invalid', 'base.invalid'];
+  await enhanced.fetch();
+  assert.equal(render().data.length, 0);
+  assert.equal(reads.length, 3);
+});
+
 test('a partial refresh retains the previous multi-chain portfolio while a confirmed exit removes the row', async (t) => {
   const { render, query } = observe(t, () =>
     useUserPositions(userAddress, false, undefined, { marketHints, sourceMarketKeysProvided: true }),

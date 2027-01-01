@@ -17,6 +17,7 @@ export type { EarningsTimeRange } from './usePositionsWithEarnings';
 const RECENT_POSITION_TRANSACTION_WINDOW_SECONDS = 10 * 60;
 
 type UseUserPositionsSummaryDataOptions = {
+  allowIndexedBalances?: boolean;
   enabled?: boolean;
   marketHints?: UserPositionMarketHint[];
   sourceMarketKeysProvided?: boolean;
@@ -37,7 +38,7 @@ const useUserPositionsSummaryData = (
   const [refreshing, setRefreshing] = useState(false);
 
   const {
-    data: positions,
+    data: displayPositions,
     blacklistedPositionCount,
     refetch: refetchPositions,
     balancesUpdatedAt,
@@ -48,14 +49,18 @@ const useUserPositionsSummaryData = (
     positionsError,
     incomplete,
   } = useUserPositions(activeUser, options.showEmpty ?? true, chainIds, {
+    allowIndexedBalances: options.allowIndexedBalances,
     marketHints: options.marketHints,
     sourceMarketKeysProvided: options.sourceMarketKeysProvided,
   });
 
-  const uniqueChainIds = useMemo(
-    () => chainIds ?? [...new Set(positions.map((p) => p.market.morphoBlue.chain.id as SupportedNetworks))],
-    [chainIds, positions],
-  );
+  // Indexed balances are suitable for display but have no common block
+  // with the activity history. Never pass them to the earnings pipeline.
+  const positions = useMemo(() => displayPositions.filter((p) => !p.isIndexed), [displayPositions]);
+  const uniqueChainIds = useMemo(() => {
+    if (chainIds && positions.length === displayPositions.length) return chainIds;
+    return [...new Set(positions.map((p) => p.market.morphoBlue.chain.id as SupportedNetworks))];
+  }, [chainIds, positions, displayPositions.length]);
 
   const validatedCustomRange = useMemo((): EarningsTimeRange | null => {
     const nowTimestamp = Math.floor(Date.now() / 1000);
@@ -267,7 +272,7 @@ const useUserPositionsSummaryData = (
   });
 
   const endSnapshotsByChain = useMemo(() => ({ ...endSnapshots, ...boundaries?.closing }), [endSnapshots, boundaries]);
-  const positionsWithEarnings = usePositionsWithEarnings(positions ?? [], mergedTransactions, startSnapshotsByChain, earningsBlockData, {
+  const positionsWithEarnings = usePositionsWithEarnings(displayPositions, mergedTransactions, startSnapshotsByChain, earningsBlockData, {
     endSnapshotsByChain,
     endBlockData: endBlockData ?? {},
     fallbackEndTimestamp: selectedRange.endTimestamp,
@@ -357,7 +362,7 @@ const useUserPositionsSummaryData = (
     isInterestLoading,
     isRefetching: refreshing || isRefetching || isFetchingTransactions,
     error: positionsError ?? earningsError,
-    holdingsError: incomplete || !positions.length ? positionsError : null,
+    holdingsError: incomplete || !displayPositions.length ? positionsError : null,
     earningsError,
     refetch,
     loadingStates,

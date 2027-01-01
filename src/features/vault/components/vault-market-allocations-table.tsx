@@ -39,6 +39,7 @@ type VaultMarketAllocationsTableProps = {
   allocationAssetSymbol?: string;
   allocationAssetDecimals?: number;
   showExplorerLink?: boolean;
+  showIdle?: boolean;
 };
 
 const sortRows = (rows: VaultMarketAllocationsTableRow[]) => {
@@ -61,6 +62,7 @@ export function VaultMarketAllocationsTable({
   allocationAssetSymbol,
   allocationAssetDecimals,
   showExplorerLink = false,
+  showIdle = true,
 }: VaultMarketAllocationsTableProps) {
   const { isAprDisplay } = useAppSettings();
   const { short: rateLabel } = useRateLabel();
@@ -268,7 +270,7 @@ export function VaultMarketAllocationsTable({
             </TableRow>
           );
         })}
-        {idleAllocation > 0n && idleAsset.decimals !== undefined && idleAsset.symbol && (
+        {showIdle && idleAllocation > 0n && idleAsset.decimals !== undefined && idleAsset.symbol && (
           <TableRow className="hover:bg-hovered">
             <TableCell
               className="px-4 py-3"

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Tooltip } from '@/components/ui/tooltip';
 import { TooltipContent } from '@/components/shared/tooltip-content';
 import { formatReadable } from '@/utils/balance';
-import { MONARCH_PRIMARY } from '@/constants/chartColors';
+import { AllocationRing } from '@/components/shared/allocation-ring';
 
 type AllocationCellProps = {
   amount: number;
@@ -28,16 +28,6 @@ export function AllocationCell({
   capLabel,
 }: AllocationCellProps) {
   const isZero = amount === 0;
-  const displayPercentage = Math.min(Math.max(percentage, 0), 100);
-  const displayCapPercentage = capPercentage === undefined ? undefined : Math.min(Math.max(capPercentage, 0), 100);
-
-  // Calculate SVG circle properties for progress indicator
-  const radius = compact ? 6 : 8;
-  const iconSize = compact ? 16 : 20;
-  const strokeWidth = compact ? 2 : 3;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (displayPercentage / 100) * circumference;
-  const capOffset = displayCapPercentage === undefined ? undefined : circumference - (displayCapPercentage / 100) * circumference;
   const amountLabel = `${isZero ? '0' : formatReadable(amount)}${symbol ? ` ${symbol}` : ''}`;
   const allocationLabel = `${percentage.toFixed(4)}%`;
   const justifyClass = align === 'start' ? 'justify-start' : 'justify-end';
@@ -72,50 +62,12 @@ export function AllocationCell({
         }
       >
         <div className="flex-shrink-0">
-          <svg
-            width={iconSize}
-            height={iconSize}
-            viewBox={`0 0 ${iconSize} ${iconSize}`}
-            className="transform -rotate-90"
-          >
-            {/* Background circle */}
-            <circle
-              cx={iconSize / 2}
-              cy={iconSize / 2}
-              r={radius}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={strokeWidth}
-              className="text-gray-200 dark:text-gray-700"
-            />
-            {displayCapPercentage !== undefined && capOffset !== undefined && (
-              <circle
-                cx={iconSize / 2}
-                cy={iconSize / 2}
-                r={radius}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={strokeWidth}
-                strokeDasharray={circumference}
-                strokeDashoffset={capOffset}
-                className="text-gray-400 dark:text-gray-500"
-                strokeLinecap="round"
-              />
-            )}
-            {/* Progress circle */}
-            <circle
-              cx={iconSize / 2}
-              cy={iconSize / 2}
-              r={radius}
-              fill="none"
-              stroke={isZero ? 'currentColor' : MONARCH_PRIMARY}
-              strokeWidth={strokeWidth}
-              strokeDasharray={circumference}
-              strokeDashoffset={offset}
-              className={isZero ? 'text-gray-300 dark:text-gray-600' : ''}
-              strokeLinecap="round"
-            />
-          </svg>
+          <AllocationRing
+            percentage={percentage}
+            capPercentage={capPercentage}
+            compact={compact}
+            muted={isZero}
+          />
         </div>
       </Tooltip>
     </div>

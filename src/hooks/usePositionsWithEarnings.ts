@@ -73,7 +73,7 @@ export const usePositionsWithEarnings = (
         transactionsByMarket.get(`${chainId}:${marketIdLower}`) ?? transactionsByMarket.get(`unknown:${marketIdLower}`) ?? [];
       const hasSupplyHistory = Boolean(position.hasSupplyHistory) || hasActiveSupplyPosition(position) || marketTxs.length > 0;
       const chainData = chainBlockData[chainId];
-      if (!chainData?.timestamp) {
+      if (position.isIndexed || !chainData?.timestamp) {
         return initializePositionWithEmptyEarnings(position, hasSupplyHistory);
       }
 

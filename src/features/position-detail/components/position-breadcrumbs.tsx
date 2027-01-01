@@ -3,12 +3,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { ChevronDownIcon, ChevronRightIcon } from '@radix-ui/react-icons';
-import { FiSearch } from 'react-icons/fi';
+import { ChevronDownIcon, ChevronRightIcon, MagnifyingGlassIcon } from '@radix-ui/react-icons';
 import { isAddress } from 'viem';
 import { TokenIcon } from '@/components/shared/token-icon';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { SearchField } from '@/components/ui/search-field';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -81,9 +80,10 @@ export function PositionBreadcrumbs({
   };
 
   const handleAddressSearch = () => {
-    if (!inputAddress.trim()) return;
-    if (isAddress(inputAddress.toLowerCase(), { strict: false })) {
-      router.push(`/${addressPath}/${inputAddress}`);
+    const query = inputAddress.trim();
+    if (!query) return;
+    if (isAddress(query, { strict: false })) {
+      router.push(`/${addressPath}/${query}`);
       setSearchOpen(false);
       setInputAddress('');
     } else {
@@ -167,20 +167,21 @@ export function PositionBreadcrumbs({
 
       {hasAddress && (
         <div className="flex min-w-0 items-center gap-1.5 self-center">
-          <div className="min-w-0">
-            {searchOpen ? (
-              <Input
-                ref={inputRef}
-                value={inputAddress}
-                onValueChange={setInputAddress}
-                onKeyDown={handleSearchKeyDown}
-                onBlur={handleSearchBlur}
-                placeholder="0x..."
-                variant="filled"
-                size="sm"
-                className="w-48 align-middle sm:w-[260px]"
-              />
-            ) : (
+          {searchOpen ? (
+            <SearchField
+              ref={inputRef}
+              value={inputAddress}
+              onChange={(event) => setInputAddress(event.target.value)}
+              onKeyDown={handleSearchKeyDown}
+              onBlur={handleSearchBlur}
+              onSearch={handleSearchClick}
+              aria-label="Search address"
+              placeholder="Search address"
+              variant="quiet"
+              className="w-[27rem] max-w-full"
+            />
+          ) : (
+            <>
               <AccountActionsPopover
                 address={addressValue as `0x${string}`}
                 chainId={chainId}
@@ -190,22 +191,22 @@ export function PositionBreadcrumbs({
                 <button
                   type="button"
                   title={addressValue}
-                  className="block max-w-56 truncate border-secondary/60 border-b border-dotted text-secondary hover:border-secondary hover:border-solid hover:text-primary sm:max-w-none"
+                  className="block min-w-0 max-w-56 truncate rounded-sm text-secondary hover:text-primary focus-visible:outline-2 sm:max-w-none"
                 >
                   {addressValue}
                 </button>
               </AccountActionsPopover>
-            )}
-          </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-secondary min-w-0 px-2"
-            aria-label={searchOpen ? 'Search address' : 'Open address search'}
-            onClick={handleSearchClick}
-          >
-            <FiSearch className="h-3.5 w-3.5" />
-          </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-secondary min-w-0 px-2"
+                aria-label="Open address search"
+                onClick={handleSearchClick}
+              >
+                <MagnifyingGlassIcon className="size-4" />
+              </Button>
+            </>
+          )}
         </div>
       )}
 

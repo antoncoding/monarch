@@ -83,11 +83,12 @@ export function formatDateTimeInTimeZone(date: Date, timeZonePreference: string)
   return `${datePart} ${timePart}${zonePart ? ` ${zonePart}` : ''}`;
 }
 
-export function formatTimeInTimeZone(date: Date, timeZonePreference: string): string {
+export function formatTimeInTimeZone(date: Date, timeZonePreference: string, precision: 'minute' | 'second' = 'second'): string {
   if (!Number.isFinite(date.getTime())) return '-';
 
   const parts = createFormatter(timeZonePreference, 'time').formatToParts(date);
-  const timePart = `${getPart(parts, 'hour')}:${getPart(parts, 'minute')}:${getPart(parts, 'second')}`;
+  const seconds = precision === 'second' ? `:${getPart(parts, 'second')}` : '';
+  const timePart = `${getPart(parts, 'hour')}:${getPart(parts, 'minute')}${seconds}`;
   const zonePart = getPart(parts, 'timeZoneName');
   return `${timePart}${zonePart ? ` ${zonePart}` : ''}`;
 }

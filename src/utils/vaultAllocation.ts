@@ -72,40 +72,49 @@ export async function fetchUserVaultShares(
   userAddress: Address,
   customRpcUrls: CustomRpcUrls = {},
   signal?: AbortSignal,
+  onUnavailable?: (key: string, error: unknown) => void,
 ): Promise<Map<string, bigint>> {
   const results = new Map<string, bigint>();
   await Promise.all(
     Object.entries(groupVaultsByNetwork(vaults)).map(async ([chainId, addresses]) => {
       const networkId = Number(chainId) as SupportedNetworks;
-      // The analytics transport gates each physical RPC, including chunks viem splits internally.
       const url = customRpcUrls[networkId];
       const client = signal ? getAnalyticsClient(networkId, url, signal) : getClient(networkId, url);
+      const key = (address: Address) => getVaultReadKey(address, networkId);
+      const unavailable = (address: Address, error: unknown) => {
+        signal?.throwIfAborted();
+        if (!onUnavailable) throw error;
+        onUnavailable(key(address), error);
+      };
+
+      // Keep every successful result, including a confirmed exit, even when a
+      // sibling vault reverts or another chain is offline.
       const shares = await client.multicall({
         batchSize: POSITION_MULTICALL_BYTES,
         contracts: addresses.map((address) => ({ address, abi: vaultv2Abi, functionName: 'balanceOf', args: [userAddress] }) as const),
-        allowFailure: false,
+        allowFailure: true,
       });
+      signal?.throwIfAborted();
       const heldVaults = addresses.flatMap((address, index) => {
-        if (shares[index] > 0n) return [{ address, shares: shares[index] }];
-        results.set(getVaultReadKey(address, networkId), 0n);
+        const read = shares[index];
+        if (read.status === 'failure') unavailable(address, read.error);
+        else if (read.result > 0n) return [{ address, shares: read.result }];
+        else results.set(key(address), 0n);
         return [];
       });
       if (heldVaults.length === 0) return;
       const assets = await client.multicall({
         batchSize: POSITION_MULTICALL_BYTES,
         contracts: heldVaults.map(
-          ({ address, shares: balance }) =>
-            ({
-              address,
-              abi: vaultv2Abi,
-              functionName: 'previewRedeem',
-              args: [balance],
-            }) as const,
+          ({ address, shares: balance }) => ({ address, abi: vaultv2Abi, functionName: 'previewRedeem', args: [balance] }) as const,
         ),
-        allowFailure: false,
+        allowFailure: true,
       });
+      signal?.throwIfAborted();
       for (const [index, { address }] of heldVaults.entries()) {
-        results.set(getVaultReadKey(address, networkId), assets[index]);
+        const read = assets[index];
+        if (read.status === 'failure') unavailable(address, read.error);
+        else results.set(key(address), read.result);
       }
     }),
   );

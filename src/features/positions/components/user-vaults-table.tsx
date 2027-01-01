@@ -8,6 +8,7 @@ import type { Address } from 'viem';
 import { Tooltip } from '@/components/ui/tooltip';
 import { Button } from '@/components/ui/button';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
+import { IndexedBalance } from '@/components/shared/indexed-balance';
 import { TokenIcon } from '@/components/shared/token-icon';
 import { AutovaultBadge } from '@/components/shared/agent-icon';
 import { TooltipContent } from '@/components/shared/tooltip-content';
@@ -260,6 +261,7 @@ export function UserVaultsTable({
                       <TableCell data-label="Size">
                         <div className="flex items-center justify-center gap-2">
                           <span className="font-medium">
+                            {vault.isIndexed && <IndexedBalance />}
                             {vault.balance && token ? formatReadableTokenAmount(formatUnits(vault.balance, token.decimals)) : '-'}
                           </span>
                           <span>{token?.symbol ?? 'Unknown'}</span>

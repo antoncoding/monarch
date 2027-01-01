@@ -48,6 +48,7 @@ export function usePositionDetailData({
     endSnapshotsByChain,
   } = useUserPositionsSummaryData(userAddress, period, undefined, {
     customRange,
+    allowIndexedBalances: true,
   });
 
   const endTimestampsByChain = useMemo(() => {

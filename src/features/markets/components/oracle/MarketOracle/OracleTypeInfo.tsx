@@ -14,15 +14,16 @@ import { MetaOracleInfo } from './MetaOracleInfo';
 type OracleTypeInfoProps = {
   oracleAddress: string;
   chainId: number;
+  metadataOnly?: boolean;
   showCustom?: boolean;
   useBadge?: boolean;
   variant?: 'summary' | 'detail';
 };
 
-export function OracleTypeInfo({ oracleAddress, chainId, showCustom, useBadge, variant }: OracleTypeInfoProps) {
+export function OracleTypeInfo({ oracleAddress, chainId, showCustom, useBadge, variant, metadataOnly }: OracleTypeInfoProps) {
   const { data: oracleMetadataMap, isLoading, isError } = useOracleMetadata(chainId);
   const oracleAddresses = useMemo(() => [oracleAddress], [oracleAddress]);
-  const { data: klerosAddressTags } = useKlerosAddressTagsQuery(chainId, oracleAddresses);
+  const { data: klerosAddressTags } = useKlerosAddressTagsQuery(chainId, metadataOnly ? undefined : oracleAddresses);
   const oracleType = getOracleType(oracleAddress, chainId, oracleMetadataMap);
   const oracle = getOracleFromMetadata(oracleMetadataMap, oracleAddress, chainId);
   const customData = oracle?.type === 'custom' ? oracle.data : null;
@@ -71,11 +72,13 @@ export function OracleTypeInfo({ oracleAddress, chainId, showCustom, useBadge, v
 
       {oracleType === OracleType.Standard ? (
         <MarketOracleFeedInfo
+          metadataOnly={metadataOnly}
           chainId={chainId}
           oracleAddress={oracleAddress}
         />
       ) : oracleType === OracleType.Meta ? (
         <MetaOracleInfo
+          metadataOnly={metadataOnly}
           oracleAddress={oracleAddress}
           chainId={chainId}
           variant={variant}
@@ -99,6 +102,7 @@ export function OracleTypeInfo({ oracleAddress, chainId, showCustom, useBadge, v
             </div>
           )}
           <MarketOracleFeedInfo
+            metadataOnly={metadataOnly}
             chainId={chainId}
             oracleAddress={oracleAddress}
           />

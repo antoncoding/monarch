@@ -76,10 +76,10 @@ export function TrustedByCell({ vaults, loading, incomplete, badgeSize = TRUSTED
     <Tooltip
       content={
         <TooltipContent
-          title={<span className="monarch-section-label mb-1 block">Morpho-listed vaults · {vaults.length}</span>}
+          title={<span className="monarch-section-label mb-1 block">Morpho listed vaults · {vaults.length}</span>}
           secondaryDetail={incomplete ? 'Some vault allocations could not be refreshed.' : undefined}
           detail={
-            <div className="flex max-h-[min(21rem,55vh)] flex-col gap-2 overflow-y-auto overscroll-contain">
+            <div className="vault-scroll-indicator flex max-h-[min(21rem,55vh)] flex-col gap-2 overflow-y-auto overscroll-contain scroll-smooth">
               {vaults.map((vault) => (
                 <TrustedVaultTooltipRow
                   key={`${vault.address}-${vault.chainId}`}

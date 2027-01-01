@@ -12,6 +12,8 @@ type UseVaultPageArgs = {
   vaultAddress: Address;
   chainId: SupportedNetworks;
   connectedAddress?: Address;
+  enabled?: boolean;
+  includeAllocationApy?: boolean;
 };
 
 /**
@@ -27,23 +29,24 @@ type UseVaultPageArgs = {
  * - Raw data (use useVaultV2Data, etc. directly)
  * - Simple 1-liner computations (do in component)
  */
-export function useVaultPage({ vaultAddress, chainId, connectedAddress }: UseVaultPageArgs) {
+export function useVaultPage({ vaultAddress, chainId, connectedAddress, enabled = true, includeAllocationApy = true }: UseVaultPageArgs) {
   // Pull only what we need for computations
   const vaultDataQuery = useVaultV2Data({ vaultAddress, chainId });
-  const contract = useVaultV2({ vaultAddress, chainId, connectedAddress, onTransactionSuccess: vaultDataQuery.refetch });
-  const adapterQuery = useMorphoMarketAdapters({ vaultAddress, chainId });
+  const activeVault = enabled ? vaultAddress : undefined;
+  const contract = useVaultV2({ vaultAddress: activeVault, chainId, connectedAddress, onTransactionSuccess: vaultDataQuery.refetch });
+  const adapterQuery = useMorphoMarketAdapters({ vaultAddress: activeVault, chainId });
   const initializationStatus = useVaultV2InitializationStatus({
     adapterAddress: adapterQuery.primaryAdapter,
     chainId,
-    vaultAddress,
+    vaultAddress: activeVault,
   });
-  const allocationsQuery = useVaultAllocations({ vaultAddress, chainId });
+  const allocationsQuery = useVaultAllocations({ vaultAddress, chainId, enabled: enabled && includeAllocationApy });
   const { refetch: refetchVaultData } = vaultDataQuery;
   const { refetch: refetchContract } = contract;
   const { refetch: refetchAdapter } = adapterQuery;
   const { refetch: refetchInitializationStatus } = initializationStatus;
   const { refetch: refetchAllocations } = allocationsQuery;
-  const hasResolvedAdapterState = !adapterQuery.isLoading && !adapterQuery.error;
+  const hasResolvedAdapterState = enabled && !adapterQuery.isLoading && !adapterQuery.error;
   const hasResolvedInitializationState = !initializationStatus.isLoading && !initializationStatus.error;
   const hasResolvedVaultState = !vaultDataQuery.isLoading && !vaultDataQuery.isError;
 
@@ -69,7 +72,7 @@ export function useVaultPage({ vaultAddress, chainId, connectedAddress }: UseVau
   // Weighted average across current vault assets. Idle vault assets are part of
   // the denominator at 0% yield, matching the vault's real deployed capital.
   const vaultAPY = useMemo(() => {
-    if (allocationsQuery.marketAllocations.length === 0) return null;
+    if (!includeAllocationApy || allocationsQuery.marketAllocations.length === 0) return null;
 
     const tokenDecimals = vaultDataQuery.data?.tokenDecimals ?? 18;
     let totalAllocated = 0;
@@ -87,7 +90,7 @@ export function useVaultPage({ vaultAddress, chainId, connectedAddress }: UseVau
     const denominator = Math.max(totalVaultAssets, totalAllocated);
     if (denominator === 0) return null;
     return weightedAPY / denominator;
-  }, [allocationsQuery.marketAllocations, contract.totalAssets, vaultDataQuery.data?.tokenDecimals]);
+  }, [includeAllocationApy, allocationsQuery.marketAllocations, contract.totalAssets, vaultDataQuery.data?.tokenDecimals]);
 
   // Complex derived state: needsInitialization
   const needsInitialization = useMemo(() => {
@@ -109,12 +112,13 @@ export function useVaultPage({ vaultAddress, chainId, connectedAddress }: UseVau
 
   // Aggregated refetch function (convenience)
   const refetchAll = useCallback(() => {
+    if (!enabled) return;
     void refetchVaultData();
     void refetchContract();
     void refetchAdapter();
     void refetchInitializationStatus();
-    void refetchAllocations();
-  }, [refetchVaultData, refetchContract, refetchAdapter, refetchInitializationStatus, refetchAllocations]);
+    if (includeAllocationApy) void refetchAllocations();
+  }, [enabled, includeAllocationApy, refetchVaultData, refetchContract, refetchAdapter, refetchInitializationStatus, refetchAllocations]);
 
   // Return ONLY computed/derived state - no raw data!
   return {

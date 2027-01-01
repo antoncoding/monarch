@@ -70,7 +70,7 @@ function AdapterExposure({ adapterAddress, adapterType, chainId, period }: Adapt
     snapshotsByChain,
     endSnapshotsByChain,
     earningsRangesByChain,
-  } = useUserPositionsSummaryData(adapterAddress, period, chainIds);
+  } = useUserPositionsSummaryData(adapterAddress, period, chainIds, { allowIndexedBalances: true });
 
   const hasSuppliedMarkets = positions.some(hasSupplyPositionHistory);
   const hasBorrowPositions = positions.some(

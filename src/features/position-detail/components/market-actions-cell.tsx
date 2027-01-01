@@ -12,7 +12,7 @@ type MarketActionsCellProps = {
 export function MarketActionsCell({ position, isOwner }: MarketActionsCellProps) {
   const { open } = useModal();
 
-  if (!isOwner) {
+  if (!isOwner || position.isIndexed) {
     return <span className="block w-full text-right text-xs text-secondary">-</span>;
   }
 

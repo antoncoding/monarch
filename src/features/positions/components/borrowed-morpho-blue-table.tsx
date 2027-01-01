@@ -11,6 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { TableContainerWithHeader } from '@/components/common/table-container-with-header';
 import { NetworkIcon } from '@/components/shared/network-icon';
 import { TooltipContent } from '@/components/shared/tooltip-content';
+import { IndexedBalance } from '@/components/shared/indexed-balance';
 import { TokenIcon } from '@/components/shared/token-icon';
 import { Tooltip } from '@/components/ui/tooltip';
 import { MarketIdentity, MarketIdentityFocus, MarketIdentityMode } from '@/features/markets/components/market-identity';
@@ -136,7 +137,7 @@ export function BorrowedMorphoBlueTable({
           <TableBody className="text-sm">
             {borrowRows.map((row) => {
               const rowAccount = (row.account ?? account) as Address;
-              const isOwner = !!address && rowAccount.toLowerCase() === address.toLowerCase();
+              const isOwner = !row.position.isIndexed && !!address && rowAccount.toLowerCase() === address.toLowerCase();
               const rowKey = `${rowAccount}-${row.market.uniqueKey}-${row.market.morphoBlue.chain.id}`;
               const detailRowId = `${rowKey}-detail`;
               const metrics = deriveBorrowPositionMetrics(row);
@@ -195,7 +196,10 @@ export function BorrowedMorphoBlueTable({
                       <div className="flex items-center justify-end gap-2">
                         {row.isActiveDebt ? (
                           <>
-                            <span className="font-medium">{formatReadableTokenAmount(row.borrowAmount)}</span>
+                            <span className="font-medium">
+                              {row.position.isIndexed && <IndexedBalance />}
+                              {formatReadableTokenAmount(row.borrowAmount)}
+                            </span>
                             <Tooltip
                               content={
                                 <TooltipContent
@@ -241,7 +245,10 @@ export function BorrowedMorphoBlueTable({
                       <div className="flex items-center justify-end gap-2 whitespace-nowrap">
                         {row.collateralAmount > 0 ? (
                           <>
-                            <span className="font-medium">{formatReadableTokenAmount(row.collateralAmount)}</span>
+                            <span className="font-medium">
+                              {row.position.isIndexed && <IndexedBalance />}
+                              {formatReadableTokenAmount(row.collateralAmount)}
+                            </span>
                             <span
                               className="max-w-36 truncate text-secondary"
                               title={row.market.collateralAsset.symbol}

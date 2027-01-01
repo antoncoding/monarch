@@ -1,16 +1,27 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'next/navigation';
 import type { Address } from 'viem';
 import { useConnection } from 'wagmi';
-import { Breadcrumbs } from '@/components/shared/breadcrumbs';
+import { Tabs, TabsList, TabsContent, TabsTrigger } from '@/components/ui/tabs';
+import { supportsMorphoApi } from '@/config/dataSources';
+import { fetchUserVaultV2PositionReferences } from '@/data-sources/morpho-api/vaults';
+import { fetchCurrentVaultApy } from '@/data-sources/morpho-api/vault-history';
+import { isRecognizedMorphoMarketAdapterType } from '@/data-sources/monarch-api/vaults';
+import { useVaultOverview } from './hooks/use-vault-overview';
+import { useVaultGovernanceData } from './hooks/use-vault-governance';
+import { VaultActivity } from './components/vault-activity';
+import { VaultGovernance } from './components/vault-governance';
+import { VaultSummary } from './components/vault-summary';
+import { PositionSkeleton } from './components/vault-position-parts';
+import { VaultPositions } from './components/vault-positions';
+import { adapterKind, resolveVaultDisplayAsset } from './utils/exposure';
 import { Button } from '@/components/ui/button';
 import Header from '@/components/layout/header/Header';
 import { VaultInitializationModal } from '@/features/autovault/components/vault-detail/modals/vault-initialization-modal';
 import { VaultSettingsModal } from '@/features/autovault/components/vault-detail/modals/vault-settings';
-import { VaultHeader } from '@/features/autovault/components/vault-detail/vault-header';
 import {
   VaultAnalyticsPeriodControl,
   vaultAnalyticsPeriodToTimeframe,
@@ -20,6 +31,7 @@ import { VaultAdapterPositionOverview } from '@/features/vault/components/vault-
 import { VaultHistoryCharts } from '@/features/vault/components/vault-history-charts';
 import { useModal } from '@/hooks/useModal';
 import { type VaultMarketAdapter, useMorphoMarketAdapters } from '@/hooks/useMorphoMarketAdapters';
+import { useListedVaultsV2Query } from '@/hooks/queries/useMorphoVaultV2MetadataQuery';
 import { useTokensQuery } from '@/hooks/queries/useTokensQuery';
 import { useVaultV2RewardsQuery } from '@/hooks/queries/useVaultV2RewardsQuery';
 import useUserPositionsSummaryData from '@/hooks/useUserPositionsSummaryData';
@@ -34,8 +46,6 @@ import { useVaultInitializationModalStore } from '@/stores/vault-initialization-
 import { useMarketDetailChartState } from '@/stores/useMarketDetailChartState';
 import type { EarningsPeriod } from '@/stores/usePositionsFilters';
 import { useVaultSettingsModalStore } from '@/stores/vault-settings-modal-store';
-import { formatBalance } from '@/utils/balance';
-import { formatCompactTokenAmount } from '@/utils/token-amount-format';
 import { getSlicedAddress } from '@/utils/address';
 import { getVaultURL, supportsMorphoAppLinks } from '@/utils/external';
 import { parseCapIdParams } from '@/utils/morpho';
@@ -45,7 +55,7 @@ import { ALL_SUPPORTED_NETWORKS, getNetworkConfig, SupportedNetworks } from '@/u
 import { formatVaultAdapterType } from '@/utils/vaults';
 
 type VaultAdapterPositionDetailProps = {
-  adapterAddress?: Address;
+  adapterAddress: Address;
   adapterType?: string;
   assetAddress?: Address;
   chainId: SupportedNetworks;
@@ -60,44 +70,6 @@ type VaultAdaptersPositionDetailProps = Omit<VaultAdapterPositionDetailProps, 'a
   adapters: VaultMarketAdapter[];
 };
 
-function VaultStatusPanel({ message }: { message: string }) {
-  return <div className="rounded border border-border bg-surface px-6 py-10 text-center text-sm text-secondary shadow-sm">{message}</div>;
-}
-
-function VaultPositionLoadingState() {
-  const marketPlaceholders = ['market-1', 'market-2', 'market-3'];
-
-  return (
-    <div className="space-y-4">
-      <div className="flex justify-end">
-        <div className="h-8 w-[110px] animate-pulse rounded bg-hovered" />
-      </div>
-      <div className="rounded border border-border bg-surface p-4 shadow-sm">
-        <div className="mb-4 h-4 w-36 animate-pulse rounded bg-hovered" />
-        <div className="h-52 animate-pulse rounded bg-hovered/70" />
-      </div>
-      <div className="rounded border border-border bg-surface shadow-sm">
-        <div className="border-b border-border px-4 py-3">
-          <div className="h-4 w-40 animate-pulse rounded bg-hovered" />
-        </div>
-        <div className="divide-y divide-border">
-          {marketPlaceholders.map((key) => (
-            <div
-              key={key}
-              className="flex items-center gap-4 px-4 py-3"
-            >
-              <div className="h-8 w-48 animate-pulse rounded bg-hovered" />
-              <div className="ml-auto h-4 w-16 animate-pulse rounded bg-hovered" />
-              <div className="h-4 w-20 animate-pulse rounded bg-hovered" />
-              <div className="h-7 w-20 animate-pulse rounded bg-hovered" />
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function VaultAdapterPositionDetail({
   adapterAddress,
   adapterType,
@@ -110,11 +82,20 @@ function VaultAdapterPositionDetail({
   vaultAddress,
 }: VaultAdapterPositionDetailProps) {
   const hasAdapterPositionTarget = Boolean(adapterAddress && assetAddress);
-  const { marketAllocations, loading: marketHintsLoading } = useVaultAllocations({
+  const { marketAllocations: allAllocations, loading: marketHintsLoading } = useVaultAllocations({
     vaultAddress,
     chainId,
     enabled: hasAdapterPositionTarget,
   });
+  const { data } = useVaultV2Data({ vaultAddress, chainId });
+  const marketAllocations = useMemo(() => {
+    const ids = new Set(
+      data?.capsData?.marketCaps
+        .filter((cap) => parseCapIdParams(cap.idParams).adapterAddress?.toLowerCase() === adapterAddress?.toLowerCase())
+        .map((cap) => cap.capId),
+    );
+    return allAllocations.filter((allocation) => ids.has(allocation.capId));
+  }, [data, adapterAddress, allAllocations]);
   const marketHints = useMemo(
     () =>
       marketAllocations.map((allocation) => ({
@@ -131,6 +112,7 @@ function VaultAdapterPositionDetail({
   const { positions, isPositionsLoading, isEarningsLoading, actualBlockData, snapshotsByChain, loadingStates } =
     useUserPositionsSummaryData(adapterAddress, period, positionChainIds, {
       enabled: hasAdapterPositionTarget && marketHints.length > 0,
+      allowIndexedBalances: true,
       marketHints,
       showEmpty: true,
     });
@@ -147,10 +129,6 @@ function VaultAdapterPositionDetail({
     );
   }, [assetAddress, chainId, groupedPositions]);
 
-  if (!adapterAddress && !isResolvingAdapter) {
-    return <VaultStatusPanel message="No connected vault adapter found for this vault." />;
-  }
-
   const isLoading = isResolvingAdapter || marketHintsLoading || isPositionsLoading;
 
   if (!isLoading && !currentPosition) {
@@ -159,7 +137,7 @@ function VaultAdapterPositionDetail({
 
   return (
     <>
-      {isLoading && !currentPosition && <VaultPositionLoadingState />}
+      {isLoading && !currentPosition && <PositionSkeleton label="Loading Blue history…" />}
 
       {currentPosition && adapterAddress && (
         <div className="space-y-3">
@@ -189,15 +167,6 @@ function VaultAdapterPositionDetail({
 }
 
 function VaultAdaptersPositionDetail({ adapters, ...props }: VaultAdaptersPositionDetailProps) {
-  if (adapters.length === 0) {
-    return (
-      <VaultAdapterPositionDetail
-        {...props}
-        adapterAddress={undefined}
-      />
-    );
-  }
-
   return (
     <div className="space-y-6">
       {adapters.map((adapter) => (
@@ -259,61 +228,117 @@ export default function VaultContent() {
   }, [chainId]);
 
   const vaultDataQuery = useVaultV2Data({ vaultAddress: vaultAddressValue, chainId });
-  const {
-    data: vaultRewardsData,
-    refetch: refetchVaultRewards,
-    isRefetching: isRefetchingVaultRewards,
-  } = useVaultV2RewardsQuery({ vaultAddress: vaultAddressValue, chainId });
+  const queryClient = useQueryClient();
+  const { allocations, state } = useVaultOverview({ vaultAddress: vaultAddressValue, chainId });
+  const apiSupported = supportsMorphoApi(chainId);
+  const currentApy = useQuery({
+    queryKey: ['vault-current-apy', chainId, vaultAddressValue.toLowerCase()],
+    queryFn: ({ signal }) => fetchCurrentVaultApy(chainId, vaultAddressValue, signal),
+    enabled: apiSupported,
+    staleTime: 5 * 60_000,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  // Trusted By has already loaded this directory. Reuse its name during navigation
+  // without fetching the directory or using the listing for transaction checks.
+  const { data: directory } = useListedVaultsV2Query(false);
+  const listing = useMemo(
+    () => directory?.find((entry) => entry.chain_id === chainId && entry.vault_address.toLowerCase() === vaultAddressValue.toLowerCase()),
+    [directory, chainId, vaultAddressValue],
+  );
+  const vaultData = vaultDataQuery.data;
+  const token = vaultData?.assetAddress ? findToken(vaultData.assetAddress, chainId) : undefined;
+  const [section, setSection] = useState('positions');
+  const { metadata, pending } = useVaultGovernanceData(
+    chainId,
+    vaultAddressValue,
+    section === 'governance' || (allocations.isSuccess && !state.isLoading && !currentApy.isLoading),
+  );
+  const assetAddress = vaultData?.assetAddress as Address | undefined;
+  const { asset, loading: vaultDataLoading } = resolveVaultDisplayAsset({
+    assetAddress,
+    token,
+    morphoAsset: metadata.data?.asset,
+    pending: vaultDataQuery.isLoading || metadata.isLoading,
+  });
+  const adapters = allocations.data?.adapters;
+  const { data: vaultRewardsData, refetch: refetchVaultRewards } = useVaultV2RewardsQuery({ vaultAddress: vaultAddressValue, chainId });
+  // A public view needs no connected-account reads. Preserve the direct
+  // contract path for wallets and when the indexed state is missing.
+  const readContract = Boolean(connectedAddress || !apiSupported || state.isError);
   const vaultContract = useVaultV2({
-    vaultAddress: vaultAddressValue,
+    vaultAddress: readContract ? vaultAddressValue : undefined,
     chainId,
     connectedAddress,
     onTransactionSuccess: vaultDataQuery.refetch,
   });
-  const adapterQuery = useMorphoMarketAdapters({ vaultAddress: vaultAddressValue, chainId });
+  // Keep the estimate separate from useVaultV2 and the withdrawal dialog.
+  const indexedBalance = useQuery({
+    queryKey: ['vault-indexed-balance', chainId, vaultAddressValue.toLowerCase(), connectedAddress?.toLowerCase()],
+    enabled: Boolean(apiSupported && connectedAddress && vaultContract.userPositionError && vaultContract.userAssets == null),
+    queryFn: async ({ signal }) => {
+      if (!connectedAddress) return null;
+      const rows = await fetchUserVaultV2PositionReferences(connectedAddress, signal);
+      return rows.find((row) => row.chainId === chainId && row.address === vaultAddressValue.toLowerCase())?.assets ?? null;
+    },
+    retry: false,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+  });
+  const estimatedBalance = vaultContract.userPositionError && vaultContract.userAssets == null ? indexedBalance.data : null;
+  const adapterQuery = useMorphoMarketAdapters({ vaultAddress: section === 'performance' ? vaultAddressValue : undefined, chainId });
+  // AutoVault setup assumes Blue factory adapters. A live Midnight vault
+  // must not be sent through that setup just because it has no Blue caps.
+  const blueSetup =
+    !apiSupported || (adapters ? adapters.every((a) => adapterKind(a) === 'Blue') : allocations.isError && !vaultData?.adapters?.length);
   const { vaultAPY, isVaultInitialized, needsInitialization } = useVaultPage({
     vaultAddress: vaultAddressValue,
     chainId,
     connectedAddress,
+    enabled: !apiSupported || (vaultContract.isOwner && blueSetup),
+    includeAllocationApy: !apiSupported,
   });
-  const { refetch: refetchVaultQueries, isRefetching: isRefetchingVaultQueries } = useVaultQueryRefresh({
+  const { refetch: refetchVaultQueries } = useVaultQueryRefresh({
     vaultAddress: vaultAddressValue,
     chainId,
   });
 
-  const handleRefreshVault = useCallback(() => {
-    void vaultContract.refetch();
+  const refreshAfterTransaction = useCallback(() => {
+    if (readContract) void vaultContract.refetch();
     void refetchVaultRewards();
     void refetchVaultQueries({ includeRetries: true });
-  }, [refetchVaultQueries, refetchVaultRewards, vaultContract]);
+    void queryClient.invalidateQueries({ queryKey: ['vault-overview', chainId, vaultAddressValue.toLowerCase()] });
+    void queryClient.invalidateQueries({ queryKey: ['vault-cap-markets', vaultAddressValue.toLowerCase(), chainId] });
+    void queryClient.invalidateQueries({ queryKey: ['vault-current-apy', chainId, vaultAddressValue.toLowerCase()] });
+    void queryClient.invalidateQueries({ queryKey: ['vault-history', vaultAddressValue.toLowerCase(), chainId] });
+  }, [refetchVaultQueries, refetchVaultRewards, vaultContract, queryClient, chainId, vaultAddressValue, readContract]);
 
-  const vaultData = vaultDataQuery.data;
-  const hasError = vaultDataQuery.isError;
-  const vaultDataLoading = vaultDataQuery.isLoading;
-  const title = vaultData?.displayName || `Vault ${getSlicedAddress(vaultAddressValue)}`;
-  const symbolToDisplay = vaultData?.displaySymbol;
-  const tokenDecimals = vaultData?.tokenDecimals;
-  const tokenSymbol = vaultData?.tokenSymbol;
-  const assetAddress = vaultData?.assetAddress as Address | undefined;
-  const positionAdapters = adapterQuery.configuredAdapters.length > 0 ? adapterQuery.configuredAdapters : adapterQuery.adapters;
-  const adapterAddress = positionAdapters[0]?.adapter ?? adapterQuery.primaryAdapter;
+  const title = vaultData?.displayName || metadata.data?.name || listing?.name?.trim() || `Vault ${getSlicedAddress(vaultAddressValue)}`;
+  const symbolToDisplay = vaultData?.displaySymbol || metadata.data?.symbol || listing?.symbol;
+  const tokenDecimals = asset?.decimals;
+  const tokenSymbol = asset?.symbol;
+  const totalAssets = vaultContract.verifiedTotalAssets ?? state.data?.totalAssets;
+  // The transaction path retains the connected vault's own verified asset and permissions.
+  const canDeposit = Boolean(assetAddress && token && !vaultDataQuery.isError && !vaultContract.isLoading);
+  const positionAdapters = useMemo(() => {
+    const blue = adapterQuery.adapters.filter((a) => {
+      const record = adapters?.find((r) => r.address === a.adapter.toLowerCase());
+      return record ? adapterKind(record) === 'Blue' : isRecognizedMorphoMarketAdapterType(a.adapterType) || a.marketCapCount > 0;
+    });
+    const configured = blue.filter((a) => a.marketCapCount > 0 || a.hasPositiveAdapterCap);
+    return configured.length ? configured : blue;
+  }, [adapterQuery.adapters, adapters]);
   const morphoVaultHref = useMemo(() => {
     if (!supportsMorphoAppLinks(chainId)) return undefined;
     return getVaultURL(vaultAddressValue, chainId);
   }, [chainId, vaultAddressValue]);
 
   const { open: openSettings } = useVaultSettingsModalStore();
-  const { open: openInitialization } = useVaultInitializationModalStore();
+  const { isOpen: initializationOpen, open: openInitialization } = useVaultInitializationModalStore();
 
   const hasNoAllocators = Boolean(vaultData?.capsData) && (vaultData?.allocators ?? []).length === 0;
   const capsUninitialized = vaultData?.capsData?.needSetupCaps === true;
-
-  const isRefetching =
-    vaultDataQuery.isRefetching ||
-    vaultContract.isRefetching ||
-    adapterQuery.isRefetching ||
-    isRefetchingVaultQueries ||
-    isRefetchingVaultRewards;
 
   const vaultRewardRows = useMemo(
     () =>
@@ -328,7 +353,8 @@ export default function VaultContent() {
   );
 
   const vaultRewardRate = useMemo(() => vaultRewardRows.reduce((sum, reward) => sum + reward.rate, 0), [vaultRewardRows]);
-  const baseVaultApy = vaultRewardsData?.apy ?? vaultAPY;
+  // A Blue-weighted estimate cannot price a mixed or unknown portfolio.
+  const baseVaultApy = vaultRewardsData?.apy ?? currentApy.data ?? (apiSupported ? null : vaultAPY);
   const baseVaultRate = useMemo(() => {
     if (baseVaultApy === null || baseVaultApy === undefined) return null;
     return toDisplayRateFromApy(baseVaultApy, isAprDisplay);
@@ -343,7 +369,7 @@ export default function VaultContent() {
   }, [baseVaultRate, showFullRewardAPY, vaultRewardRate, vaultRewardRows.length]);
 
   const apyLabel = useMemo(() => {
-    if (displayedVaultRate === null || displayedVaultRate === undefined) return '0%';
+    if (displayedVaultRate === null || displayedVaultRate === undefined) return '-';
     return `${(displayedVaultRate * 100).toFixed(2)}%`;
   }, [displayedVaultRate]);
 
@@ -352,46 +378,12 @@ export default function VaultContent() {
     return formatRateAsPercentage(baseVaultRate);
   }, [baseVaultRate]);
 
-  const totalAssetsLabel = useMemo(() => {
-    if (vaultContract.totalAssets === undefined || tokenDecimals === undefined) return '-';
-
-    try {
-      const numericAssets = formatBalance(vaultContract.totalAssets, tokenDecimals);
-      const formattedAssets = new Intl.NumberFormat('en-US', {
-        maximumFractionDigits: 2,
-      }).format(numericAssets);
-
-      return `${formattedAssets}${tokenSymbol ? ` ${tokenSymbol}` : ''}`.trim();
-    } catch (_error) {
-      return '-';
-    }
-  }, [tokenDecimals, tokenSymbol, vaultContract.totalAssets]);
-
-  const userShareBalanceLabel = useMemo(() => {
-    if (vaultContract.userAssets === undefined || tokenDecimals === undefined || vaultContract.userAssets === 0n) return undefined;
-    try {
-      const formattedAssets = formatCompactTokenAmount(vaultContract.userAssets, tokenDecimals);
-      return `${formattedAssets}${tokenSymbol ? ` ${tokenSymbol}` : ''}`.trim();
-    } catch (_error) {
-      return undefined;
-    }
-  }, [tokenDecimals, tokenSymbol, vaultContract.userAssets]);
-
-  const collateralAddresses = useMemo(() => {
-    return (vaultData?.capsData?.collateralCaps ?? [])
-      .map((cap) => {
-        const collateralToken = parseCapIdParams(cap.idParams).collateralToken;
-        if (!collateralToken) return null;
-        const token = findToken(collateralToken, chainId);
-        return {
-          address: collateralToken,
-          symbol: token?.symbol ?? 'Unknown',
-          amount: 1,
-        };
-      })
-      .filter((collateral): collateral is { address: Address; symbol: string; amount: number } => !!collateral);
-  }, [vaultData?.capsData?.collateralCaps, findToken, chainId]);
-
+  const rateDetail = [
+    baseRateLabel && `Base ${rateLabel} ${baseRateLabel}${currentApy.data != null ? ' over the last 6 hours' : ''}`,
+    ...vaultRewardRows.map((r) => `${r.assetSymbol} rewards +${formatRateAsPercentage(r.rate)}`),
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const handleDeposit = useCallback(() => {
     if (!assetAddress || !tokenSymbol || tokenDecimals === undefined) return;
 
@@ -402,9 +394,9 @@ export default function VaultContent() {
       assetSymbol: tokenSymbol,
       assetDecimals: tokenDecimals,
       chainId,
-      onSuccess: handleRefreshVault,
+      onSuccess: refreshAfterTransaction,
     });
-  }, [assetAddress, tokenSymbol, tokenDecimals, vaultAddressValue, title, chainId, openModal, handleRefreshVault]);
+  }, [assetAddress, tokenSymbol, tokenDecimals, vaultAddressValue, title, chainId, openModal, refreshAfterTransaction]);
 
   const handleWithdraw = useCallback(() => {
     if (!assetAddress || !tokenSymbol || tokenDecimals === undefined) return;
@@ -416,69 +408,41 @@ export default function VaultContent() {
       assetSymbol: tokenSymbol,
       assetDecimals: tokenDecimals,
       chainId,
-      onSuccess: handleRefreshVault,
+      onSuccess: refreshAfterTransaction,
     });
-  }, [assetAddress, tokenSymbol, tokenDecimals, vaultAddressValue, title, chainId, openModal, handleRefreshVault]);
-
-  if (hasError) {
-    return (
-      <div className="flex w-full flex-col font-zen">
-        <Header />
-        <div className="container h-full px-[4%] py-12">
-          <div className="mb-6">
-            <Breadcrumbs items={[{ label: 'Vault' }, { label: `Vault ${getSlicedAddress(vaultAddressValue)}`, isCurrent: true }]} />
-          </div>
-          <div className="mx-auto max-w-md rounded bg-surface p-8 text-center shadow-sm">
-            <h2 className="mb-4 text-xl">Vault data unavailable</h2>
-            <p className="mb-6 text-secondary">We could not load this vault right now. Please retry in a few minutes.</p>
-            <Link href="/autovault">
-              <Button variant="primary">Back to Autovaults</Button>
-            </Link>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  }, [assetAddress, tokenSymbol, tokenDecimals, vaultAddressValue, title, chainId, openModal, refreshAfterTransaction]);
 
   return (
     <div className="flex w-full flex-col font-zen">
       <Header />
-      <div className="mx-auto container flex-1 rounded pb-12">
-        <div className="space-y-8">
-          <div className="mt-6">
-            <Breadcrumbs items={[{ label: 'Vault' }, { label: title, isCurrent: true }]} />
-          </div>
-
-          <VaultHeader
+      <div className="container mx-auto min-w-0 flex-1 pb-12 pt-2 sm:pt-4">
+        <div className="space-y-5">
+          <VaultSummary
             vaultAddress={vaultAddressValue}
             chainId={chainId}
             title={title}
-            symbol={symbolToDisplay ?? ''}
-            assetAddress={assetAddress}
-            assetSymbol={tokenSymbol}
-            totalAssetsLabel={totalAssetsLabel}
-            apyLabel={apyLabel}
-            baseRateLabel={baseRateLabel}
+            symbol={symbolToDisplay ?? undefined}
+            asset={asset}
+            totalAssets={totalAssets}
+            available={state.data?.withdrawableAssets}
+            idle={state.data?.idleAssets}
+            fees={metadata.data}
+            feesLoading={metadata.isLoading}
             rateLabel={rateLabel}
-            rewards={vaultRewardRows}
-            showRewardSparkle={showFullRewardAPY && vaultRewardRows.length > 0}
-            userShareBalance={userShareBalanceLabel}
-            isUserPositionLoading={vaultContract.isUserPositionLoading}
-            hasUserPositionError={Boolean(vaultContract.userPositionError)}
-            allocators={vaultData?.allocators}
-            sentinels={vaultData?.sentinels}
-            owner={vaultData?.owner}
-            collaterals={collateralAddresses}
-            curator={vaultData?.curator}
-            adapter={adapterAddress}
-            adapters={adapterQuery.adapters}
-            capsAdapters={positionAdapters}
+            rate={apyLabel}
+            rateDetail={rateDetail}
+            rewards={showFullRewardAPY && vaultRewardRows.length > 0}
+            balance={vaultContract.userAssets ?? estimatedBalance ?? undefined}
+            isIndexed={estimatedBalance != null}
+            connected={Boolean(connectedAddress)}
+            balanceLoading={vaultContract.isUserPositionLoading || indexedBalance.isLoading}
+            balanceError={Boolean(vaultContract.userPositionError)}
+            stateLoading={vaultDataLoading || state.isLoading}
+            rateLoading={currentApy.isLoading}
+            canDeposit={canDeposit}
             onDeposit={handleDeposit}
             onWithdraw={handleWithdraw}
-            onRefresh={handleRefreshVault}
             onSettings={() => openSettings('general')}
-            isRefetching={isRefetching}
-            isLoading={vaultDataLoading || vaultContract.isLoading}
             morphoHref={morphoVaultHref}
           />
 
@@ -537,37 +501,117 @@ export default function VaultContent() {
             </div>
           )}
 
-          <div className="space-y-4">
-            <VaultAnalyticsPeriodControl
-              value={analyticsPeriod}
-              onChange={handleAnalyticsPeriodChange}
-            />
+          <Tabs
+            key={`${chainId}-${vaultAddressValue}`}
+            value={section}
+            onValueChange={setSection}
+            activationMode="manual"
+          >
+            <TabsList
+              aria-label="Vault sections"
+              className="justify-between gap-1 sm:justify-start sm:gap-8"
+            >
+              {['Positions', 'Activity', 'Performance', 'Governance'].map((label) => (
+                <TabsTrigger
+                  key={label}
+                  className="mr-0 first:mr-0 text-xs min-[360px]:text-sm font-medium data-[state=inactive]:text-secondary data-[state=active]:after:bg-primary focus-visible:outline-2 sm:text-base"
+                  value={label.toLowerCase()}
+                >
+                  {label}
+                  {label === 'Governance' && section !== 'governance' && pending.data?.length ? (
+                    <span
+                      className="ml-2 size-1.5 rounded-full bg-primary"
+                      title={`${pending.data.length} pending actions`}
+                    >
+                      <span className="sr-only">{pending.data.length} pending actions</span>
+                    </span>
+                  ) : null}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+            <TabsContent
+              value="positions"
+              className="mt-4"
+            >
+              <VaultPositions
+                chainId={chainId}
+                vaultAddress={vaultAddressValue}
+                adapters={adapters}
+                asset={asset}
+                totalAssets={totalAssets}
+                idle={state.data?.idleAssets}
+                loading={allocations.isLoading || vaultDataLoading}
+              />
+            </TabsContent>
+            <TabsContent
+              value="activity"
+              className="mt-4"
+            >
+              {asset ? (
+                <VaultActivity
+                  chainId={chainId}
+                  vault={vaultAddressValue}
+                  asset={asset}
+                  adapters={adapters}
+                />
+              ) : vaultDataLoading ? (
+                <PositionSkeleton label="Loading vault activity…" />
+              ) : (
+                <span className="text-secondary">–</span>
+              )}
+            </TabsContent>
+            <TabsContent
+              value="governance"
+              className="mt-4 space-y-4"
+            >
+              <VaultGovernance
+                chainId={chainId}
+                configuration={metadata.data}
+                pending={pending.data}
+                loading={pending.isLoading}
+                loadingTimelocks={metadata.isLoading}
+                data={vaultData}
+                adapters={adapters}
+                asset={asset}
+              />
+            </TabsContent>
+            <TabsContent
+              value="performance"
+              className="mt-4 space-y-4"
+            >
+              <VaultAnalyticsPeriodControl
+                value={analyticsPeriod}
+                onChange={handleAnalyticsPeriodChange}
+              />
 
-            <VaultHistoryCharts
-              vaultAddress={vaultAddressValue}
-              chainId={chainId}
-              assetDecimals={tokenDecimals}
-              assetSymbol={tokenSymbol}
-            />
+              <VaultHistoryCharts
+                vaultAddress={vaultAddressValue}
+                chainId={chainId}
+                assetDecimals={tokenDecimals}
+                assetSymbol={tokenSymbol}
+              />
 
-            <VaultAdaptersPositionDetail
-              adapters={positionAdapters}
-              assetAddress={assetAddress}
-              chainId={chainId}
-              vaultAddress={vaultAddressValue}
-              isResolvingAdapter={vaultDataLoading || adapterQuery.isLoading || adapterQuery.isFetching || !vaultData}
-              period={analyticsPeriod}
-              totalAssets={vaultContract.totalAssets}
-            />
+              {positionAdapters.length > 0 && (
+                <VaultAdaptersPositionDetail
+                  adapters={positionAdapters}
+                  assetAddress={assetAddress}
+                  chainId={chainId}
+                  vaultAddress={vaultAddressValue}
+                  isResolvingAdapter={vaultDataLoading || adapterQuery.isLoading || adapterQuery.isFetching || !vaultData}
+                  period={analyticsPeriod}
+                  totalAssets={totalAssets}
+                />
+              )}
 
-            <VaultHistoryCharts
-              vaultAddress={vaultAddressValue}
-              chainId={chainId}
-              assetDecimals={tokenDecimals}
-              assetSymbol={tokenSymbol}
-              mode="share-price"
-            />
-          </div>
+              <VaultHistoryCharts
+                vaultAddress={vaultAddressValue}
+                chainId={chainId}
+                assetDecimals={tokenDecimals}
+                assetSymbol={tokenSymbol}
+                mode="share-price"
+              />
+            </TabsContent>
+          </Tabs>
 
           <VaultSettingsModal
             vaultAddress={vaultAddressValue}
@@ -576,7 +620,7 @@ export default function VaultContent() {
         </div>
       </div>
 
-      {networkConfig?.vaultConfig?.marketAdapterFactory && <VaultInitializationModal />}
+      {initializationOpen && networkConfig?.vaultConfig?.marketAdapterFactory && <VaultInitializationModal />}
     </div>
   );
 }

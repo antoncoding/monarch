@@ -47,18 +47,32 @@ async function fetchAndProcessVaults({
     return [];
   }
 
+  // The holder list already contains assets. Use it only for the specific
+  // balances that failed, never for the owner-only management query.
+  const indexed = new Map(positions?.map((p) => [getVaultReadKey(p.address, p.chainId), p.assets]));
+  const unavailable = new Map<string, unknown>();
   const shareBalances = includeBalances
     ? await fetchUserVaultShares(
         validVaults.map((vault) => ({ address: vault.address as Address, networkId: vault.networkId })),
         userAddress,
         customRpcUrls,
         signal,
+        includePositions ? (key, error) => unavailable.set(key, error) : undefined,
       )
     : new Map<string, bigint>();
+  for (const key of unavailable.keys()) {
+    const assets = indexed.get(key);
+    if (assets !== undefined) shareBalances.set(key, assets);
+  }
   const visibleVaults = includePositions
-    ? validVaults.filter((vault) => (shareBalances.get(getVaultReadKey(vault.address, vault.networkId)) ?? 0n) > 0n)
+    ? validVaults.filter((vault) => shareBalances.get(getVaultReadKey(vault.address, vault.networkId)) !== 0n)
     : validVaults;
-  const vaultReads = visibleVaults.map((vault) => ({ address: vault.address as Address, networkId: vault.networkId }));
+  if (includePositions && visibleVaults.length && visibleVaults.every((v) => !shareBalances.has(getVaultReadKey(v.address, v.networkId)))) {
+    throw unavailable.values().next().value ?? new Error('Vault balances unavailable');
+  }
+  const vaultReads = visibleVaults
+    .filter((v) => !unavailable.has(getVaultReadKey(v.address, v.networkId)))
+    .map((vault) => ({ address: vault.address as Address, networkId: vault.networkId }));
 
   // Do not fetch historical share prices for positions the user has exited.
   const [yieldSnapshotsByVault, totalAssetsByVault] = await Promise.all([
@@ -77,6 +91,7 @@ async function fetchAndProcessVaults({
       adapter: vault.adapters[0] as Address | undefined,
       avgApy: yieldSnapshotsByVault.get(vaultKey)?.vaultApy ?? undefined,
       balance: shareBalances.get(vaultKey),
+      isIndexed: unavailable.has(vaultKey) && shareBalances.has(vaultKey),
       totalAssets: totalAssetsByVault.get(vaultKey),
     };
   });
@@ -115,14 +130,14 @@ export const useUserVaultsV2Query = (options: UseUserVaultsV2Options = {}) => {
   const userAddress = (options.userAddress ?? connectedAddress)?.toLowerCase() as Address;
   const enabled = options.enabled ?? true;
 
-  return useQuery<UserVaultV2[], Error>({
+  const query = useQuery<UserVaultV2[], Error>({
     queryKey: ['user-vaults-v2', userAddress, { includePositions, includeApy, includeBalances, includeTotalAssets }, customRpcUrls],
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ signal, client, queryKey }) => {
       if (!userAddress) {
         return [];
       }
 
-      return fetchAndProcessVaults({
+      const rows = await fetchAndProcessVaults({
         includeApy,
         includeBalances,
         includeTotalAssets,
@@ -131,10 +146,23 @@ export const useUserVaultsV2Query = (options: UseUserVaultsV2Options = {}) => {
         signal,
         customRpcUrls,
       });
+      const prior = client.getQueryData<UserVaultV2[]>(queryKey);
+      if (includePositions && rows.some((v) => v.balance === undefined) && prior?.every((v) => v.balance !== undefined)) {
+        throw new Error('Some vault balances are unavailable');
+      }
+      return rows;
     },
     enabled: enabled && Boolean(userAddress),
     staleTime: 60_000, // 60 seconds - complex multi-step fetch
     ...paginatedQueryOptions,
     refetchOnWindowFocus: canRefreshPages,
   });
+  if (includePositions && query.data?.some((v) => v.balance === undefined)) {
+    return {
+      ...query,
+      data: query.data.filter((v) => v.balance !== undefined),
+      error: query.error ?? new Error('Some vault balances are unavailable'),
+    };
+  }
+  return query;
 };

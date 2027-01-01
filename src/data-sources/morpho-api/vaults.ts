@@ -304,7 +304,18 @@ export async function fetchListedVaultsV2(signal?: AbortSignal): Promise<ListedV
   return rows.map((row) => listedVaultV2Schema.parse(row)).filter((row) => supportsMorphoApiChainId(row.chain_id));
 }
 
-export type VaultV2PositionReference = { address: string; chainId: number };
+export type VaultV2PositionReference = { address: string; chainId: number; assets?: bigint };
+
+const indexedVaultBalance = z.object({
+  shares: z
+    .string()
+    .regex(/^\d{1,78}$/)
+    .transform(BigInt),
+  assets: z
+    .string()
+    .regex(/^\d{1,78}$/)
+    .transform(BigInt),
+});
 
 const vaultPositionReferenceSchema = z.object({
   vault_address: z.string().regex(/^0x[0-9a-fA-F]{40}$/),
@@ -334,7 +345,13 @@ export const fetchUserVaultV2PositionReferences = async (
     if (!parsed.success || !supportsMorphoApiChainId(parsed.data.chain_id)) continue;
     const { vault_address, chain_id } = parsed.data;
     const address = vault_address.toLowerCase();
-    positions.set(`${chain_id}:${address}`, { address, chainId: chain_id });
+    const balance = indexedVaultBalance.safeParse(item);
+    // Keep the candidate for RPC even if the optional amounts are malformed.
+    const position: VaultV2PositionReference = { address, chainId: chain_id };
+    if (balance.success && (balance.data.shares > 0n || balance.data.assets === 0n)) {
+      position.assets = balance.data.assets;
+    }
+    positions.set(`${chain_id}:${address}`, position);
   }
   if (items.length && !positions.size) throw new Error('Morpho vault positions unavailable');
   return Array.from(positions.values());

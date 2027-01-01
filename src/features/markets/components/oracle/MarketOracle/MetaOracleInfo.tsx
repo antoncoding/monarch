@@ -10,6 +10,7 @@ import { VaultEntry } from './VaultEntry';
 type MetaOracleInfoProps = {
   oracleAddress: string;
   chainId: number;
+  metadataOnly?: boolean;
   variant?: 'summary' | 'detail';
 };
 
@@ -19,12 +20,14 @@ function OracleFeedSection({
   label,
   feedSnapshotsByAddress,
   isSnapshotPending,
+  metadataOnly,
 }: {
   oracleData: OracleOutputData | null;
   chainId: number;
   label: string;
   feedSnapshotsByAddress: FeedSnapshotByAddress;
   isSnapshotPending: boolean;
+  metadataOnly?: boolean;
 }) {
   if (!oracleData) return null;
 
@@ -55,6 +58,7 @@ function OracleFeedSection({
                 if (!enrichedFeed) return null;
                 return (
                   <FeedEntry
+                    metadataOnly={metadataOnly}
                     key={enrichedFeed.address}
                     feed={enrichedFeed}
                     chainId={chainId}
@@ -71,9 +75,9 @@ function OracleFeedSection({
   );
 }
 
-export function MetaOracleInfo({ oracleAddress, chainId, variant = 'summary' }: MetaOracleInfoProps) {
+export function MetaOracleInfo({ oracleAddress, chainId, variant = 'summary', metadataOnly = false }: MetaOracleInfoProps) {
   const { data: oracleMetadataMap } = useOracleMetadata(chainId);
-  const { data: feedSnapshotsByAddress, isLoading: isSnapshotPending } = useFeedLastUpdatedByChain(chainId);
+  const { data: feedSnapshotsByAddress, isLoading: isSnapshotPending } = useFeedLastUpdatedByChain(metadataOnly ? undefined : chainId);
 
   const metaData = getMetaOracleDataFromMetadata(oracleMetadataMap, oracleAddress, chainId);
   if (!metaData) return null;
@@ -99,6 +103,7 @@ export function MetaOracleInfo({ oracleAddress, chainId, variant = 'summary' }: 
             )}
           </div>
           <OracleFeedSection
+            metadataOnly={metadataOnly}
             oracleData={metaData.oracleSources.primary}
             chainId={chainId}
             label="primary"
@@ -122,6 +127,7 @@ export function MetaOracleInfo({ oracleAddress, chainId, variant = 'summary' }: 
             )}
           </div>
           <OracleFeedSection
+            metadataOnly={metadataOnly}
             oracleData={metaData.oracleSources.backup}
             chainId={chainId}
             label="backup"
@@ -155,6 +161,7 @@ export function MetaOracleInfo({ oracleAddress, chainId, variant = 'summary' }: 
 
   return (
     <OracleFeedSection
+      metadataOnly={metadataOnly}
       oracleData={currentOracleData}
       chainId={chainId}
       label="current"

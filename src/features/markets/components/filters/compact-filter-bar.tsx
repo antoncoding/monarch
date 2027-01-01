@@ -2,7 +2,8 @@
 
 import { startTransition, useEffect, useMemo, useState, type ReactNode } from 'react';
 import Image from 'next/image';
-import { ChevronDownIcon, Cross2Icon, MagnifyingGlassIcon, MixerHorizontalIcon, StarFilledIcon, StarIcon } from '@radix-ui/react-icons';
+import { ChevronDownIcon, Cross2Icon, MixerHorizontalIcon, StarFilledIcon, StarIcon } from '@radix-ui/react-icons';
+import { SearchField } from '@/components/ui/search-field';
 import { Button } from '@/components/ui/button';
 import { ModalHeader } from '@/components/common/Modal';
 import { Popover, PopoverContent, PopoverPortal, PopoverTrigger } from '@/components/ui/popover';
@@ -280,19 +281,15 @@ export function CompactFilterBar({ assetCandidates, tokens, includeUnknown, load
           )}
         </h1>
         <div className="flex flex-wrap items-center gap-2">
-          <label className="flex h-9 w-[clamp(180px,21vw,290px)] items-center gap-2 rounded-md border border-border bg-surface px-3 focus-within:border-ring">
-            <MagnifyingGlassIcon className="size-4 shrink-0 text-secondary" />
-            <input
-              type="search"
-              id="market-search-input"
-              aria-label="Search markets"
-              value={filters.searchQuery}
-              onChange={(e) => filters.setSearchQuery(e.target.value)}
-              placeholder="Search markets"
-              className="min-w-0 flex-1 bg-transparent text-sm leading-5 outline-none"
-            />
-            {!filters.searchQuery && <kbd className="rounded border border-border px-1 text-xs text-secondary">/</kbd>}
-          </label>
+          <SearchField
+            className="w-[clamp(180px,21vw,290px)]"
+            id="market-search-input"
+            aria-label="Search markets"
+            value={filters.searchQuery}
+            onChange={(e) => filters.setSearchQuery(e.target.value)}
+            placeholder="Search markets"
+            trailing={!filters.searchQuery && <kbd className="rounded border border-border px-1 text-xs text-secondary">/</kbd>}
+          />
           {(hasStars || filters.starredOnly) && (
             <Button
               variant="ghost"

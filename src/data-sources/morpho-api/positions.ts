@@ -4,7 +4,7 @@ import { getMarketIdentityKey } from '@/utils/market-identity';
 import type { Market, MarketPosition } from '@/utils/types';
 import { fetchMorphoList } from './fetchers';
 
-const uint = z.string().regex(/^\d+$/);
+const uint = z.string().regex(/^\d{1,78}$/);
 const identity = z
   .object({
     market_id: z.string().regex(/^0x[0-9a-f]{64}$/i),
@@ -46,11 +46,28 @@ async function fetchBluePositions(user: string, networks: number[], marketId?: s
   return Array.from(positions.values());
 }
 
+// Keep the validated amounts from the same paginated read as discovery. A
+// malformed or missing amount is unavailable, never a confirmed exit.
+export async function fetchMorphoPortfolioPositions(user: string, networks: number[], signal?: AbortSignal) {
+  const rows = await fetchBluePositions(user, networks, undefined, signal);
+  const balances = new Map<string, Pick<MarketPosition['state'], 'supplyShares' | 'borrowShares' | 'collateral'>>();
+  const markets = rows.map((row) => {
+    const parsed = positionSchema.safeParse(row);
+    if (parsed.success) {
+      const { supply_shares, borrow_shares, collateral_assets } = parsed.data;
+      balances.set(getMarketIdentityKey(row.chain_id, row.market_id), {
+        supplyShares: supply_shares,
+        borrowShares: borrow_shares,
+        collateral: collateral_assets,
+      });
+    }
+    return { marketUniqueKey: row.market_id.toLowerCase(), chainId: row.chain_id };
+  });
+  return { markets, balances, fetchedAt: Date.now() };
+}
+
 export async function fetchMorphoUserPositionMarketsForNetworks(user: string, networks: number[], signal?: AbortSignal) {
-  return (await fetchBluePositions(user, networks, undefined, signal)).map((row) => ({
-    marketUniqueKey: row.market_id.toLowerCase(),
-    chainId: row.chain_id,
-  }));
+  return (await fetchMorphoPortfolioPositions(user, networks, signal)).markets;
 }
 
 export async function fetchMorphoUserPositionState(
