@@ -6,7 +6,7 @@
     "build": "rm -rf .next/cache && next build",
     "build:clean": "rm -rf .next && next build",
     "check": "pnpm lint:check && pnpm typecheck && pnpm test:contracts",
-    "test:contracts": "node --test scripts/test-wallet-connectors.cjs scripts/test-wallet-transactions.cjs scripts/test-query-request-fanout.cjs scripts/test-morpho-graphql-fetcher.cjs scripts/test-pendle-pt-route.cjs scripts/test-token-metadata-cache.cjs scripts/test-vault-positions.cjs scripts/test-vault-user-position.cjs && tsx --test scripts/test-block-timestamp-search.ts",
+    "test:contracts": "node --test scripts/test-wallet-connectors.cjs scripts/test-wallet-transactions.cjs scripts/test-query-request-fanout.cjs scripts/test-morpho-graphql-fetcher.cjs scripts/test-pendle-pt-route.cjs scripts/test-token-metadata-cache.cjs scripts/test-vault-positions.cjs scripts/test-vault-user-position.cjs && tsx --test scripts/test-block-timestamp-search.ts scripts/test-midnight.ts scripts/test-vault-governance.ts scripts/test-vault-cap-target.ts scripts/test-vault-timelocks.ts scripts/test-vault-changes.ts scripts/test-vault-overview.ts scripts/test-vault-exposure.ts",
     "dev": "next dev --turbo",
     "format": "biome format --write .",
     "lint": "biome check --write .",

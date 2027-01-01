@@ -1,11 +1,10 @@
-import { SharesMath } from '@morpho-org/blue-sdk';
 import { useQuery } from '@tanstack/react-query';
 import type { Address } from 'viem';
 import { usePublicClient } from 'wagmi';
 import { supportsMorphoApi } from '@/config/dataSources';
 import { fetchMonarchUserPositionStateForMarket } from '@/data-sources/monarch-api';
 import { fetchMorphoUserPositionState } from '@/data-sources/morpho-api/positions';
-import { fetchPositionSnapshot } from '@/utils/positions';
+import { fetchPositionSnapshot, positionStateFromShares } from '@/utils/positions';
 import type { MarketPosition } from '@/utils/types';
 
 type SnapshotState = NonNullable<Awaited<ReturnType<typeof fetchPositionSnapshot>>>;
@@ -17,35 +16,6 @@ const buildPositionStateFromSnapshot = (snapshot: SnapshotState): MarketPosition
   borrowShares: snapshot.borrowShares.toString(),
   collateral: snapshot.collateral,
 });
-
-const buildPositionFromLiveMarket = (
-  market: MarketPosition['market'],
-  state: Pick<MarketPosition['state'], 'supplyShares' | 'borrowShares' | 'collateral'>,
-): MarketPosition => {
-  const supplyAssets = SharesMath.toAssets(
-    BigInt(state.supplyShares),
-    BigInt(market.state.supplyAssets),
-    BigInt(market.state.supplyShares),
-    'Down',
-  ).toString();
-  const borrowAssets = SharesMath.toAssets(
-    BigInt(state.borrowShares),
-    BigInt(market.state.borrowAssets),
-    BigInt(market.state.borrowShares),
-    'Up',
-  ).toString();
-
-  return {
-    market,
-    state: {
-      supplyShares: state.supplyShares,
-      supplyAssets,
-      borrowShares: state.borrowShares,
-      borrowAssets,
-      collateral: state.collateral,
-    },
-  };
-};
 
 // Every launcher already has the market. Fetching the global registry here
 // would also start unrelated price, listing and supplying-vault requests.
@@ -76,7 +46,7 @@ const useUserPosition = (user: string | undefined, market: MarketPosition['marke
         if (!supportsMorphoApi(chainId)) throw cause;
         state = await fetchMorphoUserPositionState(user, market, signal);
       }
-      return state ? buildPositionFromLiveMarket(market, state) : null;
+      return state ? { market, state: positionStateFromShares(market, state) } : null;
     },
     enabled: Boolean(user && marketKey && chainId),
     staleTime: 30_000,

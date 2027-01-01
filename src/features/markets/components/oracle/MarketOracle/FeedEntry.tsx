@@ -33,9 +33,16 @@ type FeedEntryProps = {
   chainId: number;
   feedSnapshotsByAddress?: FeedSnapshotByAddress;
   isSnapshotPending?: boolean;
+  metadataOnly?: boolean;
 };
 
-export function FeedEntry({ feed, chainId, feedSnapshotsByAddress, isSnapshotPending = false }: FeedEntryProps): JSX.Element | null {
+export function FeedEntry({
+  feed,
+  chainId,
+  feedSnapshotsByAddress,
+  isSnapshotPending = false,
+  metadataOnly = false,
+}: FeedEntryProps): JSX.Element | null {
   const feedVendorResult = useMemo(() => {
     return detectFeedVendorFromMetadata(feed);
   }, [feed]);
@@ -74,7 +81,7 @@ export function FeedEntry({ feed, chainId, feedSnapshotsByAddress, isSnapshotPen
     contracts: directReadContracts,
     allowFailure: true,
     query: {
-      enabled: directReadContracts.length > 0 && feed?.feedType !== 'constant' && needsDirectRead,
+      enabled: !metadataOnly && directReadContracts.length > 0 && feed?.feedType !== 'constant' && needsDirectRead,
       staleTime: 60_000,
       refetchInterval: 60_000,
       refetchIntervalInBackground: false,
@@ -85,11 +92,14 @@ export function FeedEntry({ feed, chainId, feedSnapshotsByAddress, isSnapshotPen
   if (!feed) return null;
 
   const { vendor, assetPair } = feedVendorResult;
-  const { baseAsset, quoteAsset } = {
-    baseAsset: getTruncatedAssetName(assetPair.baseAsset),
-    quoteAsset: getTruncatedAssetName(assetPair.quoteAsset),
-  };
+  const { baseAsset, quoteAsset } = metadataOnly
+    ? assetPair
+    : {
+        baseAsset: getTruncatedAssetName(assetPair.baseAsset),
+        quoteAsset: getTruncatedAssetName(assetPair.quoteAsset),
+      };
 
+  const assetClass = metadataOnly ? 'max-w-[7rem] truncate text-xs font-normal' : 'max-w-[2.5rem] truncate text-xs font-normal';
   // Don't show asset pair if it's unknown
   const showAssetPair = !(assetPair.baseAsset === 'Unknown' && assetPair.quoteAsset === 'Unknown');
 
@@ -110,10 +120,12 @@ export function FeedEntry({ feed, chainId, feedSnapshotsByAddress, isSnapshotPen
   const normalizedPrice =
     snapshot?.normalizedPrice ?? (directAnswer != null && directDecimals != null ? formatOraclePrice(directAnswer, directDecimals) : null);
 
-  const freshness = getFeedFreshnessStatus(snapshot?.updatedAt ?? directTimestamp, feed.heartbeat, {
-    updateKind: snapshot?.updateKind,
-    normalizedPrice,
-  });
+  const freshness = metadataOnly
+    ? undefined
+    : getFeedFreshnessStatus(snapshot?.updatedAt ?? directTimestamp, feed.heartbeat, {
+        updateKind: snapshot?.updateKind,
+        normalizedPrice,
+      });
 
   const getTooltipContent = () => {
     if (isConstantFeed) {
@@ -220,6 +232,7 @@ export function FeedEntry({ feed, chainId, feedSnapshotsByAddress, isSnapshotPen
     >
       <Link
         href={`/feed/${chainId}/${feed.address}`}
+        prefetch={metadataOnly ? false : undefined}
         className="bg-hovered flex w-full cursor-pointer items-center justify-between rounded-sm px-2 py-1 hover:bg-opacity-80 gap-1 no-underline text-primary"
         onClick={(event) => event.stopPropagation()}
       >
@@ -229,12 +242,12 @@ export function FeedEntry({ feed, chainId, feedSnapshotsByAddress, isSnapshotPen
           </div>
         ) : showAssetPair ? (
           <div className="flex min-w-0 flex-1 items-center gap-1">
-            <span className="max-w-[2.5rem] truncate whitespace-nowrap text-xs font-normal">{baseAsset}</span>
+            <span className={assetClass}>{baseAsset}</span>
             <IoIosSwap
               className="flex-shrink-0 text-xs text-gray-500"
               size={10}
             />
-            <span className="max-w-[2.5rem] truncate whitespace-nowrap text-xs font-normal">{quoteAsset}</span>
+            <span className={assetClass}>{quoteAsset}</span>
           </div>
         ) : (
           <div className="flex min-w-0 flex-1 items-center gap-1">

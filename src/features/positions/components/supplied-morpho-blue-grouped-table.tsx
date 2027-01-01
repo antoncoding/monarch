@@ -15,6 +15,7 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@
 import { Button } from '@/components/ui/button';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { TbArrowsRightLeft } from 'react-icons/tb';
+import { IndexedBalance } from '@/components/shared/indexed-balance';
 import { TokenIcon } from '@/components/shared/token-icon';
 import { NetworkIcon } from '@/components/shared/network-icon';
 import { TooltipContent } from '@/components/shared/tooltip-content';
@@ -358,7 +359,7 @@ function SuppliedMarketPositionsTable({
         )}
         {positions.map((position) => {
           const rowAccount = position.account ?? account;
-          const isOwner = !!connectedAddress && rowAccount.toLowerCase() === connectedAddress.toLowerCase();
+          const isOwner = !position.isIndexed && !!connectedAddress && rowAccount.toLowerCase() === connectedAddress.toLowerCase();
           const chainId = position.market.morphoBlue.chain.id;
           const rowKey = `${rowAccount}-${position.market.uniqueKey}-${chainId}`;
           const hasActiveSupply = hasActiveSupplyPosition(position);
@@ -398,6 +399,7 @@ function SuppliedMarketPositionsTable({
               <TableCell data-label="Size">
                 <div className="flex items-center justify-end gap-2">
                   <span className={`font-medium ${hasActiveSupply ? '' : 'text-secondary'}`}>
+                    {position.isIndexed && <IndexedBalance />}
                     {formatReadableTokenAmount(suppliedAmount)}
                   </span>
                   <span>{position.market.loanAsset.symbol}</span>
@@ -683,7 +685,8 @@ export function SuppliedMorphoBlueGroupedTable({
               )}
               {processedPositions.map((groupedPosition) => {
                 const rowAccount = groupedPosition.account;
-                const isOwner = !!address && rowAccount.toLowerCase() === address.toLowerCase();
+                const isIndexed = groupedPosition.markets.some((p) => p.isIndexed);
+                const isOwner = !isIndexed && !!address && rowAccount.toLowerCase() === address.toLowerCase();
                 const rowKey = `${rowAccount}-${groupedPosition.loanAssetAddress}-${groupedPosition.chainId}`;
                 const isClosedSupplyGroup = groupedPosition.totalSupply === 0;
 
@@ -729,6 +732,7 @@ export function SuppliedMorphoBlueGroupedTable({
                       <TableCell data-label="Size">
                         <div className="flex items-center justify-end gap-2">
                           <span className={`font-medium ${isClosedSupplyGroup ? 'text-secondary' : ''}`}>
+                            {isIndexed && <IndexedBalance />}
                             {formatReadableTokenAmount(groupedPosition.totalSupply)}
                           </span>
                           <span>{groupedPosition.loanAsset}</span>

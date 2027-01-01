@@ -4,15 +4,26 @@ import React from 'react';
 import Image from 'next/image';
 import { IoWarningOutline, IoHelpCircleOutline, IoCheckmarkCircleOutline } from 'react-icons/io5';
 import { MonarchVerifiedIcon } from '@/components/shared/monarch-verified-icon';
+import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
+import { OracleTypeInfo } from './oracle/MarketOracle/OracleTypeInfo';
+import { getExplorerURL } from '@/utils/external';
 import { Tooltip } from '@/components/ui/tooltip';
 import { getOracleFromMetadata, getStandardOracleDataFromMetadata, useOracleMetadata } from '@/hooks/useOracleMetadata';
-import { OracleType, OracleVendorIcons, getOracleVendorInfo, type PriceFeedVendors, getOracleType } from '@/utils/oracle';
+import {
+  OracleType,
+  OracleVendorIcons,
+  getOracleVendorInfo,
+  isMonarchVerifiedFeed,
+  type PriceFeedVendors,
+  getOracleType,
+} from '@/utils/oracle';
 
 type OracleVendorBadgeProps = {
   chainId: number;
   oracleAddress?: string;
   useTooltip?: boolean;
   showText?: boolean;
+  showBreakdown?: boolean;
 };
 
 const renderVendorIcon = (vendor: PriceFeedVendors) =>
@@ -30,8 +41,8 @@ const renderVendorIcon = (vendor: PriceFeedVendors) =>
     />
   );
 
-function OracleVendorBadge({ chainId, oracleAddress, showText = false, useTooltip = true }: OracleVendorBadgeProps) {
-  const { data: oracleMetadataMap, isLoading, isError } = useOracleMetadata(chainId);
+function OracleVendorBadge({ chainId, oracleAddress, showText = false, useTooltip = true, showBreakdown = false }: OracleVendorBadgeProps) {
+  const { data: oracleMetadataMap, isLoading, isError } = useOracleMetadata(chainId, { defer: showBreakdown });
   const hasMetadata = Boolean(getOracleFromMetadata(oracleMetadataMap, oracleAddress, chainId));
   const isWaitingForOracleMetadata = isLoading && !hasMetadata;
   const showMetadataStatus = !hasMetadata && (isLoading || isError);
@@ -52,9 +63,23 @@ function OracleVendorBadge({ chainId, oracleAddress, showText = false, useToolti
 
   const vendorInfo = getOracleVendorInfo(oracleAddress, chainId, oracleMetadataMap);
   const { coreVendors, taggedVendors, hasMonarchVerified, isMonarchVerifiedOracle, hasCompletelyUnknown, hasTaggedUnknown } = vendorInfo;
+  const verifiedVendors =
+    showBreakdown && hasMonarchVerified && standardOracleData
+      ? [
+          ...new Set(
+            [
+              standardOracleData.baseFeedOne,
+              standardOracleData.baseFeedTwo,
+              standardOracleData.quoteFeedOne,
+              standardOracleData.quoteFeedTwo,
+            ].flatMap((feed) => (isMonarchVerifiedFeed(feed) && feed?.vendor ? [feed.vendor] : [])),
+          ),
+        ]
+      : [];
   const displayNames = [
     ...(hasMonarchVerified ? ['Monarch verified'] : []),
     ...coreVendors,
+    ...verifiedVendors,
     ...taggedVendors,
     ...(hasCompletelyUnknown ? ['Unknown'] : []),
   ];
@@ -110,6 +135,50 @@ function OracleVendorBadge({ chainId, oracleAddress, showText = false, useToolti
     </div>
   );
 
+  if (showBreakdown && oracleAddress) {
+    if (!hasMetadata) {
+      return (
+        <a
+          href={getExplorerURL(oracleAddress, chainId)}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`View oracle ${oracleAddress} on explorer`}
+          className="relative rounded-sm hover:bg-hovered"
+        >
+          {content}
+        </a>
+      );
+    }
+
+    const vendors = displayNames.join(', ');
+    return (
+      <Popover>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            aria-label={`View oracle details ${oracleAddress}${vendors ? ` · ${vendors}` : ''}`}
+            title={vendors || 'Oracle details'}
+            className="relative inline-flex cursor-pointer rounded-sm hover:bg-hovered data-[state=open]:bg-hovered"
+          >
+            {content}
+          </button>
+        </PopoverTrigger>
+        <PopoverContent
+          aria-label="Oracle details"
+          side="bottom"
+          collisionPadding={8}
+          className="max-h-[var(--radix-popover-content-available-height)] w-[min(25rem,calc(100vw-1rem))] overflow-y-auto p-3 text-[13px] leading-5 [&_a]:w-auto"
+        >
+          <OracleTypeInfo
+            oracleAddress={oracleAddress}
+            chainId={chainId}
+            metadataOnly
+          />
+        </PopoverContent>
+      </Popover>
+    );
+  }
+
   if (useTooltip) {
     const getTooltipContent = () => {
       if (showMetadataStatus) {
@@ -142,7 +211,7 @@ function OracleVendorBadge({ chainId, oracleAddress, showText = false, useToolti
       }
 
       const oracleLabel = isCustom ? 'Custom Oracle' : isMeta ? 'Meta Oracle' : 'Standard Oracle';
-      const allKnownVendors = [...coreVendors, ...taggedVendors];
+      const allKnownVendors = [...new Set([...coreVendors, ...verifiedVendors, ...taggedVendors])];
 
       if (showGenericFallbackIcon && !hasCompletelyUnknown) {
         return (

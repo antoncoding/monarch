@@ -7,10 +7,11 @@ import { VaultEntry } from './VaultEntry';
 
 type MarketOracleFeedInfoProps = {
   chainId: number;
+  metadataOnly?: boolean;
   oracleAddress?: string;
 };
 
-export function MarketOracleFeedInfo({ chainId, oracleAddress }: MarketOracleFeedInfoProps): JSX.Element {
+export function MarketOracleFeedInfo({ chainId, oracleAddress, metadataOnly = false }: MarketOracleFeedInfoProps): JSX.Element {
   const { data: oracleMetadataMap } = useOracleMetadata(chainId);
 
   const oracle = getOracleFromMetadata(oracleMetadataMap, oracleAddress, chainId);
@@ -24,7 +25,10 @@ export function MarketOracleFeedInfo({ chainId, oracleAddress }: MarketOracleFee
 
   const hasAnyFeed = baseFeedOne || baseFeedTwo || quoteFeedOne || quoteFeedTwo;
   const hasAnyVault = baseVault || quoteVault;
-  const { data: feedSnapshotsByAddress, isLoading: isSnapshotPending } = useFeedLastUpdatedByChain(hasAnyFeed ? chainId : undefined);
+  // Vault popovers only show the indexed routing. Skip both chain snapshots and live feed reads.
+  const { data: feedSnapshotsByAddress, isLoading: isSnapshotPending } = useFeedLastUpdatedByChain(
+    !metadataOnly && hasAnyFeed ? chainId : undefined,
+  );
 
   if (!hasAnyFeed && !hasAnyVault) {
     return (
@@ -48,6 +52,7 @@ export function MarketOracleFeedInfo({ chainId, oracleAddress }: MarketOracleFee
             )}
             {baseFeedOne && (
               <FeedEntry
+                metadataOnly={metadataOnly}
                 feed={baseFeedOne}
                 chainId={chainId}
                 feedSnapshotsByAddress={feedSnapshotsByAddress}
@@ -56,6 +61,7 @@ export function MarketOracleFeedInfo({ chainId, oracleAddress }: MarketOracleFee
             )}
             {baseFeedTwo && (
               <FeedEntry
+                metadataOnly={metadataOnly}
                 feed={baseFeedTwo}
                 chainId={chainId}
                 feedSnapshotsByAddress={feedSnapshotsByAddress}
@@ -78,6 +84,7 @@ export function MarketOracleFeedInfo({ chainId, oracleAddress }: MarketOracleFee
             )}
             {quoteFeedOne && (
               <FeedEntry
+                metadataOnly={metadataOnly}
                 feed={quoteFeedOne}
                 chainId={chainId}
                 feedSnapshotsByAddress={feedSnapshotsByAddress}
@@ -86,6 +93,7 @@ export function MarketOracleFeedInfo({ chainId, oracleAddress }: MarketOracleFee
             )}
             {quoteFeedTwo && (
               <FeedEntry
+                metadataOnly={metadataOnly}
                 feed={quoteFeedTwo}
                 chainId={chainId}
                 feedSnapshotsByAddress={feedSnapshotsByAddress}

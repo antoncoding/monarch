@@ -58,7 +58,7 @@ export const COLUMN_DESCRIPTIONS: Record<keyof ColumnVisibility, string> = {
   supplyAPY: 'Annual percentage yield for suppliers',
   borrowAPY: 'Annual percentage rate for borrowers',
   rateAtTarget: 'Interest rate at target utilization',
-  trustedBy: 'Morpho-listed vaults with allocations to this market',
+  trustedBy: 'Morpho listed vaults with allocations to this market',
   utilizationRate: 'Percentage of supplied assets currently borrowed',
   dailySupplyAPY: '24-hour average supply APY',
   dailyBorrowAPY: '24-hour average borrow APY',

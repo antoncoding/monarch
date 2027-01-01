@@ -31,6 +31,39 @@ type UseVaultAllocationsReturn = {
 
 const EMPTY_MARKET_MAP = new Map<string, Market>();
 
+/** Share Blue market metadata without reading on-chain caps on public overview pages. */
+export function useVaultMarketShells(vaultAddress: Address, chainId: SupportedNetworks, marketIds: string[], enabled = true) {
+  const { customRpcUrls } = useCustomRpcContext();
+  const rpcIdentity = useMemo(() => Object.entries(customRpcUrls).sort(([left], [right]) => Number(left) - Number(right)), [customRpcUrls]);
+
+  const marketIdsKey = useMemo(
+    () =>
+      marketIds
+        .map((marketId) => marketId.toLowerCase())
+        .sort()
+        .join(','),
+    [marketIds],
+  );
+
+  return useQuery({
+    queryKey: ['vault-cap-markets', vaultAddress.toLowerCase(), chainId, marketIdsKey, rpcIdentity],
+    queryFn: async ({ signal }) => {
+      const markets = await fetchMarketShells(
+        marketIds.map((marketUniqueKey) => ({ chainId, marketUniqueKey })),
+        customRpcUrls,
+        signal,
+      );
+      // An incomplete cap set must not replace complete allocations on refresh.
+      const unresolved = marketIds.filter((id) => !markets.has(getMarketIdentityKey(chainId, id)));
+      if (unresolved.length) throw new Error(`Failed to resolve vault cap markets: ${unresolved.join(', ')}`);
+      return markets;
+    },
+    ...paginatedQueryOptions,
+    enabled: enabled && marketIds.length > 0,
+    staleTime: 30_000,
+  });
+}
+
 /**
  * Hook that parses vault caps, filters valid ones, fetches allocations,
  * and returns typed allocation structures ready for components to consume.
@@ -48,9 +81,6 @@ export function useVaultAllocations({
   enabled = true,
   includeCollateralAllocations = false,
 }: UseVaultAllocationsArgs): UseVaultAllocationsReturn {
-  const { customRpcUrls } = useCustomRpcContext();
-  const rpcIdentity = useMemo(() => Object.entries(customRpcUrls).sort(([left], [right]) => Number(left) - Number(right)), [customRpcUrls]);
-
   // Pull vault data directly - TanStack Query handles deduplication
   const { data: vaultData, isLoading: vaultDataLoading } = useVaultV2Data({ vaultAddress, chainId });
 
@@ -115,37 +145,12 @@ export function useVaultAllocations({
     return ids;
   }, [marketCapEntries]);
 
-  const marketIdsKey = useMemo(
-    () =>
-      marketIds
-        .map((marketId) => marketId.toLowerCase())
-        .sort()
-        .join(','),
-    [marketIds],
-  );
-
   const {
     data: capMarketsById = EMPTY_MARKET_MAP,
     isLoading: capMarketsLoading,
     error: capMarketsError,
     refetch: refetchCapMarkets,
-  } = useQuery({
-    queryKey: ['vault-cap-markets', vaultAddress.toLowerCase(), chainId, marketIdsKey, rpcIdentity],
-    queryFn: async ({ signal }) => {
-      const markets = await fetchMarketShells(
-        marketIds.map((marketUniqueKey) => ({ chainId, marketUniqueKey })),
-        customRpcUrls,
-        signal,
-      );
-      // An incomplete cap set must not replace complete allocations on refresh.
-      const unresolved = marketIds.filter((id) => !markets.has(getMarketIdentityKey(chainId, id)));
-      if (unresolved.length) throw new Error(`Failed to resolve vault cap markets: ${unresolved.join(', ')}`);
-      return markets;
-    },
-    ...paginatedQueryOptions,
-    enabled: enabled && marketIds.length > 0,
-    staleTime: 30_000,
-  });
+  } = useVaultMarketShells(vaultAddress, chainId, marketIds, enabled);
 
   // Parse and filter market caps
   const { validMarketCaps, parsedMarketCaps } = useMemo(() => {

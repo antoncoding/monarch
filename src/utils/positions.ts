@@ -17,6 +17,23 @@ export type PositionSnapshot = {
   collateral: string;
 };
 
+export function positionStateFromShares(
+  market: MorphoMarket,
+  shares: Pick<PositionSnapshot, 'supplyShares' | 'borrowShares' | 'collateral'>,
+): PositionSnapshot {
+  const { state } = market;
+  return {
+    ...shares,
+    supplyAssets: SharesMath.toAssets(
+      BigInt(shares.supplyShares),
+      BigInt(state.supplyAssets),
+      BigInt(state.supplyShares),
+      'Down',
+    ).toString(),
+    borrowAssets: SharesMath.toAssets(BigInt(shares.borrowShares), BigInt(state.borrowAssets), BigInt(state.borrowShares), 'Up').toString(),
+  };
+}
+
 export type MarketSnapshot = {
   totalSupplyAssets: string;
   totalSupplyShares: string;

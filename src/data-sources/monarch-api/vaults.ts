@@ -64,6 +64,7 @@ export type VaultV2Details = {
 export type UserVaultV2 = VaultV2Details & {
   networkId: SupportedNetworks;
   balance?: bigint;
+  isIndexed?: boolean;
   totalAssets?: bigint;
   adapter?: Address;
   actualApy?: number;

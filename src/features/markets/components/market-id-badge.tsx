@@ -2,7 +2,6 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowTopRightIcon } from '@radix-ui/react-icons';
 import { LuCopy } from 'react-icons/lu';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/utils/components';
@@ -46,7 +45,7 @@ export function MarketIdBadge({ marketId, chainId, showNetworkIcon = false, show
     const tooltipContent = (
       <div className="flex items-center gap-3">
         <div>
-          <p className="text-xs uppercase tracking-wider text-secondary">Open market</p>
+          <p className="text-xs uppercase tracking-wider text-secondary">Market ID</p>
           <span className="font-monospace text-xs">{`${marketId.slice(0, 10)}...`}</span>
         </div>
         <button
@@ -68,12 +67,11 @@ export function MarketIdBadge({ marketId, chainId, showNetworkIcon = false, show
         <Link
           prefetch={false}
           href={`/market/${chainId}/${marketId}`}
-          className="group/id inline-flex items-center gap-0.5 rounded-md py-1 text-secondary no-underline transition-colors hover:text-primary focus-visible:text-primary"
-          aria-label={`Open market ${displayId} on chain ${chainId}`}
+          className="inline-flex items-center rounded-md py-1 text-secondary no-underline transition-colors hover:text-primary focus-visible:text-primary"
+          aria-label={`View market ${displayId} on Monarch, chain ${chainId}`}
           onClick={(e) => e.stopPropagation()}
         >
           {badge}
-          <ArrowTopRightIcon className="size-3 opacity-0 transition-opacity group-hover/id:opacity-100 group-focus-visible/id:opacity-100 motion-reduce:transition-none" />
         </Link>
       </Tooltip>
     );

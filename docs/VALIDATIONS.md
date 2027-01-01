@@ -59,6 +59,7 @@ Check the limits in the [Morpho fetcher](../src/data-sources/morpho-api/fetchers
 - Vault-scoped pages with configured cap or market IDs must use targeted market reads for first render; do not wait on the global market registry when the vault metadata already identifies the relevant markets.
 - Opened V2 vault pages must resolve the connected wallet's shares independently of vault ownership or discovery lists, use the vault's share-to-asset conversion, and distinguish failed reads from confirmed zero balances. Verify a non-owner depositor, wallet changes, and post-transaction refresh.
 - Wallet-level V2 vault positions must discover deposit receivers and share holders independently of vault ownership and listing status. Confirm positive balances onchain, preserve last good data on failed reads, and test a non-owner depositor plus an exited position. Management lists must keep their owner-only scope.
+- In Positions and Vault, fail the balance RPC after discovery. Use Morpho's indexed amounts for display only. Verify the estimate marker, disabled balance-dependent actions, missing earnings and recovery after a successful RPC refresh. Confirmed onchain zero must win over positive indexed balances. An omitted or malformed API balance must never be interpreted as a confirmed exit.
 - Vault adapter selection must be cap-aware when a vault has multiple active adapters; do not let list order alone choose the adapter used for positions, activity, withdrawals, or settings.
 - On a cold multi-chain portfolio, compare request counts, concurrent reads and peak starts per second for RPC, data API, indexer and Morpho. Include an outage and verify a personally blocked market stays hidden on both primary and fallback discovery when blacklisted positions are disabled.
 - Position market metadata must use targeted batches keyed by chain and market ID; verify a large multi-chain portfolio does not issue one indexer request per position.
@@ -124,6 +125,10 @@ Check the limits in the [Morpho fetcher](../src/data-sources/morpho-api/fetchers
 - Make sure Mobile view is considered.
 - Simplify wording to provide a clear call to action; remove unnecessary explanations. Focus on what a user should do and what they should see, not what you want to say.
 - Modals should let the main panel own vertical scrolling; avoid nested scroll regions inside sections unless the content needs an independent fixed context.
+
+### Markets row expansion
+
+At 1500 px wide, open Markets in Responsive mode with the default columns. Expand and collapse the Base USDC / cbBTC row with the BTC/USD warning. The table edges and column headers should stay in place as the warning wraps. Repeat in Full Width mode. At phone width, scroll the table horizontally and check that the detail text stays visible.
 
 ### Market table cards
 

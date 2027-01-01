@@ -23,6 +23,8 @@ export type SupplyPositionHistory = {
 };
 
 export type MarketPosition = {
+  /** An indexed estimate for display only. Never use as an action balance. */
+  isIndexed?: boolean;
   state: {
     supplyShares: string;
     supplyAssets: string;

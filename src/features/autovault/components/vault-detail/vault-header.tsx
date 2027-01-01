@@ -350,46 +350,14 @@ export function VaultHeader({
                 ]}
               />
 
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="h-9 w-9 text-secondary"
-                  >
-                    <IoEllipsisVertical className="h-4 w-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem
-                    onClick={onRefresh}
-                    disabled={isRefetching}
-                    startContent={<RefetchIcon isLoading={isRefetching} />}
-                  >
-                    Refresh Data
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={onSettings}
-                    startContent={<GearIcon className="h-4 w-4" />}
-                  >
-                    Settings
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() => window.open(getExplorerURL(vaultAddress, chainId), '_blank', 'noopener,noreferrer')}
-                    startContent={<FiExternalLink className="h-4 w-4" />}
-                  >
-                    View on Explorer
-                  </DropdownMenuItem>
-                  {morphoHref && (
-                    <DropdownMenuItem
-                      onClick={() => window.open(morphoHref, '_blank', 'noopener,noreferrer')}
-                      startContent={<FiExternalLink className="h-4 w-4" />}
-                    >
-                      View on Morpho
-                    </DropdownMenuItem>
-                  )}
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <VaultActionsMenu
+                vaultAddress={vaultAddress}
+                chainId={chainId}
+                onRefresh={onRefresh}
+                onSettings={onSettings}
+                isRefetching={isRefetching}
+                morphoHref={morphoHref}
+              />
             </div>
           </div>
         </div>
@@ -513,5 +481,61 @@ export function VaultHeader({
         </div>
       </div>
     </div>
+  );
+}
+
+export function VaultActionsMenu({
+  vaultAddress,
+  chainId,
+  onRefresh,
+  onSettings,
+  isRefetching,
+  morphoHref,
+}: Pick<VaultHeaderProps, 'vaultAddress' | 'chainId' | 'onSettings' | 'morphoHref'> &
+  Partial<Pick<VaultHeaderProps, 'onRefresh' | 'isRefetching'>>) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          size="icon"
+          aria-label="Vault actions"
+          variant="ghost"
+          className="h-9 w-9 text-secondary"
+        >
+          <IoEllipsisVertical className="h-4 w-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {onRefresh && (
+          <DropdownMenuItem
+            onClick={onRefresh}
+            disabled={isRefetching}
+            startContent={<RefetchIcon isLoading={Boolean(isRefetching)} />}
+          >
+            Refresh Data
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem
+          onClick={onSettings}
+          startContent={<GearIcon className="h-4 w-4" />}
+        >
+          Settings
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onClick={() => window.open(getExplorerURL(vaultAddress, chainId), '_blank', 'noopener,noreferrer')}
+          startContent={<FiExternalLink className="h-4 w-4" />}
+        >
+          View on Explorer
+        </DropdownMenuItem>
+        {morphoHref && (
+          <DropdownMenuItem
+            onClick={() => window.open(morphoHref, '_blank', 'noopener,noreferrer')}
+            startContent={<FiExternalLink className="h-4 w-4" />}
+          >
+            View on Morpho
+          </DropdownMenuItem>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

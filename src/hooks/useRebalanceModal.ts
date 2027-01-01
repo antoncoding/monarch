@@ -17,10 +17,12 @@ export function useRebalanceModal(positions: AccountPosition[], account: string,
         position.chainId === active.groupedPosition.chainId &&
         position.loanAssetAddress.toLowerCase() === active.groupedPosition.loanAssetAddress.toLowerCase(),
     );
-    if (current && current !== active.groupedPosition) store.update('rebalance', { groupedPosition: current });
+    if (current && !current.markets.some((p) => p.isIndexed) && current !== active.groupedPosition)
+      store.update('rebalance', { groupedPosition: current });
   }, [positions, account]);
 
   return (groupedPosition: AccountPosition) => {
+    if (groupedPosition.markets.some((p) => p.isIndexed)) return;
     useModalStore.getState().open('rebalance', {
       owner: (groupedPosition.account ?? account).toLowerCase(),
       groupedPosition,

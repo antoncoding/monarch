@@ -888,6 +888,7 @@ export function useVaultV2({
     withdrawFromMarket,
     isWithdrawing,
     totalAssets,
+    verifiedTotalAssets: batchData?.[2]?.status === 'success' ? batchData[2].result : undefined,
     userAssets,
     isUserPositionLoading: userPosition.isLoading,
     userPositionError: userPosition.error,

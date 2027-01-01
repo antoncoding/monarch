@@ -58,7 +58,7 @@ function VaultMarketBreakdownTable({
 }: VaultMarketBreakdownTableProps) {
   return (
     <TableContainerWithHeader
-      title="Market Breakdown"
+      title="Blue market performance"
       titleHref={detailHref}
     >
       <VaultMarketAllocationsTable
@@ -66,6 +66,7 @@ function VaultMarketBreakdownTable({
         chainId={chainId}
         totalAssets={totalAssets}
         mode="position"
+        showIdle={false}
         positions={positions}
         periodLabel={periodLabel}
         isEarningsLoading={isEarningsLoading}
@@ -109,14 +110,14 @@ export function VaultAdapterPositionOverview({
       {isChartLoading ? (
         <UserPositionsChartSkeleton
           height={220}
-          title="Vault exposure over time"
+          title="Blue exposure over time"
         />
       ) : chartTransactionError ? (
         <div
           role="alert"
           className="flex min-h-[220px] items-center justify-center text-sm text-secondary"
         >
-          Position history is temporarily unavailable.
+          -
         </div>
       ) : (
         <UserPositionsChart
@@ -126,7 +127,7 @@ export function VaultAdapterPositionOverview({
           snapshotsByChain={snapshotsByChain}
           chainBlockData={actualBlockData}
           height={220}
-          title="Vault exposure over time"
+          title="Blue exposure over time"
         />
       )}
       <VaultMarketBreakdownTable

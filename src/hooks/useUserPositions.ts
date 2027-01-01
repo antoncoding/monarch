@@ -4,14 +4,19 @@ import type { Address } from 'viem';
 import { getLiveMarketQuote } from '@/data-sources/rpc/market';
 import { supportsMorphoApi } from '@/config/dataSources';
 import { fetchMonarchUserPositionMarketsForNetworks } from '@/data-sources/monarch-api';
-import { fetchMorphoUserPositionMarketsForNetworks } from '@/data-sources/morpho-api/positions';
+import { fetchMorphoPortfolioPositions } from '@/data-sources/morpho-api/positions';
 import { isMarketRegistryEntryAllowed } from '@/utils/markets';
 import { getMarketIdentityKey } from '@/utils/market-identity';
 import { applyLiveMarketQuote, applyNewerMarketRates, applyNewerMarketRow } from '@/utils/market-spot-rates';
 import { getMarketDetailCacheKey } from '@/utils/marketDetailCacheKey';
 import { ALL_SUPPORTED_NETWORKS, type SupportedNetworks } from '@/utils/networks';
 import { canRefreshPages, FAILURE_COOLDOWN_MS, paginatedQueryOptions } from '@/utils/paginatedQueryOptions';
-import { fetchLatestPositionSnapshotsWithOraclePrices, type PositionSnapshot, type PositionMarketOracleInput } from '@/utils/positions';
+import {
+  fetchLatestPositionSnapshotsWithOraclePrices,
+  positionStateFromShares,
+  type PositionSnapshot,
+  type PositionMarketOracleInput,
+} from '@/utils/positions';
 import { getAnalyticsClient } from '@/utils/rpc';
 import type { Market, MarketPosition, SupplyPositionHistory } from '@/utils/types';
 import { isSupplyPositionTransaction } from '@/utils/transactionGrouping';
@@ -35,6 +40,7 @@ export type UserPositionMarketHint = PositionMarket & {
 };
 
 type UseUserPositionsOptions = {
+  allowIndexedBalances?: boolean;
   marketHints?: UserPositionMarketHint[];
   sourceMarketKeysProvided?: boolean;
 };
@@ -43,12 +49,15 @@ const EMPTY_MARKET_HINTS: UserPositionMarketHint[] = [];
 const POSITION_MARKET_DETAIL_STALE_TIME_MS = 30_000;
 
 // Type returned by the first query
+type IndexedPositions = Awaited<ReturnType<typeof fetchMorphoPortfolioPositions>>;
 type InitialDataResponse = {
+  indexed?: IndexedPositions;
   finalMarketKeys: PositionMarket[];
   sourceError?: Error;
 };
 
 type PositionMarketSourceResult = {
+  indexed?: IndexedPositions;
   markets: PositionMarket[];
   needsTransactionHistory: boolean;
   error?: Error;
@@ -127,8 +136,10 @@ const fetchSourceMarketKeys = async (
   // The REST list covers all supported chains. Replaying a failed request
   // once per chain only amplifies outages.
   try {
+    const indexed = await fetchMorphoPortfolioPositions(user, networksToFetch, signal);
     return {
-      markets: await fetchMorphoUserPositionMarketsForNetworks(user, networksToFetch, signal),
+      indexed,
+      markets: indexed.markets,
       needsTransactionHistory: true,
       error: networksToFetch.every(supportsMorphoApi) ? undefined : monarchError,
     };
@@ -175,6 +186,17 @@ const fetchSupplyTransactionMarketKeys = async (
   }
   return { markets, error: response.error ? new Error(response.error) : undefined };
 };
+
+function canValueShares(market: Market, shares: Pick<PositionSnapshot, 'supplyShares' | 'borrowShares'>) {
+  const totals = market.state;
+  return (
+    [totals.supplyAssets, totals.supplyShares, totals.borrowAssets, totals.borrowShares].every(
+      (n) => typeof n === 'string' && /^\d{1,78}$/.test(n),
+    ) &&
+    BigInt(shares.supplyShares) <= BigInt(totals.supplyShares) &&
+    BigInt(shares.borrowShares) <= BigInt(totals.borrowShares)
+  );
+}
 
 // --- Main Hook --- //
 
@@ -262,16 +284,19 @@ const useUserPositions = (
       let sourceMarketKeys: PositionMarket[];
       let transactionMarketKeys: PositionMarket[] = [];
       let sourceError: Error | undefined;
+      let indexed: IndexedPositions | undefined;
 
       if (options.sourceMarketKeysProvided) {
         sourceMarketKeys = marketHints;
       } else if (hasMarketHints) {
         const sourceResult = await fetchSourceMarketKeys(user, chainIds, signal);
+        indexed = sourceResult.indexed;
         sourceError = sourceResult.error;
         const hintedMarketKeys = new Set(marketHints.map(getPositionMarketKey));
         sourceMarketKeys = [...marketHints, ...sourceResult.markets.filter((market) => hintedMarketKeys.has(getPositionMarketKey(market)))];
       } else {
         const sourceResult = await fetchSourceMarketKeys(user, chainIds, signal);
+        indexed = sourceResult.indexed;
         sourceError = sourceResult.error;
         sourceMarketKeys = sourceResult.markets;
         if (showEmpty && sourceResult.needsTransactionHistory) {
@@ -295,7 +320,7 @@ const useUserPositions = (
 
       const finalMarketKeys = Array.from(uniqueMarketsMap.values());
       if (sourceError && finalMarketKeys.length === 0) throw sourceError;
-      return { finalMarketKeys, sourceError };
+      return { finalMarketKeys, sourceError, indexed };
     },
     enabled: !!user,
     initialData: () => {
@@ -318,7 +343,8 @@ const useUserPositions = (
     isLoading: isLoadingEnhanced,
     isRefetching: isRefetchingEnhanced,
   } = useQuery<EnhancedPositions>({
-    queryKey: [...positionKeys.enhanced(user, initialData, showEmpty), customRpcUrls],
+    // Read-only estimates must not occupy the transaction consumers' cache entry.
+    queryKey: [...positionKeys.enhanced(user, initialData, showEmpty), customRpcUrls, ...(options.allowIndexedBalances ? ['display'] : [])],
     queryFn: async ({ client, queryKey, signal }) => {
       if (!initialData || !user) throw new Error('Assertion failed: initialData/user should be defined here.');
 
@@ -405,14 +431,46 @@ const useUserPositions = (
       );
 
       signal.throwIfAborted();
+      // Only request missing, supported chains. Never overwrite a live zero.
+      // Reuse REST discovery if the indexer also failed on this load.
+      let indexed: IndexedPositions | undefined;
+      if (options.allowIndexedBalances) {
+        const missingChains = Array.from(marketsByChain.keys()).filter(
+          (chainId) =>
+            supportsMorphoApi(chainId) &&
+            marketsByChain.get(chainId)?.some(({ marketUniqueKey }) => {
+              const key = getMarketIdentityKey(chainId, marketUniqueKey);
+              return marketDataMap.has(key) && !allSnapshots.has(key);
+            }),
+        );
+        if (missingChains.length) {
+          try {
+            const discovered = initialData.indexed;
+            indexed =
+              discovered && Date.now() - discovered.fetchedAt < POSITION_MARKET_DETAIL_STALE_TIME_MS
+                ? discovered
+                : await fetchMorphoPortfolioPositions(user, missingChains, signal);
+          } catch {
+            signal.throwIfAborted();
+            // Preserve confirmed chains and the normal incomplete-data warning.
+          }
+        }
+      }
+
       // Combine market data with snapshots
       const validPositions: MarketPosition[] = [];
       let hasUnavailablePositions = false;
       for (const marketInfo of finalMarketKeys) {
         const marketKey = getMarketIdentityKey(marketInfo.chainId, marketInfo.marketUniqueKey);
         const market = marketDataMap.get(marketKey);
-        const snapshot = allSnapshots.get(marketKey);
-
+        const live = allSnapshots.get(marketKey);
+        const shares = !live && indexed?.balances.get(marketKey);
+        let snapshot = live;
+        // Position and market index heights may differ. Don't value more
+        // shares than the market contains, or let a malformed row hide peers.
+        if (market && shares && canValueShares(market, shares)) {
+          snapshot = positionStateFromShares(market, shares);
+        }
         if (!market || !snapshot) {
           hasUnavailablePositions = true;
           continue;
@@ -425,6 +483,7 @@ const useUserPositions = (
         if (showEmpty || hasSupply || hasBorrow || hasCollateral) {
           validPositions.push({
             state: snapshot,
+            isIndexed: !live,
             market: market,
             oraclePrice: allOraclePrices.get(marketKey) ?? null,
             hasSupplyHistory: marketInfo.hasSupplyHistory,
@@ -463,7 +522,12 @@ const useUserPositions = (
       const previousUser = typeof previousQuery?.queryKey[1] === 'string' ? previousQuery.queryKey[1].toLowerCase() : undefined;
       const currentUser = user?.toLowerCase();
 
-      if (!currentUser || previousUser !== currentUser || !previousData?.positions.length) {
+      if (
+        !currentUser ||
+        previousUser !== currentUser ||
+        !previousData?.positions.length ||
+        (!options.allowIndexedBalances && previousData.positions.some((p) => p.isIndexed))
+      ) {
         return undefined;
       }
 

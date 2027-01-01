@@ -359,7 +359,7 @@ export function VaultHistoryCharts({ vaultAddress, chainId, assetDecimals, asset
         }
         formatAxisValue={(value) => formatSharePrice(value)}
         formatValue={(value) => formatSharePrice(value, assetSymbol)}
-        emptyMessage="Historical share price is unavailable for this vault."
+        emptyMessage="-"
       />
     );
   }
@@ -386,7 +386,7 @@ export function VaultHistoryCharts({ vaultAddress, chainId, assetDecimals, asset
           }
           formatAxisValue={formatPercent}
           formatValue={formatPercent}
-          emptyMessage="Native yield history is unavailable for this vault."
+          emptyMessage="-"
         />
       ) : null}
 
@@ -399,7 +399,7 @@ export function VaultHistoryCharts({ vaultAddress, chainId, assetDecimals, asset
         updating={isUpdating}
         formatAxisValue={(value) => formatCompactAmount(value)}
         formatValue={(value) => formatCompactAmount(value, assetSymbol)}
-        emptyMessage="Historical deposits are unavailable for this vault."
+        emptyMessage="-"
       />
     </div>
   );

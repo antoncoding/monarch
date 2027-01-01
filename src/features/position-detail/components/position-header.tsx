@@ -8,6 +8,7 @@ import { TbArrowsRightLeft } from 'react-icons/tb';
 import { RiBookmarkFill, RiBookmarkLine } from 'react-icons/ri';
 import { useConnection } from 'wagmi';
 import { Button } from '@/components/ui/button';
+import { IndexedBalance } from '@/components/shared/indexed-balance';
 import { TokenIcon } from '@/components/shared/token-icon';
 import { Tooltip } from '@/components/ui/tooltip';
 import { TooltipContent } from '@/components/shared/tooltip-content';
@@ -55,7 +56,8 @@ export function PositionHeader({
   const { short: rateLabel } = useRateLabel();
   const openRebalance = useRebalanceModal(allPositions, userAddress, onRefetch);
   const { togglePositionBookmark, isPositionBookmarked } = usePortfolioBookmarks();
-  const isOwner = !!connectedAddress && connectedAddress.toLowerCase() === userAddress.toLowerCase();
+  const isIndexed = groupedPosition?.markets.some((p) => p.isIndexed);
+  const isOwner = !isIndexed && !!connectedAddress && connectedAddress.toLowerCase() === userAddress.toLowerCase();
   const showRebalance = isOwner;
 
   const networkImg = getNetworkImg(chainId);
@@ -196,7 +198,10 @@ export function PositionHeader({
                     <div className="mt-2 h-6 w-20 animate-pulse rounded bg-hovered" />
                   ) : (
                     <>
-                      <p className="tabular-nums text-lg">{totalSupplyFormatted}</p>
+                      <p className="tabular-nums text-lg">
+                        {isIndexed && <IndexedBalance />}
+                        {totalSupplyFormatted}
+                      </p>
                       {groupedPosition && (
                         <TokenIcon
                           address={groupedPosition.loanAssetAddress}

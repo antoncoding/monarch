@@ -57,7 +57,7 @@ export default function Positions() {
     actualBlockData,
     snapshotsByChain,
     earningsRangesByChain,
-  } = useUserPositionsSummaryData(account, period, undefined, { enabled: shouldFetchNativeAccountData });
+  } = useUserPositionsSummaryData(account, period, undefined, { enabled: shouldFetchNativeAccountData, allowIndexedBalances: true });
 
   // Discover vault share holdings for the viewed account.
   const {
@@ -68,12 +68,13 @@ export default function Positions() {
     refetch: refetchVaults,
   } = useUserVaultsV2Query({ userAddress: account as Address, enabled: shouldFetchNativeAccountData, includePositions: true });
 
+  const verifiedVaults = useMemo(() => vaults.filter((v) => !v.isIndexed), [vaults]);
   // Fetch historical APY for vaults
   const {
     data: vaultApyData,
     isLoading: isVaultApyLoading,
     error: vaultApyError,
-  } = useVaultHistoricalApy(vaults, periodStart, periodEnd, account as Address);
+  } = useVaultHistoricalApy(verifiedVaults, periodStart, periodEnd, account as Address);
 
   // Merge APY data into vaults
   const vaultsWithApy = useMemo(() => {
