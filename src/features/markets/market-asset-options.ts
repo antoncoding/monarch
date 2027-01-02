@@ -44,6 +44,7 @@ export function getMarketAssetOptions(
   }
 
   const options = new Map<string, AssetOption>();
+  const selectedIds = new Set(selected);
   // Only the registry may group deployments across chains. A symbol or logo is not an identity.
   for (const token of tokens) {
     const id = getMarketFilterAssetSelectionKey(token);
@@ -53,7 +54,7 @@ export function getMarketAssetOptions(
       count += deployments.get(key)?.count ?? 0;
       deployments.delete(key);
     }
-    const active = selected.includes(id);
+    const active = selectedIds.has(id);
     if (count || active) options.set(id, { id, label: token.symbol, img: token.img, count, selected: active, unknown: false });
   }
 
@@ -61,7 +62,7 @@ export function getMarketAssetOptions(
     for (const [id, { symbol, count }] of deployments) {
       const name = id === polygonBridgedUsdc ? 'USDC.e' : symbol;
       const label = name.length > 10 ? `${name.slice(0, 10)}...` : name;
-      options.set(id, { id, label, count, selected: selected.includes(id), unknown: true });
+      options.set(id, { id, label, count, selected: selectedIds.has(id), unknown: true });
     }
   }
 

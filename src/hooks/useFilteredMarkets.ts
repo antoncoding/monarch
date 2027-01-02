@@ -12,6 +12,7 @@ import { useTokensQuery } from '@/hooks/queries/useTokensQuery';
 import { useOfficialTrendingMarketKeys, useCustomTagMarketKeys, getMetricsKey } from '@/hooks/queries/useMarketMetricsQuery';
 import { useMarketDiscoveryPriorityMap } from '@/hooks/queries/useMarketDiscoveryFlagsQuery';
 import { filterMarkets, sortMarkets, createPropertySort, createStarredSort } from '@/utils/marketFilters';
+import { matchesSelection } from '@/features/markets/market-filter-selection';
 import { SortColumn } from '@/features/markets/components/constants';
 import { getMarketRateEnrichmentKey, type MarketRateEnrichmentMap } from '@/utils/market-rate-enrichment';
 import { isMarketVisibleWithWhitelistGuard } from '@/utils/markets';
@@ -20,8 +21,8 @@ import type { Market } from '@/utils/types';
 
 type UseFilteredMarketsOptions = {
   currentPage?: number;
-  // A provisional page is rendered for measurement before optional page reads.
-  pageSize?: number | null;
+  pageSize?: number;
+  deferPageReads?: boolean;
 };
 
 export type MarketRefreshState = 'idle' | 'quotes' | 'more-markets' | 'extras';
@@ -184,15 +185,16 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     includeKnownTroubledMarkets: preferences.showKnownTroubledMarkets,
   });
   const shouldWaitForRateTargetUsd = isPriceCatalogLoading && (isUsdSensitiveSort || hasActiveUsdFilter);
-  const { isOracleMetadataLoading, oracleMetadataMap, whitelistChainIds, retryFailedOracles } = useMarketFilterDependencyStatus();
-  const shouldWaitForOracleMetadata = isOracleMetadataLoading && (!preferences.showUnknownOracle || filters.selectedOracles.length > 0);
+  const hasOracleFilter = filters.selectedOracles.values.length > 0;
+  const { isOracleMetadataLoading, oracleMetadataMap, whitelistChainIds, retryFailedOracles, oracleReadiness } =
+    useMarketFilterDependencyStatus({ requireOracles: hasOracleFilter });
+  const shouldWaitForOracleMetadata = isOracleMetadataLoading && (!preferences.showUnknownOracle || hasOracleFilter);
   const { findToken } = useTokensQuery();
   const { isError: robinhoodTokensFailed, refetch: refetchRobinhoodTokens } = useRobinhoodTokensQuery();
   const [isManuallyRefreshing, setIsManuallyRefreshing] = useState(false);
   const showVaultNotice = Boolean(preferences.columnVisibility.trustedBy && vaultError);
-  const showRobinhoodNotice =
-    robinhoodTokensFailed &&
-    (persistedFilters.selectedNetwork === null || persistedFilters.selectedNetwork === SupportedNetworks.Robinhood);
+  const showOracleNotice = hasOracleFilter && preferences.showUnknownOracle && oracleReadiness !== 'ready' && !isOracleMetadataLoading;
+  const showRobinhoodNotice = robinhoodTokensFailed && matchesSelection(persistedFilters.selectedNetworks, SupportedNetworks.Robinhood);
   const officialTrendingKeys = useOfficialTrendingMarketKeys({ enabled: filters.trendingMode, defer: true });
   const customTagKeys = useCustomTagMarketKeys({ enabled: filters.customTagMode, defer: true });
   const discoveryPriorityMap = useMarketDiscoveryPriorityMap({
@@ -210,11 +212,11 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     if (filteredMarkets.length === 0) return [];
 
     filteredMarkets = filterMarkets(filteredMarkets, {
-      selectedNetwork: persistedFilters.selectedNetwork,
+      selectedNetworks: persistedFilters.selectedNetworks,
       showUnknownTokens: preferences.includeUnknownTokens,
       showUnknownOracle: preferences.showUnknownOracle || shouldWaitForOracleMetadata,
       showLockedMarkets: preferences.showLockedMarkets,
-      selectedOracles: shouldWaitForOracleMetadata ? [] : filters.selectedOracles,
+      selectedOracles: shouldWaitForOracleMetadata ? undefined : filters.selectedOracles,
       usdFilters: {
         minSupply: {
           enabled: preferences.minSupplyEnabled,
@@ -263,7 +265,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     showUnwhitelistedMarkets,
     whitelistChainIds,
     filters,
-    persistedFilters.selectedNetwork,
+    persistedFilters.selectedNetworks,
     preferences,
     findToken,
     officialTrendingKeys,
@@ -312,10 +314,10 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
   }, [filters.searchQuery, rateSearch]);
 
   const pageSize = options?.pageSize ?? preferences.entriesPerPage;
-  const measuringPage = options?.pageSize === null;
+  const deferPageReads = options?.deferPageReads;
   const currentPage = Math.max(1, Math.min(options?.currentPage ?? 1, Math.ceil(discoverySortedCandidates.length / pageSize)));
   const rateEnrichmentTargets = useMemo(() => {
-    if (!shouldEnableRateEnrichment || measuringPage) {
+    if (!shouldEnableRateEnrichment || deferPageReads) {
       return [];
     }
 
@@ -337,7 +339,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     return discoverySortedCandidates.slice(startIndex, startIndex + pageSize);
   }, [
     shouldEnableRateEnrichment,
-    measuringPage,
+    deferPageReads,
     shouldWaitForOracleMetadata,
     shouldWaitForRateTargetUsd,
     isHistoricalRateSort,
@@ -401,7 +403,8 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
   ]);
   const rateEnrichmentLoading =
     shouldEnableRateEnrichment &&
-    (rateSearch !== filters.searchQuery ||
+    (deferPageReads ||
+      rateSearch !== filters.searchQuery ||
       shouldWaitForOracleMetadata ||
       shouldWaitForRateTargetUsd ||
       isRateEnrichmentLoading ||
@@ -419,6 +422,11 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
           : 'Market data is unavailable. Refresh to retry.',
       });
     }
+    if (showOracleNotice)
+      notices.push({
+        id: 'market-oracle-filter',
+        impact: 'Oracle data is incomplete or out of date. Some markets may be filtered incorrectly. Refresh to retry.',
+      });
     if (showRobinhoodNotice) notices.push(ROBINHOOD_TOKEN_NOTICE);
     if (showVaultNotice)
       notices.push({
@@ -442,6 +450,7 @@ export const useFilteredMarkets = (options?: UseFilteredMarketsOptions): UseFilt
     rawMarkets?.length,
     morphoRateFailedChainIds,
     shouldEnableRateEnrichment,
+    showOracleNotice,
     showRobinhoodNotice,
     showVaultNotice,
     tokenMetadataUnavailable,

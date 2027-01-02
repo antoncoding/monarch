@@ -55,12 +55,12 @@ const getStatusLabel = (readiness: MarketFilterDependencyReadiness): string => {
 const isAffected = (guard: MarketFilterGuardStatus): boolean =>
   guard.active && guard.readiness !== 'ready' && guard.readiness !== 'loading';
 
-export const useMarketFilterDependencyStatus = () => {
+export const useMarketFilterDependencyStatus = ({ requireOracles = false } = {}) => {
   const { includeUnknownTokens, showUnknownOracle } = useMarketPreferences();
   const { showUnwhitelistedMarkets } = useAppSettings();
   const tokenQuery = useTokensQuery();
   const whitelistQuery = useMorphoWhitelistStatusQuery();
-  const oracleQuery = useAllOracleMetadata({ enabled: !showUnknownOracle, defer: true });
+  const oracleQuery = useAllOracleMetadata({ enabled: !showUnknownOracle || requireOracles, defer: true });
 
   const oracleMetadataMap = oracleQuery.data;
   const oracleChainIds = useMemo(() => {
@@ -144,6 +144,7 @@ export const useMarketFilterDependencyStatus = () => {
     guardStatuses,
     affectedGuards,
     hasAffectedGuards: affectedGuards.length > 0,
+    oracleReadiness,
     isOracleMetadataLoading: oracleReadiness === 'loading',
     retryFailedOracles: oracleQuery.retryFailed,
     oracleMetadataMap,

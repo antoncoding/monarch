@@ -19,7 +19,7 @@ import { MarketsTableActions } from './markets-table-actions';
 type MarketsTableProps = {
   currentPage: number;
   entriesPerPage: number;
-  measuring: boolean;
+  deferPageReads: boolean;
   setCurrentPage: (value: number) => void;
   markets: Market[];
   rawMarkets: Market[] | undefined;
@@ -37,7 +37,7 @@ type MarketsTableProps = {
 function MarketsTable({
   currentPage,
   entriesPerPage,
-  measuring,
+  deferPageReads,
   setCurrentPage,
   markets,
   rawMarkets,
@@ -94,7 +94,7 @@ function MarketsTable({
   const indexOfLastEntry = currentPage * entriesPerPage;
   const indexOfFirstEntry = indexOfLastEntry - entriesPerPage;
   const currentEntries = markets.slice(indexOfFirstEntry, indexOfLastEntry);
-  const { forMarket, refresh: refreshVaults } = useTrustedVaultMetadata(currentEntries, columnVisibility.trustedBy && !measuring);
+  const { forMarket, refresh: refreshVaults } = useTrustedVaultMetadata(currentEntries, columnVisibility.trustedBy && !deferPageReads);
 
   const totalPages = Math.ceil(markets.length / entriesPerPage);
   const shouldUseFullWidthState = loading || isEmpty || markets.length === 0;

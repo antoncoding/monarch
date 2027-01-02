@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { type MarketSelection, marketSelection } from '@/features/markets/market-filter-selection';
 import type { PriceFeedVendors } from '@/utils/oracle';
 
 /**
@@ -9,7 +10,7 @@ import type { PriceFeedVendors } from '@/utils/oracle';
  * should reset naturally between sessions or when the user clears the page.
  */
 type MarketsFiltersState = {
-  selectedOracles: PriceFeedVendors[];
+  selectedOracles: MarketSelection<PriceFeedVendors>;
   searchQuery: string;
   trendingMode: boolean; // Official growing filter (legacy API key)
   customTagMode: boolean; // User's custom tag filter
@@ -17,7 +18,7 @@ type MarketsFiltersState = {
 };
 
 type MarketsFiltersActions = {
-  setSelectedOracles: (oracles: PriceFeedVendors[]) => void;
+  setSelectedOracles: (oracles: MarketSelection<PriceFeedVendors>) => void;
   setSearchQuery: (query: string) => void;
   toggleTrendingMode: () => void;
   toggleCustomTagMode: () => void;
@@ -28,7 +29,7 @@ type MarketsFiltersActions = {
 type MarketsFiltersStore = MarketsFiltersState & MarketsFiltersActions;
 
 const DEFAULT_STATE: MarketsFiltersState = {
-  selectedOracles: [],
+  selectedOracles: marketSelection(),
   searchQuery: '',
   trendingMode: false,
   customTagMode: false,

@@ -90,8 +90,9 @@ const createMarketFilterUrlStateSignature = (state: Omit<MarketFilterUrlState, '
 };
 
 export const parseMarketFilterUrlState = (searchParams: SearchParamsLike): MarketFilterUrlState => {
+  const explicit = parseExplicitNetworkPreference(searchParams);
   const nextState: Omit<MarketFilterUrlState, 'signature'> = {
-    selectedNetwork: parseExplicitNetworkPreference(searchParams) ?? resolveReferralNetworkPreference(searchParams),
+    selectedNetwork: explicit === undefined ? resolveReferralNetworkPreference(searchParams) : explicit,
   };
 
   return {

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import Header from '@/components/layout/header/Header';
+import { marketSelection } from '@/features/markets/market-filter-selection';
 import { parseMarketFilterUrlState } from '@/features/markets/market-filter-url-state';
 import { useFilteredMarkets } from '@/hooks/useFilteredMarkets';
 import { useTokensQuery } from '@/hooks/queries/useTokensQuery';
@@ -18,9 +19,13 @@ import MarketsTable from './components/table/markets-table';
 export default function Markets() {
   const toast = useStyledToast();
   const appliedUrlSignatureRef = useRef<string | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [currentSearchParams, setCurrentSearchParams] = useState('');
   const { tableViewMode, includeUnknownTokens, showKnownTroubledMarkets, autoPageSize } = useMarketPreferences();
   const { pageRef, currentPage: requestedPage, pageSize, measuring, setCurrentPage, resetPage } = usePagination();
+
+  // Keep counts live, but wait for the final visible rows before requesting rates and Trusted By.
+  const deferPageReads = measuring || filtersOpen;
 
   // Keep the markets pipeline owned by the page. The table receives data as
   // props so it cannot accidentally duplicate fetch/filter/rate-enrichment work.
@@ -36,7 +41,7 @@ export default function Markets() {
     refreshState,
     marketUpdate,
     refetch,
-  } = useFilteredMarkets({ currentPage: requestedPage, pageSize: measuring ? null : pageSize });
+  } = useFilteredMarkets({ currentPage: requestedPage, pageSize, deferPageReads });
 
   const filters = useMarketsFilters();
   const persistedFilters = useMarketFilterPreferences();
@@ -78,8 +83,10 @@ export default function Markets() {
       return;
     }
 
-    if (urlFilterState.selectedNetwork !== undefined && urlFilterState.selectedNetwork !== persistedFilters.selectedNetwork) {
-      persistedFilters.applySelections({ selectedNetwork: urlFilterState.selectedNetwork });
+    if (urlFilterState.selectedNetwork !== undefined) {
+      persistedFilters.setSelectedNetworks(
+        marketSelection(urlFilterState.selectedNetwork === null ? [] : [urlFilterState.selectedNetwork]),
+      );
     }
 
     appliedUrlSignatureRef.current = urlFilterState.signature;
@@ -89,7 +96,7 @@ export default function Markets() {
   useEffect(() => {
     resetPage();
   }, [
-    persistedFilters.selectedNetwork,
+    persistedFilters.selectedNetworks,
     persistedFilters.selectedCollaterals,
     persistedFilters.selectedLoanAssets,
     persistedFilters.discoveryCategories,
@@ -144,6 +151,8 @@ export default function Markets() {
       <Header />
       <div className="container py-6">
         <CompactFilterBar
+          open={filtersOpen}
+          onOpenChange={setFiltersOpen}
           assetCandidates={assetCandidates}
           resultCount={markets.length}
           tokens={allTokens}
@@ -161,7 +170,7 @@ export default function Markets() {
           <MarketsTable
             currentPage={currentPage}
             entriesPerPage={pageSize}
-            measuring={measuring}
+            deferPageReads={deferPageReads}
             setCurrentPage={setCurrentPage}
             markets={markets}
             rawMarkets={rawMarkets}

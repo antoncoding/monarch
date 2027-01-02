@@ -4,6 +4,7 @@ import { ArrowDownIcon, ArrowUpIcon, GearIcon } from '@radix-ui/react-icons';
 import { Button } from '@/components/ui/button';
 import { ExpandableSearchInput } from '@/features/markets/components/filters/expandable-search-input';
 import EmptyScreen from '@/components/status/empty-screen';
+import { marketSelection } from '@/features/markets/market-filter-selection';
 import AssetFilter from '@/features/markets/components/filters/asset-filter';
 import OracleFilter from '@/features/markets/components/filters/oracle-filter';
 import { MarketFilter } from '@/features/positions/components/markets-filter-compact';
@@ -290,8 +291,8 @@ export function MarketsTableWithSameLoanAsset({
   const [currentPage, setCurrentPage] = useState(1);
   const [sortColumn, setSortColumn] = useState<SortColumn>(SortColumn.Supply);
   const [sortDirection, setSortDirection] = useState<1 | -1>(-1); // -1 = desc, 1 = asc
-  const [collateralFilter, setCollateralFilter] = useState<string[]>([]);
-  const [oracleFilter, setOracleFilter] = useState<PriceFeedVendors[]>([]);
+  const [collateralFilter, setCollateralFilter] = useState(marketSelection<string>());
+  const [oracleFilter, setOracleFilter] = useState(marketSelection<PriceFeedVendors>());
   const [searchQuery, setSearchQuery] = useState('');
 
   // Settings state from Zustand store
@@ -493,11 +494,11 @@ export function MarketsTableWithSameLoanAsset({
     }
   }, [totalPages, currentPage]);
 
-  const hasActiveFilters = collateralFilter.length > 0 || oracleFilter.length > 0 || searchQuery.length > 0;
+  const hasActiveFilters = collateralFilter.values.length > 0 || oracleFilter.values.length > 0 || searchQuery.length > 0;
 
   const clearAllFilters = () => {
-    setCollateralFilter([]);
-    setOracleFilter([]);
+    setCollateralFilter(marketSelection());
+    setOracleFilter(marketSelection());
     setSearchQuery('');
   };
 

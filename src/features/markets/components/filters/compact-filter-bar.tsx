@@ -12,6 +12,7 @@ import { AdvancedMarketFilters, useAdvancedMarketFilters } from '@/features/posi
 import { useAppSettings } from '@/stores/useAppSettings';
 import { MARKET_DISCOVERY_CATEGORY_META } from '@/features/markets/market-discovery';
 import { getMarketAssetOptions, type MarketAssetVisibility } from '@/features/markets/market-asset-options';
+import { invertSelection, type MarketSelection, marketSelection, toggleSelection } from '@/features/markets/market-filter-selection';
 import { useMarketFilterPreferences } from '@/stores/useMarketFilterPreferences';
 import { useMarketsFilters } from '@/stores/useMarketsFilters';
 import { useMarketPreferences } from '@/stores/useMarketPreferences';
@@ -22,8 +23,11 @@ import { createCollateralFilter, createLoanAssetFilter } from '@/utils/marketFil
 import { cn } from '@/utils/components';
 import type { Market } from '@/utils/types';
 import DiscoveryFilter from './discovery-filter';
+import { ExclusionIcon, SelectionActions, SelectionLabel } from './selection-actions';
 
 type FilterProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   assetCandidates: Market[];
   tokens: ERC20Token[];
   includeUnknown: boolean;
@@ -41,17 +45,15 @@ type Option = {
   toggle: () => void;
 };
 
-const toggle = <T,>(items: T[], value: T) => (items.includes(value) ? items.filter((item) => item !== value) : [...items, value]);
-
 function assetOptions(
   tokens: ERC20Token[],
   visibility: MarketAssetVisibility,
   markets: Market[],
   side: 'loanAsset' | 'collateralAsset',
-  selected: string[],
-  setSelected: (values: string[]) => void,
+  selected: MarketSelection<string>,
+  setSelected: (selection: MarketSelection<string>) => void,
 ) {
-  return getMarketAssetOptions(tokens, markets, side, selected, visibility).map(
+  return getMarketAssetOptions(tokens, markets, side, selected.values, visibility).map(
     ({ id, label, img, count, addressHint, selected: active }) => ({
       id,
       label,
@@ -69,7 +71,7 @@ function assetOptions(
       ) : (
         <span className="w-4 text-center text-secondary">?</span>
       ),
-      toggle: () => setSelected(toggle(selected, id)),
+      toggle: () => setSelected(toggleSelection(selected, id)),
     }),
   );
 }
@@ -78,21 +80,23 @@ function assetOptions(
 // fill in the rest without blocking the opening click or an incoming search.
 const INITIAL_OPTIONS = 14;
 
-function Options({
+function Options<T>({
   title,
   options,
-  clear,
+  selection,
+  onChange,
   query = '',
   onPick,
-  radio = false,
+  columns = 1,
   loading = false,
 }: {
   title: string;
   options: Option[];
-  clear: () => void;
+  selection: MarketSelection<T>;
+  onChange: (selection: MarketSelection<T>) => void;
   query?: string;
   onPick?: () => void;
-  radio?: boolean;
+  columns?: 1 | 2;
   loading?: boolean;
 }) {
   const [ready, setReady] = useState(false);
@@ -108,25 +112,31 @@ function Options({
   return (
     <fieldset className="min-w-0 flex-1">
       <legend className="sr-only">{title}</legend>
-      <div className="flex h-7 items-center justify-between px-2 text-xs text-secondary">
+      <div className={cn('mb-1 flex items-center justify-between px-2', columns === 1 && 'max-[456px]:flex-col max-[456px]:items-start')}>
         <span className="monarch-section-label">{title}</span>
-        <button
-          type="button"
-          aria-label={`Clear ${title}`}
-          onClick={clear}
-          disabled={!options.some((o) => o.selected)}
-          className="monarch-quiet-action -mr-1.5 px-1.5 py-1 disabled:invisible"
-        >
-          Clear
-        </button>
+        <SelectionActions
+          title={title}
+          active={selection.values.length > 0}
+          inverted={selection.inverted}
+          onInvert={() => {
+            onChange(invertSelection(selection));
+            onPick?.();
+          }}
+          onClear={() => onChange(marketSelection())}
+        />
       </div>
-      <div className="custom-scrollbar max-h-[15.75rem] overflow-y-auto">
+      <div
+        className={cn(
+          'custom-scrollbar max-h-56 overflow-y-auto pointer-coarse:max-h-[15.75rem]',
+          columns === 2 && 'grid grid-cols-2 gap-x-2 gap-y-0.5',
+        )}
+      >
         {visible.map(({ id, label, addressHint, icon, count, selected, toggle: choose }) => (
           <label
             key={id}
             className={cn(
-              'flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] has-focus-visible:ring-inset has-focus-visible:ring-1 has-focus-visible:ring-ring motion-safe:transition-colors motion-safe:duration-100',
-              selected ? 'bg-primary/15 hover:bg-primary/20' : 'hover:bg-foreground/[0.06]',
+              'flex min-h-8 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-[13px] max-[360px]:gap-1 max-[360px]:px-1 has-focus-visible:ring-inset has-focus-visible:ring-1 has-focus-visible:ring-ring motion-safe:transition-colors motion-safe:duration-100 pointer-coarse:min-h-9',
+              selected !== selection.inverted ? 'bg-primary/15 hover:bg-primary/20' : 'hover:bg-foreground/[0.06]',
             )}
           >
             {icon}
@@ -134,7 +144,7 @@ function Options({
               className="min-w-0 flex-1 truncate"
               title={addressHint ? `${label} · ${id}` : label}
             >
-              {label}
+              <SelectionLabel excluded={selection.inverted && selected}>{label}</SelectionLabel>
               {addressHint && <span className="block truncate text-[11px] text-secondary">{addressHint}</span>}
             </span>
             {count !== undefined && (
@@ -146,9 +156,9 @@ function Options({
               </span>
             )}
             <input
-              type={radio ? 'radio' : 'checkbox'}
+              type="checkbox"
               name={title}
-              checked={selected}
+              checked={selected !== selection.inverted}
               onChange={() => {
                 choose();
                 onPick?.();
@@ -163,8 +173,7 @@ function Options({
   );
 }
 
-export function CompactFilterBar({ assetCandidates, tokens, includeUnknown, loading, resultCount }: FilterProps) {
-  const [open, setOpen] = useState(false);
+export function CompactFilterBar({ open, onOpenChange, assetCandidates, tokens, includeUnknown, loading, resultCount }: FilterProps) {
   const [tab, setTab] = useState('Assets');
   const [confirmRemoval, setConfirmRemoval] = useState(false);
   const controls = useAdvancedMarketFilters(true);
@@ -175,31 +184,24 @@ export function CompactFilterBar({ assetCandidates, tokens, includeUnknown, load
   const prefs = useMarketFilterPreferences();
   const filters = useMarketsFilters();
   const hasStars = useMarketPreferences((state) => state.starredMarkets.length > 0);
+  const showUnknownOracle = useMarketPreferences((state) => state.showUnknownOracle);
   const { selectedLoanAssets, selectedCollaterals, setSelectedLoanAssets, setSelectedCollaterals } = prefs;
-  const loans = useMemo(
-    () =>
-      assetOptions(
-        tokens,
-        visibility,
-        assetCandidates.filter(createCollateralFilter(selectedCollaterals)),
-        'loanAsset',
-        selectedLoanAssets,
-        setSelectedLoanAssets,
-      ),
-    [tokens, visibility, assetCandidates, selectedCollaterals, selectedLoanAssets, setSelectedLoanAssets],
-  );
-  const collateral = useMemo(
-    () =>
-      assetOptions(
-        tokens,
-        visibility,
-        assetCandidates.filter(createLoanAssetFilter(selectedLoanAssets)),
-        'collateralAsset',
-        selectedCollaterals,
-        setSelectedCollaterals,
-      ),
-    [tokens, visibility, assetCandidates, selectedLoanAssets, selectedCollaterals, setSelectedCollaterals],
-  );
+  // Outside the picker we only need options for groups with visible chips.
+  const browsingAssets = open && tab === 'Assets';
+  const loans = useMemo(() => {
+    if (!browsingAssets && !selectedLoanAssets.values.length) return [];
+    const candidates = selectedCollaterals.values.length
+      ? assetCandidates.filter(createCollateralFilter(selectedCollaterals))
+      : assetCandidates;
+    return assetOptions(tokens, visibility, candidates, 'loanAsset', selectedLoanAssets, setSelectedLoanAssets);
+  }, [browsingAssets, tokens, visibility, assetCandidates, selectedCollaterals, selectedLoanAssets, setSelectedLoanAssets]);
+  const collateral = useMemo(() => {
+    if (!browsingAssets && !selectedCollaterals.values.length) return [];
+    const candidates = selectedLoanAssets.values.length
+      ? assetCandidates.filter(createLoanAssetFilter(selectedLoanAssets))
+      : assetCandidates;
+    return assetOptions(tokens, visibility, candidates, 'collateralAsset', selectedCollaterals, setSelectedCollaterals);
+  }, [browsingAssets, tokens, visibility, assetCandidates, selectedCollaterals, selectedLoanAssets, setSelectedCollaterals]);
   const chains = networks.map(({ network, logo, name }) => ({
     id: String(network),
     label: name,
@@ -211,34 +213,38 @@ export function CompactFilterBar({ assetCandidates, tokens, includeUnknown, load
         height={16}
       />
     ),
-    selected: network === prefs.selectedNetwork,
-    toggle: () => prefs.setSelectedNetwork(network === prefs.selectedNetwork ? null : network),
+    selected: prefs.selectedNetworks.values.includes(network),
+    toggle: () => prefs.setSelectedNetworks(toggleSelection(prefs.selectedNetworks, network)),
   }));
-  const oracles = Object.values(PriceFeedVendors).map((id) => ({
-    id,
-    label: id === PriceFeedVendors.Unknown ? 'Unknown Feed' : id,
-    icon: OracleVendorIcons[id] && (
-      <Image
-        src={OracleVendorIcons[id]}
-        width={16}
-        height={16}
-        alt=""
-      />
-    ),
-    selected: filters.selectedOracles.includes(id),
-    toggle: () => filters.setSelectedOracles(toggle(filters.selectedOracles, id)),
-  }));
+  // Keep an existing choice removable if the guard is enabled after the user picked it.
+  const unknownFeedSelected = filters.selectedOracles.values.includes(PriceFeedVendors.Unknown);
+  const oracles = Object.values(PriceFeedVendors)
+    .filter((id) => id !== PriceFeedVendors.Unknown || showUnknownOracle || unknownFeedSelected)
+    .map((id) => ({
+      id,
+      label: id === PriceFeedVendors.Unknown ? 'Unknown Feed' : id,
+      icon: OracleVendorIcons[id] && (
+        <Image
+          src={OracleVendorIcons[id]}
+          width={16}
+          height={16}
+          alt=""
+        />
+      ),
+      selected: filters.selectedOracles.values.includes(id),
+      toggle: () => filters.setSelectedOracles(toggleSelection(filters.selectedOracles, id)),
+    }));
   const discovery = prefs.discoveryCategories.map((id) => ({
     id,
     label: `${MARKET_DISCOVERY_CATEGORY_META[id].shortLabel} first`,
     selected: true,
     toggle: () => prefs.toggleDiscoveryCategory(id),
   }));
-  const groups: { label: string; tab: string; items: Option[] }[] = [
-    { label: 'Loan', tab: 'Assets', items: loans },
-    { label: 'Collateral', tab: 'Assets', items: collateral },
-    { label: 'Network', tab: 'Network', items: chains },
-    { label: 'Oracle', tab: 'Oracle', items: oracles },
+  const groups: { label: string; tab: string; items: Option[]; inverted?: boolean }[] = [
+    { label: 'Loan', tab: 'Assets', items: loans, inverted: selectedLoanAssets.inverted },
+    { label: 'Collateral', tab: 'Assets', items: collateral, inverted: selectedCollaterals.inverted },
+    { label: 'Network', tab: 'Network', items: chains, inverted: prefs.selectedNetworks.inverted },
+    { label: 'Oracle', tab: 'Oracle', items: oracles, inverted: filters.selectedOracles.inverted },
     { label: 'Discovery', tab: 'Discovery', items: discovery },
   ];
   const active = groups
@@ -251,7 +257,7 @@ export function CompactFilterBar({ assetCandidates, tokens, includeUnknown, load
     setConfirmRemoval(false);
     setTab(next);
     setQuery('');
-    setOpen(true);
+    onOpenChange(true);
   };
   const removeAllFilters = () => {
     // Only the dedicated toggle can opt in to known troubled markets.
@@ -307,7 +313,7 @@ export function CompactFilterBar({ assetCandidates, tokens, includeUnknown, load
           <Popover
             modal
             open={open}
-            onOpenChange={(value) => (value ? show('Assets') : setOpen(false))}
+            onOpenChange={(value) => (value ? show('Assets') : onOpenChange(false))}
           >
             <PopoverTrigger asChild>
               <Button
@@ -365,8 +371,8 @@ export function CompactFilterBar({ assetCandidates, tokens, includeUnknown, load
               <ModalHeader
                 variant="compact"
                 title="Market filters"
-                className="shrink-0 px-4 pt-5 pb-2"
-                onClose={() => setOpen(false)}
+                className="shrink-0 px-4 pt-3 pb-1"
+                onClose={() => onOpenChange(false)}
                 closeButtonAriaLabel="Close filters"
               />
               <Tabs
@@ -382,7 +388,7 @@ export function CompactFilterBar({ assetCandidates, tokens, includeUnknown, load
                     <TabsTrigger
                       key={label}
                       value={label}
-                      className="mr-0 flex-1 text-[13px] first:mr-0 after:inset-x-2 data-[state=active]:after:bg-primary"
+                      className="mr-0 flex-1 text-[13px] max-[400px]:flex-auto max-[400px]:text-xs first:mr-0 after:inset-x-2 data-[state=active]:after:bg-primary"
                     >
                       {label}
                       {label === 'Advanced' && controls.active && (
@@ -413,7 +419,8 @@ export function CompactFilterBar({ assetCandidates, tokens, includeUnknown, load
                       query={query}
                       onPick={() => setQuery('')}
                       loading={checking}
-                      clear={() => setSelectedLoanAssets([])}
+                      selection={selectedLoanAssets}
+                      onChange={setSelectedLoanAssets}
                     />
                     <div className="border-l border-border" />
                     <Options
@@ -422,7 +429,8 @@ export function CompactFilterBar({ assetCandidates, tokens, includeUnknown, load
                       query={query}
                       onPick={() => setQuery('')}
                       loading={checking}
-                      clear={() => setSelectedCollaterals([])}
+                      selection={selectedCollaterals}
+                      onChange={setSelectedCollaterals}
                     />
                   </div>
                 </TabsContent>
@@ -431,10 +439,11 @@ export function CompactFilterBar({ assetCandidates, tokens, includeUnknown, load
                   className="mt-0 p-3"
                 >
                   <Options
-                    radio
+                    columns={2}
                     title="Network"
                     options={chains}
-                    clear={() => prefs.setSelectedNetwork(null)}
+                    selection={prefs.selectedNetworks}
+                    onChange={prefs.setSelectedNetworks}
                   />
                 </TabsContent>
                 <TabsContent
@@ -442,10 +451,15 @@ export function CompactFilterBar({ assetCandidates, tokens, includeUnknown, load
                   className="mt-0 p-3"
                 >
                   <Options
+                    columns={2}
                     title="Oracle"
                     options={oracles}
-                    clear={() => filters.setSelectedOracles([])}
+                    selection={filters.selectedOracles}
+                    onChange={filters.setSelectedOracles}
                   />
+                  {!showUnknownOracle && unknownFeedSelected && (
+                    <p className="px-2 pt-2 text-xs text-secondary">Unknown feeds are hidden by your Advanced settings.</p>
+                  )}
                 </TabsContent>
                 <TabsContent
                   value="Discovery"
@@ -525,7 +539,7 @@ export function CompactFilterBar({ assetCandidates, tokens, includeUnknown, load
                       <Button
                         size="sm"
                         className="monarch-quiet-action px-3 text-primary shadow-none"
-                        onClick={() => setOpen(false)}
+                        onClick={() => onOpenChange(false)}
                       >
                         Done
                       </Button>
@@ -538,7 +552,7 @@ export function CompactFilterBar({ assetCandidates, tokens, includeUnknown, load
         </div>
       </div>
       {active.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
           {active.map((group) => (
             <div
               key={group.label}
@@ -546,10 +560,11 @@ export function CompactFilterBar({ assetCandidates, tokens, includeUnknown, load
             >
               <button
                 type="button"
-                className="monarch-quiet-action px-2 py-1.5"
+                className="monarch-quiet-action flex items-center gap-1 px-1.5 py-1 pointer-coarse:py-1.5"
                 onClick={() => show(group.tab)}
               >
                 {group.label}
+                {group.inverted && <ExclusionIcon />}
               </button>
               {group.items.map((item) => (
                 <span
@@ -558,18 +573,18 @@ export function CompactFilterBar({ assetCandidates, tokens, includeUnknown, load
                 >
                   <button
                     type="button"
-                    aria-label={`Edit ${group.label} ${item.label}`}
-                    className="monarch-quiet-action flex items-center gap-1.5 px-2 py-1.5 text-primary"
+                    aria-label={`Edit ${group.label} ${group.inverted ? 'exclusion ' : ''}${item.label}`}
+                    className="monarch-quiet-action flex items-center gap-1 px-1.5 py-1 text-primary pointer-coarse:py-1.5"
                     onClick={() => show(group.tab)}
                   >
                     {item.icon}
-                    {item.label}
+                    <SelectionLabel excluded={group.inverted}>{item.label}</SelectionLabel>
                   </button>
                   <button
                     type="button"
-                    aria-label={`Remove ${group.label} ${item.label}`}
+                    aria-label={`Remove ${group.label} ${group.inverted ? 'exclusion ' : ''}${item.label}`}
                     onClick={item.toggle}
-                    className="monarch-quiet-action group p-1.5"
+                    className="monarch-quiet-action group grid size-6 place-items-center pointer-coarse:size-7"
                   >
                     <Cross2Icon className="motion-safe:transition-transform motion-safe:duration-100 motion-safe:group-hover:scale-110 motion-safe:group-active:scale-90" />
                   </button>
@@ -579,13 +594,14 @@ export function CompactFilterBar({ assetCandidates, tokens, includeUnknown, load
           ))}
           <button
             type="button"
-            className="monarch-quiet-action px-2 py-1.5"
+            aria-label="Clear selection"
+            className="monarch-quiet-action px-1.5 py-1 pointer-coarse:py-1.5"
             onClick={() => {
               prefs.reset();
-              filters.setSelectedOracles([]);
+              filters.setSelectedOracles(marketSelection());
             }}
           >
-            Clear selection
+            Clear
           </button>
         </div>
       )}

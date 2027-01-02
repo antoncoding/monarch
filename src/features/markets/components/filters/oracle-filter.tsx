@@ -1,13 +1,15 @@
 import { useState, useRef, useEffect } from 'react';
-import { ChevronDownIcon, TrashIcon } from '@radix-ui/react-icons';
+import { ChevronDownIcon } from '@radix-ui/react-icons';
 import Image from 'next/image';
 import { IoHelpCircleOutline } from 'react-icons/io5';
+import { invertSelection, type MarketSelection, marketSelection, toggleSelection } from '@/features/markets/market-filter-selection';
+import { ExclusionIcon, SelectionActions, SelectionLabel } from './selection-actions';
 import { cn } from '@/utils/components';
 import { PriceFeedVendors, OracleVendorIcons } from '@/utils/oracle';
 
 type OracleFilterProps = {
-  selectedOracles: PriceFeedVendors[];
-  setSelectedOracles: (oracles: PriceFeedVendors[]) => void;
+  selectedOracles: MarketSelection<PriceFeedVendors>;
+  setSelectedOracles: (oracles: MarketSelection<PriceFeedVendors>) => void;
   availableOracles?: PriceFeedVendors[];
   showLabelPrefix?: boolean;
 };
@@ -39,15 +41,11 @@ export default function OracleFilter({
   const toggleDropdown = () => setIsOpen(!isOpen);
 
   const toggleOracle = (oracle: PriceFeedVendors) => {
-    if (selectedOracles.includes(oracle)) {
-      setSelectedOracles(selectedOracles.filter((o) => o !== oracle));
-    } else {
-      setSelectedOracles([...selectedOracles, oracle]);
-    }
+    setSelectedOracles(toggleSelection(selectedOracles, oracle));
   };
 
   const clearSelection = () => {
-    setSelectedOracles([]);
+    setSelectedOracles(marketSelection());
     setIsOpen(false);
   };
 
@@ -60,7 +58,7 @@ export default function OracleFilter({
         type="button"
         className={cn(
           'bg-surface flex h-10 items-center gap-2 rounded-md px-3 shadow-sm transition-all duration-200 hover:bg-hovered',
-          'min-w-[120px] max-w-[220px]',
+          'min-w-[120px] max-w-[250px]',
           isOpen && 'min-w-[180px]',
         )}
         onClick={toggleDropdown}
@@ -76,9 +74,10 @@ export default function OracleFilter({
         <div className="flex flex-1 items-center justify-between text-sm">
           <div className="flex items-center gap-2">
             {showLabelPrefix && <span className="text-sm text-secondary">Oracle:</span>}
-            {selectedOracles.length > 0 ? (
+            {selectedOracles.values.length > 0 ? (
               <div className="flex items-center gap-1">
-                {selectedOracles.slice(0, 3).map((oracle) => (
+                {selectedOracles.inverted && <ExclusionIcon />}
+                {selectedOracles.values.slice(0, 3).map((oracle) => (
                   <div key={oracle}>
                     {OracleVendorIcons[oracle] ? (
                       <Image
@@ -95,7 +94,7 @@ export default function OracleFilter({
                     )}
                   </div>
                 ))}
-                {selectedOracles.length > 3 && <span className="text-xs text-secondary">+{selectedOracles.length - 3}</span>}
+                {selectedOracles.values.length > 3 && <span className="text-xs text-secondary">+{selectedOracles.values.length - 3}</span>}
               </div>
             ) : (
               <span className="text-sm text-secondary">All</span>
@@ -115,13 +114,14 @@ export default function OracleFilter({
           <ul
             className="custom-scrollbar max-h-60 overflow-auto pb-10"
             role="listbox"
+            aria-multiselectable="true"
           >
             {oraclesToShow.map((oracle) => (
               <li
                 key={oracle}
                 className={cn(
                   'm-2 flex cursor-pointer items-center justify-between rounded p-2 text-sm transition-colors duration-150 hover:bg-gray-100 dark:hover:bg-gray-800',
-                  selectedOracles.includes(oracle) && 'bg-gray-100 dark:bg-gray-800',
+                  selectedOracles.values.includes(oracle) !== selectedOracles.inverted && 'bg-gray-100 dark:bg-gray-800',
                 )}
                 onClick={() => toggleOracle(oracle)}
                 onKeyDown={(e) => {
@@ -130,7 +130,7 @@ export default function OracleFilter({
                   }
                 }}
                 role="option"
-                aria-selected={selectedOracles.includes(oracle)}
+                aria-selected={selectedOracles.values.includes(oracle) !== selectedOracles.inverted}
                 tabIndex={0}
               >
                 <div className="flex items-center gap-2">
@@ -148,20 +148,21 @@ export default function OracleFilter({
                       size={16}
                     />
                   )}
-                  <span>{oracle === PriceFeedVendors.Unknown ? 'Unknown Feed' : oracle}</span>
+                  <SelectionLabel excluded={selectedOracles.inverted && selectedOracles.values.includes(oracle)}>
+                    {oracle === PriceFeedVendors.Unknown ? 'Unknown Feed' : oracle}
+                  </SelectionLabel>
                 </div>
               </li>
             ))}
           </ul>
-          <div className="bg-surface absolute bottom-0 left-0 right-0 border-gray-700 p-1.5">
-            <button
-              className="monarch-quiet-action flex w-full items-center justify-between p-1.5 text-left text-xs"
-              onClick={clearSelection}
-              type="button"
-            >
-              <span>Clear All</span>
-              <TrashIcon className="h-4 w-4" />
-            </button>
+          <div className="bg-surface absolute bottom-0 left-0 right-0 flex justify-end border-t border-border px-3 py-1.5">
+            <SelectionActions
+              title="Oracle"
+              active={selectedOracles.values.length > 0}
+              inverted={selectedOracles.inverted}
+              onInvert={() => setSelectedOracles(invertSelection(selectedOracles))}
+              onClear={clearSelection}
+            />
           </div>
         </div>
       </div>
