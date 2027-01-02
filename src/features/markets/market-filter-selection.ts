@@ -3,6 +3,26 @@ import { toChainAssetKey } from '@/utils/chain-asset-key';
 import type { SupportedNetworks } from '@/utils/supported-networks';
 import { type ERC20Token, supportedTokens, type UnknownERC20Token } from '@/utils/tokens';
 
+// Keep the explicit choices small even when the list contains hundreds of assets.
+// Inverted selections also apply to options that arrive after the user clicks Invert.
+export type MarketSelection<T> = { values: T[]; inverted: boolean };
+
+export function marketSelection<T>(values: T[] = [], inverted = false): MarketSelection<T> {
+  return { values: [...new Set(values)], inverted: values.length > 0 && inverted };
+}
+
+export function toggleSelection<T>({ values, inverted }: MarketSelection<T>, value: T) {
+  return marketSelection(values.includes(value) ? values.filter((item) => item !== value) : [...values, value], inverted);
+}
+
+export function invertSelection<T>({ values, inverted }: MarketSelection<T>) {
+  return { values, inverted: values.length > 0 && !inverted };
+}
+
+export function matchesSelection<T>({ values, inverted }: MarketSelection<T>, value: T) {
+  return !values.length || values.includes(value) !== inverted;
+}
+
 export type MarketFilterAsset = ERC20Token | UnknownERC20Token;
 
 const hiddenAssets = new Set(UNLISTED_USDC_LOOKALIKES.map(({ address, chainId }) => toChainAssetKey(address, chainId)));
@@ -37,10 +57,6 @@ export function migrateMarketAssetSelections(selections: string[]) {
   }
   return [...migrated];
 }
-
-export const marketFilterSelectionIncludesAsset = (selectionKey: string, address: string, chainId: number): boolean => {
-  return selectionKey.split('|').includes(toChainAssetKey(address, chainId));
-};
 
 const matchesTokenSelector = (token: MarketFilterAsset, selector: MarketFilterTokenSelector): boolean => {
   if (selector.kind === 'symbol') {

@@ -12,6 +12,8 @@ import {
 import { useMarketDiscoveryFlagsQuery } from '@/hooks/queries/useMarketDiscoveryFlagsQuery';
 import { useMarketFilterPreferences } from '@/stores/useMarketFilterPreferences';
 
+import { SelectionActions } from './selection-actions';
+
 const CATEGORY_ICONS: Record<MarketDiscoveryCategory, ReactNode> = {
   newOpportunities: <FaRegLightbulb className="h-3.5 w-3.5" />,
   trending: <TbTrendingUp className="h-3.5 w-3.5" />,
@@ -19,20 +21,19 @@ const CATEGORY_ICONS: Record<MarketDiscoveryCategory, ReactNode> = {
 };
 
 export default function DiscoveryFilter() {
-  const { discoveryCategories, toggleDiscoveryCategory, clearDiscoveryCategories } = useMarketFilterPreferences();
+  const { discoveryCategories, toggleDiscoveryCategory, clearDiscoveryCategories, invertDiscoveryCategories } =
+    useMarketFilterPreferences();
   const { data, isLoading } = useMarketDiscoveryFlagsQuery({ defer: true });
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between gap-2 p-2 text-xs text-secondary">
         <p>Show matching markets first. Other markets stay visible.</p>
-        <button
-          type="button"
-          disabled={!discoveryCategories.length}
-          onClick={clearDiscoveryCategories}
-          className="monarch-quiet-action -mr-1.5 px-1.5 py-1 disabled:invisible"
-        >
-          Clear
-        </button>
+        <SelectionActions
+          title="Discovery"
+          active={discoveryCategories.length > 0}
+          onInvert={invertDiscoveryCategories}
+          onClear={clearDiscoveryCategories}
+        />
       </div>
       {MARKET_DISCOVERY_CATEGORIES.map((category) => {
         const selected = discoveryCategories.includes(category);

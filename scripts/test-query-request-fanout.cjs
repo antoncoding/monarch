@@ -2659,24 +2659,134 @@ test('distinct unregistered deployments in a saved symbol group remain individua
   assert.ok(options.every((row) => row.selected && row.count === 1));
 });
 
-test('asset counts use guarded markets and keep alternative loans available on the selected chain', (t) => {
+test('inverting an oracle selection excludes every matching input, even on a mixed-vendor market', () => {
+  const { filterMarkets } = require('../src/utils/marketFilters');
+  const { marketSelection, invertSelection, toggleSelection } = require('../src/features/markets/market-filter-selection');
+  const { PriceFeedVendors } = require('../src/utils/oracle');
+  const feed = (provider) => ({ address: userAddress, provider, pair: ['ETH', 'USD'] });
+  const rows = [1, 10, 8453, 137].map((id) => ({ oracleAddress: userAddress, morphoBlue: { chain: { id } } }));
+  const api3 = { baseFeedOne: feed('API3') };
+  const chainlink = { baseFeedOne: feed('Chainlink') };
+  const oracleMetadataMap = {
+    [`1-${userAddress}`]: { type: 'standard', chainId: 1, data: api3 },
+    [`10-${userAddress}`]: { type: 'meta', chainId: 10, data: { oracleSources: { primary: chainlink, backup: api3 } } },
+    [`8453-${userAddress}`]: { type: 'standard', chainId: 8453, data: chainlink },
+    [`137-${userAddress}`]: { type: 'standard', chainId: 137, data: { baseFeedOne: feed(null) } },
+  };
+  const apply = (selectedOracles) => filterMarkets(rows, { selectedOracles, oracleMetadataMap });
+  const only = marketSelection([PriceFeedVendors.API3]);
+  const except = invertSelection(only);
+  assert.deepEqual(apply(only), rows.slice(0, 2));
+  assert.deepEqual(apply(except), rows.slice(2));
+  assert.deepEqual(apply(invertSelection(except)), apply(only));
+  assert.deepEqual(apply(toggleSelection(except, PriceFeedVendors.Chainlink)), [rows[3]]);
+  assert.deepEqual(apply(toggleSelection(except, PriceFeedVendors.API3)), rows);
+  assert.deepEqual(apply(marketSelection([PriceFeedVendors.Unknown])), [rows[3]]);
+  assert.deepEqual(filterMarkets(rows, { selectedOracles: except, oracleMetadataMap, showUnknownOracle: false }), [rows[2]]);
+});
+
+test('asset exclusions match grouped deployments without overriding chain, search, token or USD filters', () => {
+  const { filterMarkets } = require('../src/utils/marketFilters');
+  const { marketSelection, invertSelection } = require('../src/features/markets/market-filter-selection');
+  const grouped = marketSelection([`${userAddress}-1|${userAddress}-8453`]);
+  const other = `0x${'be'.repeat(20)}`;
+  const unknown = `0x${'bb'.repeat(20)}`;
+  const sample = (chain, address, symbol = 'USD', supplyAssetsUsd = 200) => ({
+    uniqueKey: id,
+    morphoBlue: { chain: { id: chain } },
+    loanAsset: { address, symbol },
+    collateralAsset: { address: other, symbol: 'ETH' },
+    state: { supplyAssetsUsd },
+  });
+  const rows = [
+    sample(1, userAddress.toUpperCase()),
+    sample(8453, userAddress),
+    sample(10, userAddress),
+    sample(1, other),
+    sample(137, other),
+    sample(8453, other, 'EUR'),
+    sample(1, unknown),
+    sample(8453, other, 'USD', 99),
+  ];
+  const settings = {
+    selectedNetworks: marketSelection([1, 8453, 10]),
+    showUnknownTokens: false,
+    findToken: (address) => address !== unknown,
+    searchQuery: 'usd',
+    usdFilters: { minSupply: { enabled: true, threshold: '100' }, minBorrow: { enabled: false }, minLiquidity: { enabled: false } },
+  };
+  assert.deepEqual(filterMarkets(rows, { ...settings, selectedLoanAssets: grouped }), rows.slice(0, 2));
+  const excluded = invertSelection(grouped);
+  assert.deepEqual(filterMarkets(rows, { ...settings, selectedLoanAssets: excluded }), rows.slice(2, 4));
+  assert.deepEqual(filterMarkets(rows, { ...settings, selectedLoanAssets: invertSelection(excluded) }), rows.slice(0, 2));
+});
+
+test('saved single networks migrate alongside asset selections and explicit links override referrals', () => {
+  const { migrateMarketFilterPreferences } = require('../src/stores/useMarketFilterPreferences');
+  const { parseMarketFilterUrlState } = require('../src/features/markets/market-filter-url-state');
+  const key = `${userAddress}-8453`;
+  const saved = migrateMarketFilterPreferences(
+    { selectedNetwork: 8453, selectedLoanAssets: [key, key], discoveryCategories: ['popular'] },
+    3,
+  );
+  assert.deepEqual(saved.selectedNetworks, { values: [8453], inverted: false });
+  assert.deepEqual(saved.selectedLoanAssets, { values: [key], inverted: false });
+  assert.deepEqual(saved.discoveryCategories, ['popular']);
+  assert.deepEqual(migrateMarketFilterPreferences({ selectedNetwork: null }, 3).selectedNetworks.values, []);
+  assert.deepEqual(migrateMarketFilterPreferences({ selectedNetwork: 2 }, 3).selectedNetworks.values, []);
+  const network = (params) => parseMarketFilterUrlState(new URLSearchParams(params)).selectedNetwork;
+  assert.equal(network('ref=etherlink'), 42793);
+  assert.equal(network('chain=base&ref=etherlink'), 8453);
+  assert.equal(network('network=all&ref=etherlink'), null);
+});
+
+test('inverting Discovery changes the prioritized categories and preserves the other selections', (t) => {
+  const { useMarketFilterPreferences } = require('../src/stores/useMarketFilterPreferences');
+  const { marketSelection } = require('../src/features/markets/market-filter-selection');
+  const store = useMarketFilterPreferences.getState();
+  t.after(store.reset);
+  store.setSelectedNetworks(marketSelection([1, 8453]));
+  store.toggleDiscoveryCategory('popular');
+  const before = useMarketFilterPreferences.getState();
+  store.invertDiscoveryCategories();
+  assert.deepEqual(useMarketFilterPreferences.getState().discoveryCategories, ['newOpportunities', 'trending']);
+  assert.deepEqual(before.discoveryCategories, ['popular']);
+  assert.equal(useMarketFilterPreferences.getState().selectedNetworks, before.selectedNetworks);
+  store.reset();
+  assert.deepEqual(useMarketFilterPreferences.getState().selectedNetworks, marketSelection());
+});
+
+test('asset counts stay live across guarded selections while rate requests wait for the final markets', (t) => {
+  const { SortColumn } = require('../src/features/markets/components/constants');
   const { useFilteredMarkets } = require('../src/hooks/useFilteredMarkets');
   const { useMarketPreferences } = require('../src/stores/useMarketPreferences');
   const { useMarketFilterPreferences } = require('../src/stores/useMarketFilterPreferences');
   const { toChainAssetKey } = require('../src/utils/chain-asset-key');
-  // Server rendering reads Zustand's initial snapshot.
-  const preferences = useMarketPreferences.getInitialState();
-  const selections = useMarketFilterPreferences.getInitialState();
-  const previous = { ...preferences };
-  const original = { ...selections };
+  const { marketSelection, toggleSelection, invertSelection } = require('../src/features/markets/market-filter-selection');
+  const serverStore = React.useSyncExternalStore;
+  t.mock.method(React, 'useSyncExternalStore', (subscribe, get, server) =>
+    subscribe === useMarketPreferences.subscribe || subscribe === useMarketFilterPreferences.subscribe
+      ? get()
+      : serverStore(subscribe, get, server),
+  );
+  const preferences = useMarketPreferences.getState();
+  const selections = useMarketFilterPreferences.getState();
   t.after(() => {
-    Object.assign(preferences, previous);
-    Object.assign(selections, original);
+    preferences.setAll({
+      includeUnknownTokens: preferences.includeUnknownTokens,
+      showUnknownOracle: preferences.showUnknownOracle,
+      sortColumn: preferences.sortColumn,
+    });
+    selections.reset();
   });
-  Object.assign(preferences, { includeUnknownTokens: true, showUnknownOracle: true, showLockedMarkets: false });
+  preferences.setAll({ includeUnknownTokens: true, showUnknownOracle: true, sortColumn: SortColumn.DailySupplyAPY });
   const other = `0x${'be'.repeat(20)}`;
-  Object.assign(selections, { selectedNetwork: 1, selectedLoanAssets: [toChainAssetKey(userAddress, 1)] });
-  const { client, render } = observe(t, useFilteredMarkets);
+  const loan = marketSelection([toChainAssetKey(userAddress, 1)]);
+  selections.setSelectedNetworks(marketSelection([1]));
+  selections.setSelectedLoanAssets(loan);
+  let deferPageReads = true;
+  const { client, render } = observe(t, () => useFilteredMarkets({ deferPageReads }));
+  const rates = () => client.getQueryCache().findAll({ queryKey: ['market-rate-enrichment'] });
   render();
   const sample = (key, address, supplyApy = 0.04, chain = 1) => ({
     ...marketHints[0].market,
@@ -2695,7 +2805,36 @@ test('asset counts use guarded markets and keep alternative loans available on t
     result.markets.map((m) => m.uniqueKey),
     [markets[0].uniqueKey],
   );
-  selections.selectedCollaterals = [toChainAssetKey(other, 8453)];
+  const baseCollateral = marketSelection([toChainAssetKey(other, 8453)]);
+  selections.setSelectedCollaterals(baseCollateral);
+  assert.equal(render().markets.length, 0);
+  const mainnet = useMarketFilterPreferences.getState().selectedNetworks;
+  const both = toggleSelection(mainnet, 8453);
+  selections.setSelectedNetworks(both);
+  assert.deepEqual(mainnet.values, [1]);
+  assert.equal(render().assetCandidates.length, 3);
+  selections.setSelectedLoanAssets(invertSelection(loan));
+  assert.deepEqual(
+    render().markets.map((m) => m.uniqueKey),
+    [markets[3].uniqueKey],
+  );
+  selections.setSelectedCollaterals(invertSelection(baseCollateral));
+  assert.deepEqual(
+    render().markets.map((m) => m.uniqueKey),
+    [markets[1].uniqueKey],
+  );
+  assert.equal(rates().length, 0);
+  deferPageReads = false;
+  render();
+  assert.deepEqual(
+    rates().map((query) => query.queryKey.slice(1, 3)),
+    [[1, [getMarketRateEnrichmentKey(markets[1].uniqueKey, 1)]]],
+  );
+  selections.setSelectedNetworks(invertSelection(mainnet));
+  assert.deepEqual(
+    render().assetCandidates.map((m) => m.uniqueKey),
+    [markets[3].uniqueKey],
+  );
   assert.equal(render().markets.length, 0);
 });
 

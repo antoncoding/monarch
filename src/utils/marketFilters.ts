@@ -7,10 +7,11 @@
 
 import { LOCKED_MARKET_APY_THRESHOLD, LOCKED_MARKET_APY_THRESHOLDS } from '@/constants/markets';
 import type { OracleMetadataRecord } from '@/hooks/useOracleMetadata';
-import { marketFilterSelectionIncludesAsset } from '@/features/markets/market-filter-selection';
+import { type MarketSelection, matchesSelection } from '@/features/markets/market-filter-selection';
+import { toChainAssetKey } from '@/utils/chain-asset-key';
 import { parseNumericThreshold } from '@/utils/markets';
 import type { SupportedNetworks } from '@/utils/networks';
-import { type PriceFeedVendors, getOracleType, getOracleVendorInfo, OracleType } from '@/utils/oracle';
+import { PriceFeedVendors, getOracleType, getOracleVendorInfo, OracleType } from '@/utils/oracle';
 import { findToken as findSupportedToken, TokenPeg, type ERC20Token } from '@/utils/tokens';
 import type { Market } from '@/utils/types';
 
@@ -33,7 +34,7 @@ export type UsdFiltersConfig = {
 
 export type MarketFilterOptions = {
   // Network filter
-  selectedNetwork?: SupportedNetworks | null;
+  selectedNetworks?: MarketSelection<SupportedNetworks>;
 
   // Risk guards
   showUnknownTokens?: boolean;
@@ -41,11 +42,11 @@ export type MarketFilterOptions = {
   showLockedMarkets?: boolean;
 
   // Asset filters
-  selectedCollaterals?: string[];
-  selectedLoanAssets?: string[];
+  selectedCollaterals?: MarketSelection<string>;
+  selectedLoanAssets?: MarketSelection<string>;
 
   // Oracle filters
-  selectedOracles?: PriceFeedVendors[];
+  selectedOracles?: MarketSelection<PriceFeedVendors>;
 
   // USD filters with enabled/disabled states
   usdFilters?: UsdFiltersConfig;
@@ -70,12 +71,10 @@ export type MarketFilterOptions = {
 /**
  * Filter by network/chain
  */
-export const createNetworkFilter = (selectedNetwork: SupportedNetworks | null): MarketFilter => {
-  if (selectedNetwork === null) {
-    return () => true;
-  }
-  return (market) => market.morphoBlue.chain.id === selectedNetwork;
-};
+export const createNetworkFilter =
+  (networks: MarketSelection<SupportedNetworks>): MarketFilter =>
+  (market) =>
+    matchesSelection(networks, market.morphoBlue.chain.id);
 
 /**
  * Filter by unknown tokens (requires token lookup)
@@ -150,44 +149,27 @@ export const createLockedMarketFilter = (showLocked: boolean): MarketFilter => {
   };
 };
 
-/**
- * Filter by selected collateral assets
- */
-export const createCollateralFilter = (selectedCollaterals: string[]): MarketFilter => {
-  if (selectedCollaterals.length === 0) {
-    return () => true;
-  }
-  return (market) => {
-    return selectedCollaterals.some((selectionKey) =>
-      marketFilterSelectionIncludesAsset(selectionKey, market.collateralAsset.address, market.morphoBlue.chain.id),
-    );
-  };
-};
+function createAssetFilter(side: 'loanAsset' | 'collateralAsset', { values, inverted }: MarketSelection<string>): MarketFilter {
+  if (!values.length) return () => true;
+  const deployments = new Set(values.flatMap((key) => key.split('|')));
+  return (market) => deployments.has(toChainAssetKey(market[side].address, market.morphoBlue.chain.id)) !== inverted;
+}
 
-/**
- * Filter by selected loan assets
- */
-export const createLoanAssetFilter = (selectedLoanAssets: string[]): MarketFilter => {
-  if (selectedLoanAssets.length === 0) {
-    return () => true;
-  }
-  return (market) => {
-    return selectedLoanAssets.some((selectionKey) =>
-      marketFilterSelectionIncludesAsset(selectionKey, market.loanAsset.address, market.morphoBlue.chain.id),
-    );
-  };
-};
+export const createCollateralFilter = (selection: MarketSelection<string>) => createAssetFilter('collateralAsset', selection);
+export const createLoanAssetFilter = (selection: MarketSelection<string>) => createAssetFilter('loanAsset', selection);
 
-/**
- * Filter by selected oracles
- */
-export const createOracleFilter = (selectedOracles: PriceFeedVendors[], oracleMetadataMap?: OracleMetadataRecord): MarketFilter => {
-  if (selectedOracles.length === 0) {
-    return () => true;
-  }
+export const createOracleFilter = (
+  selectedOracles: PriceFeedVendors[],
+  oracleMetadataMap?: OracleMetadataRecord,
+  inverted = false,
+): MarketFilter => {
+  if (!selectedOracles.length) return () => true;
   return (market) => {
-    const marketOracles = getOracleVendorInfo(market.oracleAddress, market.morphoBlue.chain.id, oracleMetadataMap).vendors;
-    return marketOracles.some((oracle) => selectedOracles.includes(oracle));
+    const { vendors, hasUnknown } = getOracleVendorInfo(market.oracleAddress, market.morphoBlue.chain.id, oracleMetadataMap);
+    // Exclude the entire market if any input matches, including mixed-vendor oracles.
+    const matches =
+      vendors.some((vendor) => selectedOracles.includes(vendor)) || (hasUnknown && selectedOracles.includes(PriceFeedVendors.Unknown));
+    return matches !== inverted;
   };
 };
 
@@ -292,8 +274,8 @@ export const filterMarkets = (markets: Market[], options: MarketFilterOptions): 
   const filters: MarketFilter[] = [];
 
   // Network filter
-  if (options.selectedNetwork !== undefined) {
-    filters.push(createNetworkFilter(options.selectedNetwork));
+  if (options.selectedNetworks !== undefined) {
+    filters.push(createNetworkFilter(options.selectedNetworks));
   }
 
   // Unknown tokens filter
@@ -323,7 +305,7 @@ export const filterMarkets = (markets: Market[], options: MarketFilterOptions): 
 
   // Oracle filter
   if (options.selectedOracles) {
-    filters.push(createOracleFilter(options.selectedOracles, options.oracleMetadataMap));
+    filters.push(createOracleFilter(options.selectedOracles.values, options.oracleMetadataMap, options.selectedOracles.inverted));
   }
 
   // USD filters (with enabled flags)
